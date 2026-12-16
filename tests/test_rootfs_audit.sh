@@ -25,6 +25,7 @@ done
 
 # 2. Required XFCE, LightDM, GTK4, WebKit, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
 REQ_PKGS=(
+  casper user-setup
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
   thunar thunar-volman gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1 libwebkit2gtk-4.1-0
@@ -109,6 +110,8 @@ if [[ "${CHECK_DESIGN_ROLLOUT:-0}" == "1" ]]; then
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK4 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/icons/Mutara-Icons/index.theme" ]] || { log_err "FAIL: Mutara-Icons missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/plymouth/themes/mutara-os/splash.script" ]] || { log_err "FAIL: mutara-os plymouth missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/initramfs-tools/scripts/casper" ]] || { log_err "FAIL: /usr/share/initramfs-tools/scripts/casper missing"; exit 1; }
+  [[ -x "${ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/99mutara_live" ]] || { log_err "FAIL: casper-bottom/99mutara_live missing"; exit 1; }
 
   bad_users="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' "${ROOT}/etc/passwd")"
   [[ -z "${bad_users}" ]] || { log_err "FAIL: Human UID 1000..59999 present in /etc/passwd: ${bad_users}"; exit 1; }

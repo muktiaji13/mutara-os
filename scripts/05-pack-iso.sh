@@ -56,10 +56,11 @@ du -sx --block-size=1 "${SQUASHFS_ROOT}" | cut -f1 > "${ISO_EXTRACT}/casper/file
 rm -rf "${ISO_EXTRACT}/pool" "${ISO_EXTRACT}/dists"
 
 if (( SKIP_SQUASHFS == 0 )); then
-  log_info "2/4 Compressing casper/filesystem.squashfs with Zstandard level 19 (1 MiB blocks) on HDD..."
+  ZSTD_LVL="${MUTARA_ZSTD_LEVEL:-15}"
+  log_info "2/4 Compressing casper/filesystem.squashfs with Zstandard level ${ZSTD_LVL} (1 MiB blocks) on HDD..."
   rm -f "${ISO_EXTRACT}/casper/filesystem.squashfs" "${ISO_EXTRACT}/casper/filesystem.squashfs.gpg"
   mksquashfs "${SQUASHFS_ROOT}" "${ISO_EXTRACT}/casper/filesystem.squashfs" \
-    -noappend -comp zstd -Xcompression-level 19 -b 1M
+    -noappend -comp zstd -Xcompression-level "${ZSTD_LVL}" -b 1M
 
   SQ_BYTES="$(stat -c '%s' "${ISO_EXTRACT}/casper/filesystem.squashfs")"
   if (( SQ_BYTES > 2147483648 )) && [[ "${OUT_NAME}" == "mutara-os-0.1.0-amd64.iso" ]]; then

@@ -115,7 +115,7 @@ cat > /usr/share/applications/rustgravity.desktop <<'DESK_EOF'
 Type=Application
 Name=RustGravity
 Comment=Lightweight Desktop UI for Google Antigravity CLI
-Exec=/usr/bin/rustgravity
+Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 /usr/bin/rustgravity
 Icon=rustgravity
 Terminal=false
 StartupNotify=true

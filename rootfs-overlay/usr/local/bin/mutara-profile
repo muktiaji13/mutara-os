@@ -2,27 +2,31 @@
 # MutaraOS On-Demand Developer & Security Environment Profile Installer
 set -euo pipefail
 
-usage() {
-  cat <<'EOF'
-MutaraOS Profile Manager (mutara-profile)
-
-USAGE:
-  mutara-profile list
-  mutara-profile install <profile>
-
-PROFILES:
-  agy          Install Google Antigravity CLI (agy) into ~/.local/bin
-  dev-rust     Install rustup (Rust stable, cargo, clippy, rustfmt)
-  dev-node     Install Node.js LTS & npm via NodeSource APT
-  dev-flutter  Install Flutter SDK prerequisites (clang, cmake, ninja-build, libgtk-3-dev)
-  sec-core     Install core network/security CLI tools (nmap, wireshark-qt, tcpdump, gobuster, sqlmap, john)
-EOF
+check_status() {
+  local bin="$1"
+  if command -v "${bin}" >/dev/null 2>&1 || [[ -x "${HOME}/.local/bin/${bin}" || -x "${HOME}/.cargo/bin/${bin}" ]]; then
+    printf "[installed]"
+  else
+    printf "[available]"
+  fi
 }
 
-cmd="${1:-list}"
+print_status() {
+  printf "MutaraOS Profile Manager (mutara-profile)\n\n"
+  printf "  %-13s %-13s %s\n" "PROFILE" "STATE" "DESCRIPTION"
+  printf "  %-13s %-13s %s\n" "-------" "-----" "-----------"
+  printf "  %-13s %-13s %s\n" "agy"         "$(check_status agy)"   "Google Antigravity CLI (agy)"
+  printf "  %-13s %-13s %s\n" "dev-rust"    "$(check_status cargo)" "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
+  printf "  %-13s %-13s %s\n" "dev-node"    "$(check_status node)"  "Node.js LTS & npm via NodeSource APT"
+  printf "  %-13s %-13s %s\n" "dev-flutter" "$(check_status cmake)" "Flutter SDK native build prerequisites (clang, cmake, ninja)"
+  printf "  %-13s %-13s %s\n" "sec-core"    "$(check_status nmap)"  "Network & security CLI suite (nmap, tcpdump, socat, sqlmap, john)"
+  printf "\nInstall on demand: mutara-profile install <profile>\n"
+}
+
+cmd="${1:-status}"
 case "${cmd}" in
-  list)
-    usage
+  list|status)
+    print_status
     ;;
   install)
     prof="${2:-}"
@@ -30,35 +34,35 @@ case "${cmd}" in
       agy)
         echo "[mutara-profile] Installing Google Antigravity CLI..."
         mkdir -p "${HOME}/.local/bin"
-        curl -4fsSL https://idx.google.com/antigravity/install.sh | bash || {
-          echo "Visit Google Antigravity documentation or copy ~/.gemini/bin/agy into ~/.local/bin/agy" >&2
+        curl -4fsSL https://antigravity.google/cli/install.sh | bash || {
+          echo "Copy ~/.gemini/bin/agy into ~/.local/bin/agy or use the --with-agy personal ISO." >&2
           exit 1
         }
         ;;
-      dev-rust)
+      dev-rust|rust)
         curl -4 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
         ;;
-      dev-node)
+      dev-node|node)
         curl -4fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
         sudo apt-get install -y nodejs
         ;;
-      dev-flutter)
+      dev-flutter|flutter)
         sudo apt-get update
         sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
         ;;
-      sec-core)
+      sec-core|security)
         sudo apt-get update
         sudo apt-get install -y nmap tcpdump netcat-openbsd socat dnsutils whois traceroute sqlmap john
         ;;
       *)
         echo "Unknown profile '${prof}'." >&2
-        usage
+        print_status
         exit 2
         ;;
     esac
     ;;
   *)
-    usage
+    print_status
     exit 2
     ;;
 esac

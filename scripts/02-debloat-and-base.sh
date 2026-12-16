@@ -126,7 +126,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   zram-tools openssh-server openssh-client \
   git build-essential pkg-config python3 python3-pip python3-venv \
   ripgrep fd-find jq unzip p7zip-full zstd htop wmctrl xdotool \
-  firefox calamares squashfs-tools
+  casper user-setup firefox calamares squashfs-tools
 
 # Install fastfetch native amd64 .deb (with lightweight fallback if GitHub unreachable)
 if curl -4fsSL -o /tmp/fastfetch.deb https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb; then

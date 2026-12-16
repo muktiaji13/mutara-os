@@ -30,7 +30,8 @@ alias ls='ls --color=auto'
 alias ll='ls -alF --color=auto'
 alias la='ls -A --color=auto'
 alias grep='grep --color=auto'
-alias ff='fastfetch --logo /etc/fastfetch/mutara-logo.txt --logo-color-1 blue --logo-color-2 cyan'
+alias fastfetch='fastfetch --logo /etc/fastfetch/mutara-logo.txt --logo-color-1 blue --logo-color-2 cyan'
+alias ff='fastfetch'
 
 if [[ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
   source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh

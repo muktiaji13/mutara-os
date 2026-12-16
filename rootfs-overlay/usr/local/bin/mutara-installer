@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launches Calamares graphical system installer preserving X11 DISPLAY & XAUTHORITY across sudo
+set -euo pipefail
+DISP_VAL="${DISPLAY:-:0}"
+XAUTH_VAL="${XAUTHORITY:-${HOME}/.Xauthority}"
+exec sudo env \
+  DISPLAY="${DISP_VAL}" \
+  XAUTHORITY="${XAUTH_VAL}" \
+  QT_X11_NO_MITSHM=1 \
+  /usr/bin/calamares "$@"

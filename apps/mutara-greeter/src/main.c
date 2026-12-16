@@ -319,6 +319,43 @@ static gboolean capture_preview_and_quit(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static gboolean ensure_raw_x11_focus(gpointer data) {
+    MutaraGreeterApp *app = (MutaraGreeterApp *)data;
+    if (!app->preview_mode && app->window) {
+        GdkDisplay *disp = gdk_display_get_default();
+        if (disp && gdk_display_get_n_monitors(disp) > 0) {
+            GdkMonitor *mon = gdk_display_get_primary_monitor(disp);
+            if (!mon) {
+                mon = gdk_display_get_monitor(disp, 0);
+            }
+            if (mon) {
+                GdkRectangle geom;
+                gdk_monitor_get_geometry(mon, &geom);
+                gtk_window_move(GTK_WINDOW(app->window), geom.x, geom.y);
+                gtk_window_resize(GTK_WINDOW(app->window), geom.width, geom.height);
+            }
+        }
+        GdkWindow *gw = gtk_widget_get_window(app->window);
+        if (gw) {
+            gdk_window_show(gw);
+            gdk_window_focus(gw, GDK_CURRENT_TIME);
+        }
+        gtk_window_present(GTK_WINDOW(app->window));
+        if (app->pass_entry) {
+            gtk_widget_grab_focus(app->pass_entry);
+        }
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_window_map_event(GtkWidget *widget, GdkEventAny *event, gpointer data) {
+    (void)widget;
+    (void)event;
+    ensure_raw_x11_focus(data);
+    g_timeout_add(150, ensure_raw_x11_focus, data);
+    return FALSE;
+}
+
 static void load_mutara_greeter_styles(void) {
     const char *css_path = resolve_asset_path(
         "/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
@@ -400,6 +437,7 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(app.window), screen_w, screen_h);
     gtk_widget_set_size_request(app.window, screen_w, screen_h);
     g_signal_connect(app.window, "draw", G_CALLBACK(on_draw_wallpaper), &app);
+    g_signal_connect(app.window, "map-event", G_CALLBACK(on_window_map_event), &app);
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(app.window), outer);

@@ -132,6 +132,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
             )
             self.assertIn("mutara_autologin=1", grub_cfg)
 
+            cal_desc = (out_dir / "etc/calamares/branding/mutara/branding.desc").read_text(encoding="utf-8")
+            self.assertIn("sidebarBackground:", cal_desc)
+            self.assertIn("sidebarText:", cal_desc)
+            self.assertIn("sidebarTextSelect:", cal_desc)
+            cal_qss = (out_dir / "etc/calamares/branding/mutara/stylesheet.qss").read_text(encoding="utf-8")
+            self.assertIn("#sidebarApp", cal_qss)
+
             for gtk_rel in [
                 "usr/share/mutara/design-system/tokens.css",
                 "usr/share/mutara/design-system/mutara-gtk4.css",

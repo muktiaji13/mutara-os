@@ -1012,9 +1012,13 @@ slideshow:               "show.qml"
 slideshowAPI: 2
 
 style:
-   SidebarBackground:    "{c['bg']['surface']}"
-   SidebarText:          "{c['text']['secondary']}"
-   SidebarTextCurrent:   "{c['text']['primary']}"
+   sidebarBackground:        "{c['bg']['surface']}"
+   sidebarText:              "{c['text']['secondary']}"
+   sidebarTextSelect:        "{c['text']['primary']}"
+   sidebarTextHighlight:     "{c['accent']['primary']}"
+   SidebarBackground:        "{c['bg']['surface']}"
+   SidebarText:              "{c['text']['secondary']}"
+   SidebarTextCurrent:       "{c['text']['primary']}"
    SidebarBackgroundCurrent: "{c['accent']['primary']}"
 """,
         encoding="utf-8",
@@ -1049,6 +1053,21 @@ Presentation {
     font-family: "Inter";
     font-size: 13px;
 }}
+#sidebarApp, #sidebarMenuApp, #logoApp {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['secondary']};
+    border-right: 1px solid {c['border']['subtle']};
+}}
+QLabel {{
+    background-color: transparent;
+    color: {c['text']['primary']};
+}}
+QListView, QTreeView, QScrollArea {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['subtle']};
+    border-radius: {r['md']}px;
+}}
 QPushButton {{
     background-color: {c['bg']['elevated']};
     color: {c['text']['primary']};
@@ -1060,6 +1079,11 @@ QPushButton {{
 QPushButton:hover {{
     background-color: {c['bg']['hover']};
     border-color: {c['accent']['primary_hover']};
+}}
+QPushButton:disabled {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['disabled']};
+    border-color: {c['border']['subtle']};
 }}
 QLineEdit, QComboBox {{
     background-color: {c['bg']['surface']};

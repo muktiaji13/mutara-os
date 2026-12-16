@@ -26,8 +26,16 @@ python3 "${MUTARA_REPO_ROOT}/design-system/build-tokens.py" --out-dir "${DESIGN_
 log_info "2/6 Installing compiled Design System, themes, icons, wallpapers, Plymouth, GRUB & Calamares..."
 cp -a "${OVERLAY_SRC}/." "${SQUASHFS_ROOT}/"
 ln -sf ../usr/lib/os-release "${SQUASHFS_ROOT}/etc/os-release"
-chmod 0755 "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
+cp -f "${OVERLAY_SRC}/etc/skel/.zshrc" "${SQUASHFS_ROOT}/root/.zshrc"
+chmod 0755 \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-installer" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
 chmod 0755 "${SQUASHFS_ROOT}/etc/skel/Desktop/install-mutara-os.desktop"
+if [[ -f "${SQUASHFS_ROOT}/usr/share/applications/rustgravity.desktop" ]]; then
+  sed -i 's|^Exec=.*|Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 /usr/bin/rustgravity|' \
+    "${SQUASHFS_ROOT}/usr/share/applications/rustgravity.desktop"
+fi
 
 # Copy compiled usr/ and etc/ assets into squashfs-root
 cp -a "${DESIGN_OUT}/usr/." "${SQUASHFS_ROOT}/usr/"
@@ -78,25 +86,61 @@ fi
 EOF
 chmod 0755 "${SQUASHFS_ROOT}/etc/initramfs-tools/hooks/mutara-plymouth-label"
 
-cat > "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/15autologin" <<'EOF'
+cat > "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/99mutara_live" <<'EOF'
 #!/bin/sh
 PREREQ=""
-DESCRIPTION="Configuring MutaraOS LightDM login mode..."
+DESCRIPTION="Configuring MutaraOS Live user, Zsh shell, and Mutara Greeter..."
 prereqs() { echo "$PREREQ"; }
 case "${1:-}" in
   prereqs) prereqs; exit 0 ;;
 esac
 . /scripts/casper-functions
+load_confmodule 2>/dev/null || true
 log_begin_msg "$DESCRIPTION"
+
+LIVE_USER="${USERNAME:-mutara}"
+LIVE_FULL="${USERFULLNAME:-Mutara Live User}"
+
+if ! chroot /root id -u "$LIVE_USER" >/dev/null 2>&1; then
+  chroot /root useradd -m -u 1000 -s /usr/bin/zsh -c "$LIVE_FULL" "$LIVE_USER" || true
+fi
+chroot /root usermod -s /usr/bin/zsh "$LIVE_USER" >/dev/null 2>&1 || true
+cp -a /root/etc/skel/. "/root/home/$LIVE_USER/" 2>/dev/null || true
+
+for grp in adm cdrom sudo dip plugdev lpadmin nopasswdlogin; do
+  if chroot /root getent group "$grp" >/dev/null 2>&1; then
+    chroot /root usermod -aG "$grp" "$LIVE_USER" >/dev/null 2>&1 || true
+  fi
+done
+
+chroot /root passwd -d "$LIVE_USER" >/dev/null 2>&1 || true
+
+if [ -d /root/etc/sudoers.d ]; then
+  echo "${LIVE_USER} ALL=(ALL) NOPASSWD: ALL" > /root/etc/sudoers.d/casper
+  chmod 0440 /root/etc/sudoers.d/casper
+fi
+
+mkdir -p "/root/home/$LIVE_USER/Desktop"
+if [ -f /root/etc/skel/Desktop/install-mutara-os.desktop ]; then
+  cp -f /root/etc/skel/Desktop/install-mutara-os.desktop "/root/home/$LIVE_USER/Desktop/install-mutara-os.desktop"
+  chmod 0755 "/root/home/$LIVE_USER/Desktop/install-mutara-os.desktop"
+fi
+
+chroot /root chown -R "$LIVE_USER:$LIVE_USER" "/home/$LIVE_USER"
+
+# Enforce Mutara Greeter by default on Live ISO (stripping Casper's stock autologin unless mutara_autologin=1)
 if [ -d /root/etc/lightdm ]; then
   mkdir -p /root/etc/lightdm/lightdm.conf.d
-  rm -f /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf
+  rm -f /root/etc/lightdm/lightdm.conf.d/*casper*.conf /root/etc/lightdm/lightdm.conf.d/*autologin*.conf
+  if [ -f /root/etc/lightdm/lightdm.conf ]; then
+    sed -i '/^autologin-user=/d; /^autologin-user-timeout=/d; /^autologin-session=/d' /root/etc/lightdm/lightdm.conf || true
+  fi
   if grep -qw "mutara_autologin=1" /proc/cmdline; then
     cat > /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf <<AUTOLOGIN_EOF
 [Seat:*]
 allow-guest=false
 autologin-guest=false
-autologin-user=$USERNAME
+autologin-user=$LIVE_USER
 autologin-user-timeout=0
 autologin-session=xfce
 user-session=xfce
@@ -105,51 +149,20 @@ AUTOLOGIN_EOF
     chmod 0644 /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf
   fi
 fi
+
 log_end_msg
 EOF
-chmod 0755 "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/15autologin"
+chmod 0755 "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/99mutara_live"
 
-cat > "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/25adduser" <<'EOF'
-#!/bin/sh
-PREREQ=""
-DESCRIPTION="Creating MutaraOS live session user..."
-prereqs() { echo "$PREREQ"; }
-case "${1:-}" in
-  prereqs) prereqs; exit 0 ;;
-esac
-. /scripts/casper-functions
-load_confmodule
-log_begin_msg "$DESCRIPTION"
-
-if ! chroot /root id -u "$USERNAME" >/dev/null 2>&1; then
-  chroot /root useradd -m -u 1000 -s /usr/bin/zsh -c "$USERFULLNAME" "$USERNAME" || true
-fi
-chroot /root usermod -s /usr/bin/zsh "$USERNAME" >/dev/null 2>&1 || true
-cp -a /root/etc/skel/. "/root/home/$USERNAME/" 2>/dev/null || true
-
-for grp in adm cdrom sudo dip plugdev lpadmin nopasswdlogin; do
-  if chroot /root getent group "$grp" >/dev/null 2>&1; then
-    chroot /root usermod -aG "$grp" "$USERNAME" >/dev/null 2>&1 || true
+# Symlink any fallback XFCE backdrop images to MutaraOS Slate wallpaper so any RandR monitor connector uses Mutara wallpaper
+for bdir in "${SQUASHFS_ROOT}/usr/share/backgrounds/xfce" "${SQUASHFS_ROOT}/usr/share/xfce4/backdrops"; do
+  if [[ -d "${bdir}" ]]; then
+    for img in "${bdir}"/*.{png,jpg,jpeg,svg}; do
+      [[ -e "${img}" || -L "${img}" ]] || continue
+      ln -sf /usr/share/backgrounds/mutara/mutara-slate-1080p.png "${img}"
+    done
   fi
 done
-
-chroot /root passwd -d "$USERNAME" >/dev/null 2>&1 || true
-
-if [ -d /root/etc/sudoers.d ]; then
-  echo "${USERNAME} ALL=(ALL) NOPASSWD: ALL" > /root/etc/sudoers.d/casper
-  chmod 0440 /root/etc/sudoers.d/casper
-fi
-
-mkdir -p "/root/home/$USERNAME/Desktop"
-if [ -f /root/etc/skel/Desktop/install-mutara-os.desktop ]; then
-  cp -f /root/etc/skel/Desktop/install-mutara-os.desktop "/root/home/$USERNAME/Desktop/install-mutara-os.desktop"
-  chmod 0755 "/root/home/$USERNAME/Desktop/install-mutara-os.desktop"
-fi
-
-chroot /root chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
-log_end_msg
-EOF
-chmod 0755 "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/25adduser"
 
 trap 'cleanup_chroot_mounts "${SQUASHFS_ROOT}"' EXIT INT TERM
 enter_chroot_mounts "${SQUASHFS_ROOT}"
@@ -201,6 +214,9 @@ if [[ -f "${SQUASHFS_ROOT}/boot/vmlinuz-${LATEST_KVER}" ]]; then
   cp -f "${SQUASHFS_ROOT}/boot/vmlinuz-${LATEST_KVER}" "${ISO_EXTRACT}/casper/vmlinuz"
 fi
 cp -f "${SQUASHFS_ROOT}/boot/initrd.img-${LATEST_KVER}" "${ISO_EXTRACT}/casper/initrd"
+
+# Mask casper-md5check.service so Live USB/VM boots directly without hashing 2 GiB media on every boot
+ln -sf /dev/null "${SQUASHFS_ROOT}/etc/systemd/system/casper-md5check.service"
 
 # Final rootfs sanitization (Review Focus #5)
 rm -rf "${SQUASHFS_ROOT}"/tmp/* "${SQUASHFS_ROOT}"/var/tmp/* "${SQUASHFS_ROOT}"/root/.cache "${SQUASHFS_ROOT}"/var/cache/apt/archives/*.deb "${SQUASHFS_ROOT}"/etc/ssh/ssh_host_*

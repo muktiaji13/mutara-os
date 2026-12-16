@@ -1,0 +1,2 @@
+# Disable automatic background ibus daemon startup by default for low-RAM (<550 MiB) & <0.5% idle CPU budget
+IM_CONFIG_DEFAULT_MODE=none
