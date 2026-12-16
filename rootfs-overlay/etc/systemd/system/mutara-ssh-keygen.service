@@ -1,0 +1,12 @@
+[Unit]
+Description=Generate OpenSSH Host Keys on First Boot for MutaraOS
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+Before=ssh.service sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

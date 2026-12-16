@@ -1,0 +1,5 @@
+# MutaraOS Low-End Hardware & Integrated GPU Performance Profile
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export GSK_RENDERER=cairo
+export WEBKIT_DISABLE_DMABUF_RENDERER=1

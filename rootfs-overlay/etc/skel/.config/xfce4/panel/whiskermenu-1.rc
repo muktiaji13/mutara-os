@@ -1,0 +1,15 @@
+button-icon=mutara-logo
+button-title=Applications
+show-button-title=false
+show-button-icon=true
+launcher-show-name=true
+launcher-show-description=false
+launcher-icon-size=2
+category-icon-size=1
+menu-width=440
+menu-height=500
+menu-opacity=94
+position-search-alternate=true
+position-commands-alternate=true
+position-categories-alternate=true
+favorites=org.mutara.FileManager.desktop,xfce4-terminal.desktop,rustgravity.desktop,firefox.desktop
