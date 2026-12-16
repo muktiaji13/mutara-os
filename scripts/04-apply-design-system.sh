@@ -215,8 +215,10 @@ if [[ -f "${SQUASHFS_ROOT}/boot/vmlinuz-${LATEST_KVER}" ]]; then
 fi
 cp -f "${SQUASHFS_ROOT}/boot/initrd.img-${LATEST_KVER}" "${ISO_EXTRACT}/casper/initrd"
 
-# Mask casper-md5check.service so Live USB/VM boots directly without hashing 2 GiB media on every boot
+# Mask casper-md5check.service & zsysd.service and disable background printer-applet autostart
 ln -sf /dev/null "${SQUASHFS_ROOT}/etc/systemd/system/casper-md5check.service"
+ln -sf /dev/null "${SQUASHFS_ROOT}/etc/systemd/system/zsysd.service"
+rm -f "${SQUASHFS_ROOT}/etc/xdg/autostart/print-applet.desktop"
 
 # Final rootfs sanitization (Review Focus #5)
 rm -rf "${SQUASHFS_ROOT}"/tmp/* "${SQUASHFS_ROOT}"/var/tmp/* "${SQUASHFS_ROOT}"/root/.cache "${SQUASHFS_ROOT}"/var/cache/apt/archives/*.deb "${SQUASHFS_ROOT}"/etc/ssh/ssh_host_*

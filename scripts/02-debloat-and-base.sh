@@ -80,6 +80,7 @@ PURGE_PATTERNS=(
   'ubiquity*'
   apport 'apport-*' whoopsie kerneloops
   update-notifier 'update-manager*'
+  zsys 'system-config-printer*'
 )
 TO_PURGE=()
 for pat in "${PURGE_PATTERNS[@]}"; do

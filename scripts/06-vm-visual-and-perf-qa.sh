@@ -529,8 +529,11 @@ if "/dev/zram" not in telemetry_out:
 
 free_used_mib = int(metrics.get("METRIC_FREE_USED_MIB", "9999"))
 eff_used_mib = int(metrics.get("METRIC_MEM_EFFECTIVE_MIB", "9999"))
-if free_used_mib > 550 and eff_used_mib > 550:
-    fail(f"Cold-boot RAM exceeded 550 MiB target (free_used={free_used_mib} MiB, effective={eff_used_mib} MiB)!")
+idle_cpu_pct = float(metrics.get("METRIC_IDLE_CPU_PCT", "99.0"))
+if eff_used_mib > 550:
+    fail(f"Cold-boot effective RAM exceeded 550 MiB target (effective={eff_used_mib} MiB, free_used={free_used_mib} MiB)!")
+if idle_cpu_pct > 1.5:
+    fail(f"Quiet idle CPU exceeded VM budget ({idle_cpu_pct:.2f}% > 1.50%)!")
 
 # 8. Install dynamic xrandr resolution switcher & seed showcase files in /home/mutara
 setup_showcase = r"""
@@ -590,7 +593,12 @@ gui_env = (
 # 9. Capture 04 & 05: Desktop + 32px Top Panel + Whisker Launcher at 1366x768 & 1920x1080
 log("Capturing 04-desktop-panel-launcher-1366x768.png...")
 ssh_run("/tmp/set-res.sh 1366 768 </dev/null")
-ssh_run(gui_env + "xdotool mousemove 16 16 click 1; xdotool mousemove 680 420")
+# Warm up Whisker plugin D-Bus listener once, then open cleanly for capture
+ssh_run(gui_env + "nohup xfce4-popup-whiskermenu >/dev/null 2>&1 </dev/null &")
+time.sleep(1.2)
+qmp.send_keys(["esc"])
+time.sleep(0.5)
+ssh_run(gui_env + "nohup xfce4-popup-whiskermenu >/dev/null 2>&1 </dev/null &")
 time.sleep(1.5)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "04-desktop-panel-launcher-1366x768.png")
@@ -776,5 +784,4 @@ for fn in expected_pngs:
 log("PASS: All 12 live QEMU/KVM screenshots and cold-boot SSH telemetry verified!")
 PY
 
-chmod +x "${SCRIPT_DIR}/06-vm-visual-and-perf-qa.sh"
 log_info "Task 9 live VM visual & performance QA completed cleanly. Artifacts in ${OUT_DIR}"

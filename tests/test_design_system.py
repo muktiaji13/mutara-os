@@ -92,11 +92,17 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/themes/Mutara-Dark/xfwm4/title-1-active.xpm",
                 "usr/share/icons/Mutara-Icons/index.theme",
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.FileManager.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder-code.svg",
                 "usr/share/icons/Mutara-Icons/scalable/actions/system-search-symbolic.svg",
                 "usr/share/backgrounds/mutara/mutara-slate-1080p.png",
                 "usr/share/backgrounds/mutara/mutara-slate-768p.png",
+                "etc/gtk-3.0/settings.ini",
+                "etc/gtk-4.0/settings.ini",
+                "etc/skel/.config/gtk-3.0/settings.ini",
+                "etc/skel/.config/gtk-4.0/settings.ini",
+                "etc/skel/.config/gtk-4.0/gtk.css",
                 "etc/skel/.config/xfce4/terminal/terminalrc",
                 "etc/calamares/branding/mutara/branding.desc",
                 "etc/calamares/branding/mutara/stylesheet.qss",
@@ -139,6 +145,24 @@ class MutaraDesignSystemTests(unittest.TestCase):
             cal_qss = (out_dir / "etc/calamares/branding/mutara/stylesheet.qss").read_text(encoding="utf-8")
             self.assertIn("#sidebarApp", cal_qss)
 
+            gtk3_ini = (out_dir / "etc/gtk-3.0/settings.ini").read_text(encoding="utf-8")
+            self.assertIn("gtk-theme-name=Mutara-Dark", gtk3_ini)
+            self.assertIn("gtk-icon-theme-name=Mutara-Icons", gtk3_ini)
+
+            # Symbolic SVGs must use pure filled outlines (no stroke= attributes) for GTK4 GtkSymbolicPaintable
+            for sym_svg in (out_dir / "usr/share/icons/Mutara-Icons/scalable/actions").glob("*-symbolic.svg"):
+                sym_txt = sym_svg.read_text(encoding="utf-8")
+                self.assertNotIn("stroke=", sym_txt, f"Stroke attribute breaks GTK4 symbolic recoloring in {sym_svg}")
+
+            # GRUB theme.txt item_font must match embedded PFF2NAME in mutara_14.pf2
+            pf2_bytes = (out_dir / "boot/grub/themes/mutara/mutara_14.pf2").read_bytes()
+            name_idx = pf2_bytes.find(b"NAME")
+            self.assertGreaterEqual(name_idx, 0, "PFF2 NAME chunk missing in mutara_14.pf2")
+            name_len = int.from_bytes(pf2_bytes[name_idx + 4 : name_idx + 8], "big")
+            pf2_name = pf2_bytes[name_idx + 8 : name_idx + 8 + name_len].rstrip(b"\x00").decode("utf-8")
+            grub_theme = (out_dir / "boot/grub/themes/mutara/theme.txt").read_text(encoding="utf-8")
+            self.assertIn(f'item_font = "{pf2_name}"', grub_theme)
+
             for gtk_rel in [
                 "usr/share/mutara/design-system/tokens.css",
                 "usr/share/mutara/design-system/mutara-gtk4.css",
@@ -176,6 +200,25 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 env=env,
             )
             self.assertIn("GTK3_CSS_OK", res.stdout)
+
+            gtk4_css = out_dir / "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css"
+            check_gtk4 = (
+                "import sys, gi; gi.require_version('Gtk', '4.0'); "
+                "from gi.repository import Gtk; "
+                "errs = []; p = Gtk.CssProvider(); "
+                "p.connect('parsing-error', lambda _p, s, e: errs.append(f'{s.get_start_location().lines}:{e.message}')); "
+                "p.load_from_path(sys.argv[1]); "
+                "assert not errs, f'GTK4 CSS parse errors: {errs}'; "
+                "print('GTK4_CSS_OK')"
+            )
+            res4 = subprocess.run(
+                ["xvfb-run", "-a", sys.executable, "-c", check_gtk4, str(gtk4_css)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertIn("GTK4_CSS_OK", res4.stdout)
 
 
 if __name__ == "__main__":

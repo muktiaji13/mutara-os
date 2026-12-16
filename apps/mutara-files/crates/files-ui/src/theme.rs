@@ -4,7 +4,7 @@
 
 use files_core::config::ThemePreference;
 use gtk4::gdk::Display;
-use gtk4::{CssProvider, STYLE_PROVIDER_PRIORITY_APPLICATION};
+use gtk4::CssProvider;
 use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
@@ -168,8 +168,8 @@ dropdown > button {
   border: 1px solid @border_control;
   border-radius: 6px;
   min-height: 26px;
-  min-width: 26px;
-  padding: 0 8px;
+  min-width: 24px;
+  padding: 0 6px;
   font-size: 12px;
   font-weight: 500;
 }
@@ -226,8 +226,9 @@ button.bx-seg-btn {
   color: @fg_secondary;
   border: none;
   border-radius: 4px;
-  padding: 2px 10px;
+  padding: 2px 7px;
   min-height: 22px;
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
 }
@@ -658,7 +659,7 @@ pub fn apply_theme(pref: ThemePreference) {
         gtk4::style_context_add_provider_for_display(
             &display,
             &provider,
-            STYLE_PROVIDER_PRIORITY_APPLICATION,
+            gtk4::STYLE_PROVIDER_PRIORITY_USER + 1,
         );
         *slot.borrow_mut() = Some(provider);
     });

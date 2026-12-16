@@ -219,6 +219,7 @@ impl BanyuxFilesWindow {
             .default_width(def_w)
             .default_height(def_h)
             .build();
+        window.set_icon_name(Some("org.mutara.FileManager"));
         window.set_size_request(720, 460);
         window.add_css_class("bx-files-window");
         window.add_css_class("mutara-files-window");
@@ -416,11 +417,12 @@ impl BanyuxFilesWindow {
         center_vbox.set_hexpand_set(true);
         center_vbox.set_vexpand(true);
 
-        let tab_strip = GtkBox::new(Orientation::Horizontal, 8);
+        let tab_strip = GtkBox::new(Orientation::Horizontal, 4);
         tab_strip.add_css_class("bx-tab-strip");
 
         let tab_scroller = ScrolledWindow::new();
         tab_scroller.set_hexpand(true);
+        tab_scroller.set_min_content_width(128);
         tab_scroller.set_policy(PolicyType::Automatic, PolicyType::Never);
         let tab_list_box = GtkBox::new(Orientation::Horizontal, 4);
         tab_scroller.set_child(Some(&tab_list_box));

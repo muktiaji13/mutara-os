@@ -95,13 +95,15 @@ def compile_grub(boot_grub_dir: Path, t: dict) -> None:
     write_9slice_box(theme_dir, "menu", c["bg"]["surface"], c["border"]["subtle"])
     write_3slice_pill(theme_dir, "select", c["accent"]["primary"], c["accent"]["primary_hover"])
 
-    # Build GRUB .pf2 font if grub-mkfont & TTF font are available
+    # Build GRUB .pf2 font from Inter (or DejaVu fallback) and match exact embedded PFF2NAME
     font_line = ""
     if shutil.which("grub-mkfont"):
         for candidate_ttf in [
+            "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+            "/usr/share/fonts/inter/InterVariable.ttf",
             "/usr/share/fonts/TTF/Inter-Regular.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         ]:
             if Path(candidate_ttf).is_file():
@@ -111,8 +113,15 @@ def compile_grub(boot_grub_dir: Path, t: dict) -> None:
                     capture_output=True,
                 )
                 if res.returncode == 0 and pf2_out.is_file():
-                    font_line = 'item_font = "Inter Regular 14"\n'
-                break
+                    pf2_bytes = pf2_out.read_bytes()
+                    nidx = pf2_bytes.find(b"NAME")
+                    if nidx >= 0:
+                        nlen = int.from_bytes(pf2_bytes[nidx + 4 : nidx + 8], "big")
+                        pf2_name = pf2_bytes[nidx + 8 : nidx + 8 + nlen].rstrip(b"\x00").decode("utf-8", errors="replace")
+                        font_line = f'item_font = "{pf2_name}"\n'
+                    else:
+                        font_line = 'item_font = "Inter Regular 14"\n'
+                    break
 
     (theme_dir / "theme.txt").write_text(
         f"""# MutaraOS Centralized GRUB 2 Theme

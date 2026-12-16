@@ -202,8 +202,12 @@ static void on_toggle_password_eye(GtkEntry *entry, GtkEntryIconPosition pos, Gd
     (void)ev;
     (void)data;
     if (pos == GTK_ENTRY_ICON_SECONDARY) {
-        gboolean vis = gtk_entry_get_visibility(entry);
-        gtk_entry_set_visibility(entry, !vis);
+        gboolean next_vis = !gtk_entry_get_visibility(entry);
+        gtk_entry_set_visibility(entry, next_vis);
+        gtk_entry_set_icon_from_icon_name(
+            entry,
+            GTK_ENTRY_ICON_SECONDARY,
+            next_vis ? "view-conceal-symbolic" : "view-reveal-symbolic");
     }
 }
 
@@ -357,6 +361,15 @@ static gboolean on_window_map_event(GtkWidget *widget, GdkEventAny *event, gpoin
 }
 
 static void load_mutara_greeter_styles(void) {
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) {
+        g_object_set(settings,
+                     "gtk-theme-name", "Mutara-Dark",
+                     "gtk-icon-theme-name", "Mutara-Icons",
+                     "gtk-font-name", "Inter 10",
+                     "gtk-application-prefer-dark-theme", TRUE,
+                     NULL);
+    }
     const char *css_path = resolve_asset_path(
         "/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
         "/mnt/hdd/home/mukti/.cache/mutara-build/design-out/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css");

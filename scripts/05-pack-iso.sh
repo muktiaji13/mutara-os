@@ -44,6 +44,17 @@ assert_hdd_free_gb 15
 # CRITICAL SAFETY GATE (Review Focus #1): Refuse packing if ANY bind mount is still active!
 assert_no_active_mounts "${SQUASHFS_ROOT}"
 
+# CRITICAL HYGIENE GATE (Review Focus #5): Refuse packing on UID 1000 residue, non-empty machine-id, or static SSH keys!
+bad_users="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' "${SQUASHFS_ROOT}/etc/passwd")"
+[[ -z "${bad_users}" ]] || { log_err "Pre-pack audit failed: human UID 1000..59999 in /etc/passwd (${bad_users})"; exit 1; }
+uid1000_files="$(find "${SQUASHFS_ROOT}" -xdev \( -uid 1000 -o -gid 1000 \) 2>/dev/null | head -n 5 || true)"
+[[ -z "${uid1000_files}" ]] || { log_err "Pre-pack audit failed: leftover UID/GID 1000 files (${uid1000_files})"; exit 1; }
+[[ ! -s "${SQUASHFS_ROOT}/etc/machine-id" ]] || { log_err "Pre-pack audit failed: /etc/machine-id must be 0 bytes!"; exit 1; }
+if compgen -G "${SQUASHFS_ROOT}/etc/ssh/ssh_host_*_key" >/dev/null; then
+  log_err "Pre-pack audit failed: static SSH host private keys found in squashfs-root!"
+  exit 1
+fi
+
 log_info "1/4 Generating filesystem.manifest and filesystem.size..."
 chroot "${SQUASHFS_ROOT}" dpkg-query -W --showformat='${Package} ${Version}\n' > "${ISO_EXTRACT}/casper/filesystem.manifest"
 cp -f "${ISO_EXTRACT}/casper/filesystem.manifest" "${ISO_EXTRACT}/casper/filesystem.manifest-desktop"

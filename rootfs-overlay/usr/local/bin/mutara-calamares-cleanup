@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Post-unpack Calamares cleanup on target installed disk (${1} = target root mount).
 set -euo pipefail
-TARGET_ROOT="${1:?target root required}"
+TARGET_ROOT="${1:-${ROOT:-}}"
+if [[ -z "${TARGET_ROOT}" || "${TARGET_ROOT}" == "@@ROOT@@" || ! -d "${TARGET_ROOT}" ]]; then
+  echo "[mutara-calamares-cleanup] ERROR: valid target root mount path required (got '${TARGET_ROOT}')" >&2
+  exit 1
+fi
 
 KVER="$(uname -r)"
 if [[ -f /cdrom/casper/vmlinuz && ! -f "${TARGET_ROOT}/boot/vmlinuz-${KVER}" ]]; then

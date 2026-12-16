@@ -105,13 +105,16 @@ else
   [[ ! -e "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: Default clean build must NOT contain /usr/bin/agy!"; exit 1; }
 fi
 
-if [[ "${CHECK_DESIGN_ROLLOUT:-0}" == "1" ]]; then
+if [[ "${CHECK_DESIGN_ROLLOUT:-1}" == "1" ]]; then
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK3 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK4 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/icons/Mutara-Icons/index.theme" ]] || { log_err "FAIL: Mutara-Icons missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/plymouth/themes/mutara-os/splash.script" ]] || { log_err "FAIL: mutara-os plymouth missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/initramfs-tools/scripts/casper" ]] || { log_err "FAIL: /usr/share/initramfs-tools/scripts/casper missing"; exit 1; }
   [[ -x "${ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/99mutara_live" ]] || { log_err "FAIL: casper-bottom/99mutara_live missing"; exit 1; }
+  grep -q '@@ROOT@@' "${ROOT}/etc/calamares/modules/shellprocess-mutara-cleanup.conf" || { log_err "FAIL: Calamares 3.2 cleanup conf must use @@ROOT@@ macro!"; exit 1; }
+  grep -q 'gtk-theme-name=Mutara-Dark' "${ROOT}/etc/gtk-3.0/settings.ini" || { log_err "FAIL: /etc/gtk-3.0/settings.ini missing Mutara-Dark!"; exit 1; }
+  [[ -f "${ROOT}/etc/skel/.config/gtk-4.0/gtk.css" ]] || { log_err "FAIL: /etc/skel/.config/gtk-4.0/gtk.css missing!"; exit 1; }
 
   bad_users="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' "${ROOT}/etc/passwd")"
   [[ -z "${bad_users}" ]] || { log_err "FAIL: Human UID 1000..59999 present in /etc/passwd: ${bad_users}"; exit 1; }

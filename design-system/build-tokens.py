@@ -956,6 +956,7 @@ MaxSize=64
     shutil.copyfile(ICONS_SRC / "mutara-logo.svg", icons_dir / "scalable/apps/mutara-logo.svg")
     shutil.copyfile(ICONS_SRC / "mutara-logo.svg", icons_dir / "scalable/apps/distributor-logo.svg")
     shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
+    shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
 
     for place_svg in ("folder.svg", "folder-code.svg", "folder-documents.svg", "folder-download.svg", "user-home.svg"):
         shutil.copyfile(ICONS_SRC / place_svg, icons_dir / "scalable/places" / place_svg)
@@ -1171,6 +1172,28 @@ ButtonLayout=:minimize,maximize,close
     compile_calamares(out_dir / "etc/calamares/branding/mutara", tokens)
     compile_grub(out_dir / "boot/grub", tokens)
     compile_plymouth(out_dir / "usr/share/plymouth/themes/mutara-os", tokens)
+
+    gtk_settings_ini = f"""[Settings]
+gtk-theme-name=Mutara-Dark
+gtk-icon-theme-name=Mutara-Icons
+gtk-cursor-theme-name=Adwaita
+gtk-font-name={tokens['typography']['font_ui']} 10
+gtk-application-prefer-dark-theme=1
+gtk-enable-animations=1
+"""
+    for ini_rel in (
+        "etc/gtk-3.0/settings.ini",
+        "etc/gtk-4.0/settings.ini",
+        "etc/skel/.config/gtk-3.0/settings.ini",
+        "etc/skel/.config/gtk-4.0/settings.ini",
+    ):
+        ini_path = out_dir / ini_rel
+        ini_path.parent.mkdir(parents=True, exist_ok=True)
+        ini_path.write_text(gtk_settings_ini, encoding="utf-8")
+
+    skel_gtk4_css = out_dir / "etc/skel/.config/gtk-4.0/gtk.css"
+    skel_gtk4_css.parent.mkdir(parents=True, exist_ok=True)
+    skel_gtk4_css.write_text(gtk4_css, encoding="utf-8")
 
 
 def main() -> None:

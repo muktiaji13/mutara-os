@@ -17,7 +17,7 @@
      - `xfce4-terminal` palette and Calamares QSS graphical installer branding
 2. **Full Boot-to-Shutdown Native Desktop Stack**
    - **Mutara Greeter (`/usr/sbin/mutara-greeter`):** Custom C + GTK3 LightDM login form (`< 18 MB` RAM) with Soft Navy glass-accent card, fixed-height validation slot, SVG password visibility toggle, `nopasswdlogin` 1-keystroke `Enter` Live session UX, and password-enforced security after disk installation.
-   - **Kali-Pro XFCE 4.16 Desktop:** Single docked `32px` top panel (`rgba(11, 15, 25, 0.90)`), XFWM4 compositor disabled (`use_compositing=false`) for zero GPU blur overhead, and Kali-style 2-line Zsh prompt in Electric Blue (`#2563EB`) and Cyan (`#06B6D4`) paired with `fastfetch`.
+   - **Kali-Pro XFCE 4.16 Desktop:** Single docked `32px` top panel (`rgba(11, 15, 25, 0.90)`), lightweight shadowless XFWM4 XRender compositing (`use_compositing=true` with all frame/popup/dock shadows disabled and zero GPU blur), and Kali-style 2-line Zsh prompt in Electric Blue (`#2563EB`) and Cyan (`#06B6D4`) paired with `fastfetch`.
    - **Mutara Files (`/usr/bin/mutara-files`):** Native Rust + GTK `4.6` file manager showcase consuming centralized design tokens (`40px` toolbar, `32x32` SVG navigation controls, Breadcrumbs, permanently visible `240x32` Search entry, `160px` monochrome-symbolic sidebar, `64x64` uniform icon grid, and scrollable `224px` inspector).
    - **RustGravity `v0.1.3` (`/usr/bin/rustgravity`):** Lightweight native Rust + GTK4 Antigravity client pre-installed out of the box, preserving its upstream Antigravity 2.0 interior UI while framed by `Mutara-Dark` XFWM4 window borders.
    - **Debloated Jammy Foundation:** Complete purge of GNOME Shell, `gdm3`, `snapd` (blocked via `/etc/apt/preferences.d/nosnap.pref`), LibreOffice, Thunderbird, Tracker, PackageKit, Apport, and background auto-upgrade timers. Ships official Mozilla APT `.deb` Firefox, `zram` (`zstd`, 50% RAM), and **Calamares** graphical disk installer.
@@ -60,7 +60,7 @@ All heavy build directories, Cargo caches, unpacked rootfs trees, and output ISO
 
 ```bash
 bash tests/test_storage_guard.sh
-bash tests/test_chroot_guard.sh
+sudo bash tests/test_chroot_guard.sh
 python3 tests/test_design_system.py -v
 make -C apps/mutara-greeter test
 cargo test --manifest-path apps/mutara-files/Cargo.toml
@@ -106,11 +106,11 @@ Inside MutaraOS, heavy developer and security ecosystems are installed on demand
 
 ```bash
 mutara-profile status
-mutara-profile install rust      # Rustup stable toolchain (rustc, cargo, clippy, rust-analyzer)
-mutara-profile install node      # Node.js 22 LTS + npm/corepack
-mutara-profile install flutter   # Flutter SDK starter dependencies & setup
-mutara-profile install security  # Curated Kali/Ubuntu security utilities (nmap, wireshark, tcpdump, gobuster, sqlmap)
-mutara-profile install agy       # Antigravity CLI setup helper for RustGravity
+mutara-profile install dev-rust     # Rustup stable toolchain (rustc, cargo, clippy, rustfmt)
+mutara-profile install dev-node     # Node.js LTS + npm via NodeSource APT
+mutara-profile install dev-flutter  # Flutter SDK native build prerequisites (clang, cmake, ninja)
+mutara-profile install sec-core     # Curated network & security CLI suite (nmap, tcpdump, socat, sqlmap, john)
+mutara-profile install agy          # Google Antigravity CLI setup helper for RustGravity
 ```
 
 ---

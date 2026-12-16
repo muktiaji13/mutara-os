@@ -36,39 +36,41 @@ def build_folder_svg(bg_elevated: str, bg_hover: str, border_ctrl: str, accent: 
 """
 
 
+# Pure stroke-free filled outlines (fill-rule="evenodd", achromatic #E6E6E6 so GTK3/GTK4
+# GtkSymbolicPaintable recolors 100% as foreground and GdkPixbuf direct loaders render crisp light glyphs).
 SYMBOLIC_PATHS: dict[str, str] = {
-    "go-previous-symbolic": '<path d="M10.5 3.5L6 8L10.5 12.5"/>',
-    "go-next-symbolic": '<path d="M5.5 3.5L10 8L5.5 12.5"/>',
-    "go-up-symbolic": '<path d="M3.5 10.5L8 6L12.5 10.5"/>',
-    "view-refresh-symbolic": '<path d="M12.5 8A4.5 4.5 0 1 1 11.2 4.8"/><path d="M12.5 2.8V5.4H9.9"/>',
-    "system-search-symbolic": '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>',
-    "sidebar-show-symbolic": '<rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M6.2 2.8V13.2"/>',
-    "view-grid-symbolic": '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
-    "view-list-symbolic": '<path d="M3 4.5H13M3 8H13M3 11.5H13"/>',
-    "view-dual-symbolic": '<rect x="2" y="2.8" width="12" height="10.4" rx="1.8"/><path d="M8 2.8V13.2"/>',
-    "open-menu-symbolic": '<path d="M3 4.5H13M3 8H13M3 11.5H13"/>',
-    "zoom-in-symbolic": '<path d="M8 4V12M4 8H12"/>',
-    "zoom-out-symbolic": '<path d="M4 8H12"/>',
-    "window-close-symbolic": '<path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"/>',
-    "window-maximize-symbolic": '<rect x="3.8" y="3.8" width="8.4" height="8.4" rx="1.2"/>',
-    "window-minimize-symbolic": '<path d="M4 11.2H12"/>',
-    "view-reveal-symbolic": '<path d="M2 8C3.5 5 5.6 3.8 8 3.8C10.4 3.8 12.5 5 14 8C12.5 11 10.4 12.2 8 12.2C5.6 12.2 3.5 11 2 8Z"/><circle cx="8" cy="8" r="2"/>',
-    "view-conceal-symbolic": '<path d="M2.5 2.5L13.5 13.5"/><path d="M4.2 5.2C3.2 6 2.5 6.9 2 8C3.5 11 5.6 12.2 8 12.2C9.2 12.2 10.3 11.9 11.3 11.3"/>',
-    "system-shutdown-symbolic": '<path d="M8 2.5V8"/><path d="M4.8 4.4A5 5 0 1 0 11.2 4.4"/>',
-    "system-reboot-symbolic": '<path d="M12.5 8A4.5 4.5 0 1 1 11 4.6"/><path d="M12.6 2.6V5.3H9.9"/>',
-    "system-suspend-symbolic": '<path d="M11.8 10.4A4.6 4.6 0 0 1 5.6 4.2A4.8 4.8 0 1 0 11.8 10.4Z"/>',
-    "system-lock-screen-symbolic": '<rect x="3.5" y="7.2" width="9" height="6.2" rx="1.5"/><path d="M5.4 7.2V5.2A2.6 2.6 0 0 1 10.6 5.2V7.2"/>',
-    "avatar-default-symbolic": '<circle cx="8" cy="5.4" r="2.6"/><path d="M3.2 13.2C3.6 10.6 5.5 9.4 8 9.4C10.5 9.4 12.4 10.6 12.8 13.2"/>',
-    "utilities-terminal-symbolic": '<rect x="2" y="2.8" width="12" height="10.4" rx="1.8"/><path d="M4.6 6.2L6.8 8L4.6 9.8M8.2 10H11"/>',
-    "user-home-symbolic": '<path d="M2.5 7.6L8 3L13.5 7.6"/><path d="M4.3 6.6V13H11.7V6.6"/>',
-    "user-trash-symbolic": '<path d="M3.5 4.8H12.5M6.2 4.8V3.2H9.8V4.8"/><path d="M4.6 4.8L5.2 13H10.8L11.4 4.8"/>',
-    "folder-symbolic": '<path d="M2.2 4.5C2.2 3.8 2.8 3.2 3.5 3.2H6.4L7.8 4.7H12.5C13.2 4.7 13.8 5.3 13.8 6V11.8C13.8 12.5 13.2 13.1 12.5 13.1H3.5C2.8 13.1 2.2 12.5 2.2 11.8V4.5Z"/>',
+    "go-previous-symbolic": '<path d="M9.9 2.9L4.8 8L9.9 13.1L11.1 11.9L7.2 8L11.1 4.1Z"/>',
+    "go-next-symbolic": '<path d="M6.1 2.9L4.9 4.1L8.8 8L4.9 11.9L6.1 13.1L11.2 8Z"/>',
+    "go-up-symbolic": '<path d="M8 4.8L2.9 9.9L4.1 11.1L8 7.2L11.9 11.1L13.1 9.9Z"/>',
+    "view-refresh-symbolic": '<path d="M8 2.5A5.5 5.5 0 1 0 13.3 9.5H11.6A3.9 3.9 0 1 1 10.7 5.2L8.9 7H13.5V2.4L11.8 4.1A5.5 5.5 0 0 0 8 2.5Z"/>',
+    "system-search-symbolic": '<path fill-rule="evenodd" d="M6.8 2A4.8 4.8 0 1 0 9.6 10.7L12.9 14L14.1 12.8L10.8 9.5A4.8 4.8 0 0 0 6.8 2ZM6.8 3.6A3.2 3.2 0 1 1 6.8 10A3.2 3.2 0 1 1 6.8 3.6Z"/>',
+    "sidebar-show-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5ZM3.5 3V13H6V3H3.5ZM7.5 3V13H12.5V3H7.5Z"/>',
+    "view-grid-symbolic": '<path d="M2.5 2.5H7V7H2.5ZM9 2.5H13.5V7H9ZM2.5 9H7V13.5H2.5ZM9 9H13.5V13.5H9Z"/>',
+    "view-list-symbolic": '<path d="M2.5 3.6H13.5V5.2H2.5ZM2.5 7.2H13.5V8.8H2.5ZM2.5 10.8H13.5V12.4H2.5Z"/>',
+    "view-dual-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5ZM3.5 3V13H7.25V3H3.5ZM8.75 3V13H12.5V3H8.75Z"/>',
+    "open-menu-symbolic": '<path d="M2.5 3.6H13.5V5.2H2.5ZM2.5 7.2H13.5V8.8H2.5ZM2.5 10.8H13.5V12.4H2.5Z"/>',
+    "zoom-in-symbolic": '<path d="M7.2 3.5H8.8V7.2H12.5V8.8H8.8V12.5H7.2V8.8H3.5V7.2H7.2Z"/>',
+    "zoom-out-symbolic": '<path d="M3.5 7.2H12.5V8.8H3.5Z"/>',
+    "window-close-symbolic": '<path d="M4.3 3.2L3.2 4.3L6.9 8L3.2 11.7L4.3 12.8L8 9.1L11.7 12.8L12.8 11.7L9.1 8L12.8 4.3L11.7 3.2L8 6.9Z"/>',
+    "window-maximize-symbolic": '<path fill-rule="evenodd" d="M3 3H13V13H3V3ZM4.6 4.6V11.4H11.4V4.6H4.6Z"/>',
+    "window-minimize-symbolic": '<path d="M3.5 10.6H12.5V12.2H3.5Z"/>',
+    "view-reveal-symbolic": '<path fill-rule="evenodd" d="M8 3.2C4.8 3.2 2.4 5.3 1.3 8C2.4 10.7 4.8 12.8 8 12.8C11.2 12.8 13.6 10.7 14.7 8C13.6 5.3 11.2 3.2 8 3.2ZM8 4.8A3.2 3.2 0 1 1 8 11.2A3.2 3.2 0 1 1 8 4.8ZM8 6.3A1.7 1.7 0 1 0 8 9.7A1.7 1.7 0 1 0 8 6.3Z"/>',
+    "view-conceal-symbolic": '<path fill-rule="evenodd" d="M2.9 1.8L1.8 2.9L3.8 4.9C2.7 5.7 1.9 6.8 1.3 8C2.4 10.7 4.8 12.8 8 12.8C9.5 12.8 10.8 12.3 11.9 11.6L13.1 12.8L14.2 11.7L2.9 1.8ZM8 4.8C9.8 4.8 11.2 6.2 11.2 8C11.2 8.4 11.1 8.8 10.9 9.2L9.6 7.9C9.6 7.0 8.9 6.3 8 6.3L6.8 5.1C7.2 4.9 7.6 4.8 8 4.8ZM5.1 6.8L9.2 10.9C8.8 11.1 8.4 11.2 8 11.2C6.2 11.2 4.8 9.8 4.8 8C4.8 7.6 4.9 7.2 5.1 6.8Z"/>',
+    "system-shutdown-symbolic": '<path d="M7.2 2H8.8V8.2H7.2ZM4.7 3.7L5.8 4.9A3.9 3.9 0 1 0 10.2 4.9L11.3 3.7A5.5 5.5 0 1 1 4.7 3.7Z"/>',
+    "system-reboot-symbolic": '<path d="M8 2.5A5.5 5.5 0 1 0 13.3 9.5H11.6A3.9 3.9 0 1 1 10.7 5.2L8.9 7H13.5V2.4L11.8 4.1A5.5 5.5 0 0 0 8 2.5Z"/>',
+    "system-suspend-symbolic": '<path d="M9.6 2.2A5.8 5.8 0 1 0 13.8 10.8A4.8 4.8 0 0 1 9.6 2.2Z"/>',
+    "system-lock-screen-symbolic": '<path fill-rule="evenodd" d="M8 2A3.2 3.2 0 0 0 4.8 5.2V6.8H3.5V13.8H12.5V6.8H11.2V5.2A3.2 3.2 0 0 0 8 2ZM6.4 5.2A1.6 1.6 0 0 1 9.6 5.2V6.8H6.4V5.2Z"/>',
+    "avatar-default-symbolic": '<path d="M8 2.5A2.8 2.8 0 1 0 8 8.1A2.8 2.8 0 1 0 8 2.5ZM8 9.4C4.9 9.4 2.8 11.0 2.6 13.5H13.4C13.2 11.0 11.1 9.4 8 9.4Z"/>',
+    "utilities-terminal-symbolic": '<path fill-rule="evenodd" d="M2 2.5H14V13.5H2V2.5ZM3.5 4V12H12.5V4H3.5ZM4.9 5.5L7.8 8L4.9 10.5L4.0 9.4L5.7 8L4.0 6.6L4.9 5.5ZM8.2 9.4H11.4V10.8H8.2V9.4Z"/>',
+    "user-home-symbolic": '<path d="M8 2.3L2 7.4L3.1 8.6L4.2 7.7V13.5H7.1V10H8.9V13.5H11.8V7.7L12.9 8.6L14 7.4Z"/>',
+    "user-trash-symbolic": '<path fill-rule="evenodd" d="M6 2.2H10V3.5H13V5H11.8L11.1 13.8H4.9L4.2 5H3V3.5H6V2.2ZM5.8 5L6.3 12.2H9.7L10.2 5H5.8Z"/>',
+    "folder-symbolic": '<path fill-rule="evenodd" d="M2 3.8C2 3.1 2.6 2.5 3.3 2.5H6.5L7.9 4H12.7C13.4 4 14 4.6 14 5.3V12.2C14 12.9 13.4 13.5 12.7 13.5H3.3C2.6 13.5 2 12.9 2 12.2V3.8ZM3.5 5.5V12H12.5V5.5H3.5Z"/>',
 }
 
 
-def build_symbolic_svg(inner: str, stroke_hex: str = "#F1F5F9") -> str:
+def build_symbolic_svg(inner: str) -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
-  <g fill="none" stroke="{stroke_hex}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="#E6E6E6">
     {inner}
   </g>
 </svg>
@@ -128,7 +130,7 @@ def materialize_source_svgs() -> None:
 
     for sym_name, inner in SYMBOLIC_PATHS.items():
         (ICONS_SRC / "symbolic" / f"{sym_name}.svg").write_text(
-            build_symbolic_svg(inner, c["text"]["primary"]),
+            build_symbolic_svg(inner),
             encoding="utf-8",
         )
 
