@@ -1,0 +1,9 @@
+.superpowers/
+.worktrees/
+target/
+build/
+*.iso
+*.qcow2
+*.squashfs
+__pycache__/
+*.pyc
