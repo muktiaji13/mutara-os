@@ -69,4 +69,39 @@ for p in Path(sys.argv[1]).rglob("*"):
 PY
 fi
 
-log_info "PASS: rootfs base audit verified"
+# 6. Native Jammy (glibc <= 2.35) application binaries & linkage check
+for bin_rel in /usr/sbin/mutara-greeter /usr/bin/mutara-files /usr/bin/rustgravity; do
+  if [[ ! -x "${ROOT}${bin_rel}" ]]; then
+    log_err "FAIL: ${bin_rel} missing or not executable in rootfs!"
+    exit 1
+  fi
+  ldd_out="$(chroot "${ROOT}" ldd "${bin_rel}" 2>&1 || true)"
+  if printf '%s\n' "${ldd_out}" | grep -q "not found"; then
+    log_err "FAIL: Missing shared library in ${bin_rel}:"
+    printf '%s\n' "${ldd_out}" >&2
+    exit 1
+  fi
+  max_glibc="$(chroot "${ROOT}" objdump -T "${bin_rel}" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -uV | tail -n 1 || true)"
+  if [[ -n "${max_glibc}" ]]; then
+    ver="${max_glibc#GLIBC_}"
+    python3 - "${bin_rel}" "${ver}" <<'PY'
+import sys
+b, v = sys.argv[1], tuple(int(x) for x in sys.argv[2].split("."))
+if v > (2, 35):
+    raise SystemExit(f"FAIL: {b} requires GLIBC_{sys.argv[2]} > Jammy GLIBC_2.35!")
+PY
+  fi
+done
+
+[[ -f "${ROOT}/usr/share/xgreeters/mutara-greeter.desktop" ]] || { log_err "FAIL: mutara-greeter.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/org.mutara.FileManager.desktop" ]] || { log_err "FAIL: org.mutara.FileManager.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/rustgravity.desktop" ]] || { log_err "FAIL: rustgravity.desktop missing"; exit 1; }
+
+if [[ "${EXPECT_AGY:-0}" == "1" ]]; then
+  [[ -x "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: EXPECT_AGY=1 but /usr/bin/agy missing!"; exit 1; }
+  chroot "${ROOT}" /usr/bin/agy --version >/dev/null
+else
+  [[ ! -e "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: Default clean build must NOT contain /usr/bin/agy!"; exit 1; }
+fi
+
+log_info "PASS: rootfs base and Jammy native apps audit verified"
