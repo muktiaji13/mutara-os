@@ -1,0 +1,149 @@
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path("/mnt/hdd/home/mukti/Projects/MutaraOS")
+TOKENS_PATH = REPO_ROOT / "design-system" / "tokens.json"
+COMPILER_PATH = REPO_ROOT / "design-system" / "build-tokens.py"
+HDD_TMP_BASE = Path("/mnt/hdd/home/mukti/.cache/mutara-build/tmp")
+
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+
+def hex_to_srgb(hex_color: str) -> tuple[float, float, float]:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return lin(r), lin(g), lin(b)
+
+
+def wcag_contrast(fg_hex: str, bg_hex: str) -> float:
+    r1, g1, b1 = hex_to_srgb(fg_hex)
+    r2, g2, b2 = hex_to_srgb(bg_hex)
+    l1 = 0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1
+    l2 = 0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+class MutaraDesignSystemTests(unittest.TestCase):
+    def test_tokens_schema_and_wcag_contrast(self) -> None:
+        self.assertTrue(TOKENS_PATH.is_file(), f"Missing {TOKENS_PATH}")
+        data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
+
+        colors = data["color"]
+        self.assertEqual(colors["bg"]["primary"], "#0B0F19")
+        self.assertEqual(colors["bg"]["surface"], "#111827")
+        self.assertEqual(colors["bg"]["elevated"], "#182235")
+        self.assertEqual(colors["accent"]["primary"], "#2563EB")
+        self.assertEqual(colors["accent"]["primary_hover"], "#3B82F6")
+        self.assertEqual(colors["accent"]["secondary"], "#06B6D4")
+        self.assertEqual(colors["text"]["primary"], "#F1F5F9")
+        self.assertEqual(colors["text"]["secondary"], "#94A3B8")
+        self.assertEqual(colors["border"]["subtle"], "#1E293B")
+        self.assertEqual(colors["border"]["control"], "#334155")
+        self.assertEqual(colors["semantic"]["danger"], "#DC2626")
+
+        self.assertEqual(data["spacing"]["scale"], [4, 8, 12, 16, 24, 32])
+        for s in data["spacing"]["scale"]:
+            self.assertEqual(s % 4, 0)
+
+        self.assertEqual(data["radius"], {"sm": 4, "md": 6, "lg": 10, "xl": 12})
+        self.assertEqual(data["components"]["button"]["height_compact"], 32)
+        self.assertEqual(data["components"]["button"]["height_standard"], 36)
+        self.assertEqual(data["components"]["input"]["height_standard"], 36)
+
+        self.assertGreaterEqual(
+            wcag_contrast(colors["text"]["primary"], colors["bg"]["primary"]), 15.0
+        )
+        self.assertGreaterEqual(
+            wcag_contrast(colors["text"]["secondary"], colors["bg"]["surface"]), 5.5
+        )
+        self.assertGreaterEqual(
+            wcag_contrast("#F8FAFC", colors["accent"]["primary"]), 4.5
+        )
+
+    def test_compiler_outputs_no_css_vars_no_blur_no_emojis_and_valid_gtk_css(self) -> None:
+        self.assertTrue(COMPILER_PATH.is_file(), f"Missing {COMPILER_PATH}")
+        HDD_TMP_BASE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=str(HDD_TMP_BASE)) as tmp:
+            out_dir = Path(tmp) / "design-out"
+            subprocess.run(
+                [sys.executable, str(COMPILER_PATH), "--out-dir", str(out_dir)],
+                check=True,
+            )
+
+            expected_files = [
+                "usr/share/mutara/design-system/tokens.css",
+                "usr/share/mutara/design-system/mutara-gtk4.css",
+                "usr/share/themes/Mutara-Dark/index.theme",
+                "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
+                "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
+                "usr/share/themes/Mutara-Dark/xfwm4/themerc",
+                "usr/share/themes/Mutara-Dark/xfwm4/close-active.xpm",
+                "usr/share/themes/Mutara-Dark/xfwm4/title-1-active.xpm",
+                "usr/share/icons/Mutara-Icons/index.theme",
+                "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-code.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/system-search-symbolic.svg",
+                "usr/share/backgrounds/mutara/mutara-slate-1080p.png",
+                "usr/share/backgrounds/mutara/mutara-slate-768p.png",
+                "etc/skel/.config/xfce4/terminal/terminalrc",
+                "etc/calamares/branding/mutara/branding.desc",
+                "etc/calamares/branding/mutara/stylesheet.qss",
+                "etc/calamares/branding/mutara/logo.png",
+                "etc/calamares/branding/mutara/welcome.png",
+            ]
+            for rel in expected_files:
+                self.assertTrue((out_dir / rel).is_file(), f"Missing compiled artifact: {rel}")
+
+            for gtk_rel in [
+                "usr/share/mutara/design-system/tokens.css",
+                "usr/share/mutara/design-system/mutara-gtk4.css",
+                "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
+                "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
+            ]:
+                css_text = (out_dir / gtk_rel).read_text(encoding="utf-8")
+                self.assertNotIn("var(--", css_text, f"Forbidden CSS var(-- in {gtk_rel}")
+                self.assertNotIn("backdrop-filter", css_text, f"Forbidden blur in {gtk_rel}")
+
+            for p in list(out_dir.rglob("*")) + list((REPO_ROOT / "design-system").rglob("*")):
+                if p.is_file() and p.suffix in {".css", ".svg", ".qss", ".desc", ".theme", ".json", ".xpm"}:
+                    txt = p.read_text(encoding="utf-8")
+                    self.assertIsNone(
+                        EMOJI_RE.search(txt), f"Forbidden emoji character found in {p}"
+                    )
+
+            gtk3_css = out_dir / "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css"
+            check_script = (
+                "import sys, gi; gi.require_version('Gtk', '3.0'); "
+                "from gi.repository import Gtk; "
+                "errs = []; p = Gtk.CssProvider(); "
+                "p.connect('parsing-error', lambda _p, s, e: errs.append(f'{s.get_start_line()}:{e.message}')); "
+                "p.load_from_path(sys.argv[1]); "
+                "assert not errs, f'GTK3 CSS parse errors: {errs}'; "
+                "print('GTK3_CSS_OK')"
+            )
+            env = os.environ.copy()
+            env["NO_AT_BRIDGE"] = "1"
+            res = subprocess.run(
+                ["xvfb-run", "-a", sys.executable, "-c", check_script, str(gtk3_css)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertIn("GTK3_CSS_OK", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
