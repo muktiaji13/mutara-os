@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mutara Files
+GenericName=File Manager
+Comment=Browse folders, archives, and network shares in MutaraOS
+Exec=mutara-files %U
+Icon=system-file-manager
+Terminal=false
+StartupNotify=true
+Categories=System;FileTools;FileManager;Utility;GTK;
+MimeType=inode/directory;
