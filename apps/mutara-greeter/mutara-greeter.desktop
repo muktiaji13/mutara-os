@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Mutara Greeter
+Comment=MutaraOS Native GTK3 LightDM Login Greeter
+Exec=/usr/sbin/mutara-greeter
+Type=Application
+X-Ubuntu-Gettext-Domain=lightdm
