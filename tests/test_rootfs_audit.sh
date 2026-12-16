@@ -104,4 +104,19 @@ else
   [[ ! -e "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: Default clean build must NOT contain /usr/bin/agy!"; exit 1; }
 fi
 
+if [[ "${CHECK_DESIGN_ROLLOUT:-0}" == "1" ]]; then
+  [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK3 theme missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK4 theme missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/icons/Mutara-Icons/index.theme" ]] || { log_err "FAIL: Mutara-Icons missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/plymouth/themes/mutara-os/splash.script" ]] || { log_err "FAIL: mutara-os plymouth missing"; exit 1; }
+
+  bad_users="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' "${ROOT}/etc/passwd")"
+  [[ -z "${bad_users}" ]] || { log_err "FAIL: Human UID 1000..59999 present in /etc/passwd: ${bad_users}"; exit 1; }
+
+  uid1000_files="$(find "${ROOT}" -xdev \( -uid 1000 -o -gid 1000 \) 2>/dev/null | head -n 5 || true)"
+  [[ -z "${uid1000_files}" ]] || { log_err "FAIL: Leftover UID/GID 1000 files found: ${uid1000_files}"; exit 1; }
+
+  [[ ! -s "${ROOT}/etc/machine-id" ]] || { log_err "FAIL: /etc/machine-id must be empty (0 bytes)!"; exit 1; }
+fi
+
 log_info "PASS: rootfs base and Jammy native apps audit verified"

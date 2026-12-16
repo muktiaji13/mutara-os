@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install MutaraOS
+GenericName=System Installer
+Comment=Install MutaraOS 0.1.0 LTS permanently to disk
+Exec=sudo -E calamares
+Icon=mutara-logo
+Terminal=false
+StartupNotify=true
+Categories=System;

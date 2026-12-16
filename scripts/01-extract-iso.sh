@@ -50,6 +50,8 @@ mount -o loop,ro "${SOURCE_ISO}" "${ISO_MNT}"
 rsync -a --delete \
   --exclude='/casper/filesystem.squashfs' \
   --exclude='/casper/filesystem.squashfs.gpg' \
+  --exclude='/pool' \
+  --exclude='/dists' \
   "${ISO_MNT}/" "${ISO_EXTRACT}/"
 chmod -R u+w "${ISO_EXTRACT}"
 

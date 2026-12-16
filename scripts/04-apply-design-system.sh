@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Task 8a: Compiles and installs Mutara Design System across rootfs + ISO boot tree, configures Casper/LightDM/Plymouth/Calamares, rebuilds initramfs, and runs pre-pack cleanliness gate.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/common.sh"
+source "${SCRIPT_DIR}/lib/chroot-guard.sh"
+
+if [[ "${EUID}" -ne 0 ]]; then
+  log_err "Please run $0 with sudo."
+  exit 1
+fi
+
+SQUASHFS_ROOT="${MUTARA_BUILD_ROOT}/squashfs-root"
+ISO_EXTRACT="${MUTARA_BUILD_ROOT}/iso-extract"
+DESIGN_OUT="${MUTARA_BUILD_ROOT}/design-out"
+OVERLAY_SRC="${MUTARA_REPO_ROOT}/rootfs-overlay"
+
+assert_on_hdd "${SQUASHFS_ROOT}"
+assert_on_hdd "${ISO_EXTRACT}"
+
+log_info "1/6 Compiling centralized Mutara Design System outputs from tokens.json..."
+rm -rf "${DESIGN_OUT}"
+python3 "${MUTARA_REPO_ROOT}/design-system/build-tokens.py" --out-dir "${DESIGN_OUT}"
+
+log_info "2/6 Installing compiled Design System, themes, icons, wallpapers, Plymouth, GRUB & Calamares..."
+cp -a "${OVERLAY_SRC}/." "${SQUASHFS_ROOT}/"
+ln -sf ../usr/lib/os-release "${SQUASHFS_ROOT}/etc/os-release"
+chmod 0755 "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
+chmod 0755 "${SQUASHFS_ROOT}/etc/skel/Desktop/install-mutara-os.desktop"
+
+# Copy compiled usr/ and etc/ assets into squashfs-root
+cp -a "${DESIGN_OUT}/usr/." "${SQUASHFS_ROOT}/usr/"
+cp -a "${DESIGN_OUT}/etc/." "${SQUASHFS_ROOT}/etc/"
+
+# Mirror Calamares branding into /usr/share/calamares/branding/mutara as well
+mkdir -p "${SQUASHFS_ROOT}/usr/share/calamares/branding/mutara"
+cp -a "${DESIGN_OUT}/etc/calamares/branding/mutara/." "${SQUASHFS_ROOT}/usr/share/calamares/branding/mutara/"
+
+# Install GRUB theme into BOTH installed rootfs AND outer Live ISO boot/grub
+mkdir -p "${SQUASHFS_ROOT}/boot/grub/themes/mutara" "${ISO_EXTRACT}/boot/grub/themes/mutara"
+cp -a "${DESIGN_OUT}/boot/grub/themes/mutara/." "${SQUASHFS_ROOT}/boot/grub/themes/mutara/"
+cp -a "${DESIGN_OUT}/boot/grub/themes/mutara/." "${ISO_EXTRACT}/boot/grub/themes/mutara/"
+cp -f "${DESIGN_OUT}/boot/grub/grub.cfg" "${ISO_EXTRACT}/boot/grub/grub.cfg"
+cp -f "${DESIGN_OUT}/boot/grub/loopback.cfg" "${ISO_EXTRACT}/boot/grub/loopback.cfg"
+
+if [[ -d "${ISO_EXTRACT}/.disk" ]]; then
+  printf 'MutaraOS 0.1.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
+fi
+
+cat > "${SQUASHFS_ROOT}/etc/default/grub" <<'EOF'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT_STYLE=menu
+GRUB_TIMEOUT=5
+GRUB_DISTRIBUTOR="MutaraOS"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0"
+GRUB_CMDLINE_LINUX=""
+GRUB_THEME="/boot/grub/themes/mutara/theme.txt"
+EOF
+
+log_info "3/6 Writing Casper Live hooks (mutara-greeter default + mutara_autologin=1 boot flag)..."
+mkdir -p "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom" "${SQUASHFS_ROOT}/etc/initramfs-tools/hooks"
+
+cat > "${SQUASHFS_ROOT}/etc/initramfs-tools/hooks/mutara-plymouth-label" <<'EOF'
+#!/bin/sh
+PREREQ="plymouth"
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+  prereqs) prereqs; exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+if [ ! -e "${DESTDIR}/usr/lib/x86_64-linux-gnu/plymouth/label-pango.so" ] && [ -f /usr/lib/x86_64-linux-gnu/plymouth/label-pango.so ]; then
+  copy_exec /usr/lib/x86_64-linux-gnu/plymouth/label-pango.so /usr/lib/x86_64-linux-gnu/plymouth/
+fi
+if [ ! -e "${DESTDIR}/usr/lib/x86_64-linux-gnu/plymouth/label.so" ] && [ -f /usr/lib/x86_64-linux-gnu/plymouth/label.so ]; then
+  copy_exec /usr/lib/x86_64-linux-gnu/plymouth/label.so /usr/lib/x86_64-linux-gnu/plymouth/
+fi
+EOF
+chmod 0755 "${SQUASHFS_ROOT}/etc/initramfs-tools/hooks/mutara-plymouth-label"
+
+cat > "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/15autologin" <<'EOF'
+#!/bin/sh
+PREREQ=""
+DESCRIPTION="Configuring MutaraOS LightDM login mode..."
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+  prereqs) prereqs; exit 0 ;;
+esac
+. /scripts/casper-functions
+log_begin_msg "$DESCRIPTION"
+if [ -d /root/etc/lightdm ]; then
+  mkdir -p /root/etc/lightdm/lightdm.conf.d
+  rm -f /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf
+  if grep -qw "mutara_autologin=1" /proc/cmdline; then
+    cat > /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf <<AUTOLOGIN_EOF
+[Seat:*]
+allow-guest=false
+autologin-guest=false
+autologin-user=$USERNAME
+autologin-user-timeout=0
+autologin-session=xfce
+user-session=xfce
+greeter-session=mutara-greeter
+AUTOLOGIN_EOF
+    chmod 0644 /root/etc/lightdm/lightdm.conf.d/99-casper-live-autologin.conf
+  fi
+fi
+log_end_msg
+EOF
+chmod 0755 "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/15autologin"
+
+cat > "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/25adduser" <<'EOF'
+#!/bin/sh
+PREREQ=""
+DESCRIPTION="Creating MutaraOS live session user..."
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+  prereqs) prereqs; exit 0 ;;
+esac
+. /scripts/casper-functions
+load_confmodule
+log_begin_msg "$DESCRIPTION"
+
+if ! chroot /root id -u "$USERNAME" >/dev/null 2>&1; then
+  chroot /root useradd -m -u 1000 -s /usr/bin/zsh -c "$USERFULLNAME" "$USERNAME" || true
+fi
+chroot /root usermod -s /usr/bin/zsh "$USERNAME" >/dev/null 2>&1 || true
+cp -a /root/etc/skel/. "/root/home/$USERNAME/" 2>/dev/null || true
+
+for grp in adm cdrom sudo dip plugdev lpadmin nopasswdlogin; do
+  if chroot /root getent group "$grp" >/dev/null 2>&1; then
+    chroot /root usermod -aG "$grp" "$USERNAME" >/dev/null 2>&1 || true
+  fi
+done
+
+chroot /root passwd -d "$USERNAME" >/dev/null 2>&1 || true
+
+if [ -d /root/etc/sudoers.d ]; then
+  echo "${USERNAME} ALL=(ALL) NOPASSWD: ALL" > /root/etc/sudoers.d/casper
+  chmod 0440 /root/etc/sudoers.d/casper
+fi
+
+mkdir -p "/root/home/$USERNAME/Desktop"
+if [ -f /root/etc/skel/Desktop/install-mutara-os.desktop ]; then
+  cp -f /root/etc/skel/Desktop/install-mutara-os.desktop "/root/home/$USERNAME/Desktop/install-mutara-os.desktop"
+  chmod 0755 "/root/home/$USERNAME/Desktop/install-mutara-os.desktop"
+fi
+
+chroot /root chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
+log_end_msg
+EOF
+chmod 0755 "${SQUASHFS_ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/25adduser"
+
+trap 'cleanup_chroot_mounts "${SQUASHFS_ROOT}"' EXIT INT TERM
+enter_chroot_mounts "${SQUASHFS_ROOT}"
+
+log_info "4/6 Activating Plymouth/LightDM alternatives, icon caches, and regenerating initramfs..."
+chroot "${SQUASHFS_ROOT}" /bin/bash -euxo pipefail <<'CHROOT_DESIGN_EOF'
+export DEBIAN_FRONTEND=noninteractive
+export HOME=/root
+export TMPDIR=/tmp
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+
+# Remove any build-time human user >= 1000 and normalize root ownership
+for u in $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd); do
+  userdel -rf "$u" 2>/dev/null || true
+done
+find / -xdev \( -uid 1000 -o -gid 1000 \) -exec chown -h root:root {} + || true
+
+# Update icon & desktop caches
+gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons || true
+update-desktop-database /usr/share/applications || true
+
+# Set MutaraOS Plymouth boot & shutdown theme
+update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth /usr/share/plymouth/themes/mutara-os/mutara-os.plymouth 300
+update-alternatives --set default.plymouth /usr/share/plymouth/themes/mutara-os/mutara-os.plymouth
+
+# Set Mutara Native GTK3 LightDM Greeter + PAM nopasswdlogin for Live session
+update-alternatives --install /usr/share/xgreeters/lightdm-greeter.desktop lightdm-greeter /usr/share/xgreeters/mutara-greeter.desktop 300
+update-alternatives --set lightdm-greeter /usr/share/xgreeters/mutara-greeter.desktop
+
+groupadd -r nopasswdlogin 2>/dev/null || true
+if [ -f /etc/pam.d/lightdm ] && ! grep -q 'pam_succeed_if.so user ingroup nopasswdlogin' /etc/pam.d/lightdm; then
+  sed -i '/^@include common-auth$/i auth      sufficient pam_succeed_if.so user ingroup nopasswdlogin' /etc/pam.d/lightdm
+fi
+
+# Rebuild initramfs for all installed kernels so Plymouth + Casper hooks take effect on boot
+for kver in $(ls -1 /lib/modules | sort -V); do
+  update-initramfs -c -k "${kver}" || update-initramfs -u -k "${kver}"
+done
+CHROOT_DESIGN_EOF
+
+log_info "5/6 Copying regenerated kernel & initrd into Live ISO casper/ and sanitizing rootfs..."
+cleanup_chroot_mounts "${SQUASHFS_ROOT}"
+trap - EXIT INT TERM
+
+LATEST_KVER="$(ls -1 "${SQUASHFS_ROOT}/lib/modules" | sort -V | tail -n 1)"
+[[ -n "${LATEST_KVER}" ]] || { log_err "No kernel modules found in squashfs-root/lib/modules!"; exit 1; }
+if [[ -f "${SQUASHFS_ROOT}/boot/vmlinuz-${LATEST_KVER}" ]]; then
+  cp -f "${SQUASHFS_ROOT}/boot/vmlinuz-${LATEST_KVER}" "${ISO_EXTRACT}/casper/vmlinuz"
+fi
+cp -f "${SQUASHFS_ROOT}/boot/initrd.img-${LATEST_KVER}" "${ISO_EXTRACT}/casper/initrd"
+
+# Final rootfs sanitization (Review Focus #5)
+rm -rf "${SQUASHFS_ROOT}"/tmp/* "${SQUASHFS_ROOT}"/var/tmp/* "${SQUASHFS_ROOT}"/root/.cache "${SQUASHFS_ROOT}"/var/cache/apt/archives/*.deb "${SQUASHFS_ROOT}"/etc/ssh/ssh_host_*
+find "${SQUASHFS_ROOT}/var/log" -type f -exec truncate -s 0 {} + 2>/dev/null || true
+: > "${SQUASHFS_ROOT}/etc/machine-id"
+if [[ -L "${SQUASHFS_ROOT}/var/lib/dbus/machine-id" || -f "${SQUASHFS_ROOT}/var/lib/dbus/machine-id" ]]; then
+  ln -sf ../../../etc/machine-id "${SQUASHFS_ROOT}/var/lib/dbus/machine-id"
+fi
+
+log_info "6/6 Verifying zero active mounts and rootfs compliance..."
+assert_no_active_mounts "${SQUASHFS_ROOT}"
+log_info "Task 8a design rollout & initramfs rebuild complete (kernel=${LATEST_KVER})."
