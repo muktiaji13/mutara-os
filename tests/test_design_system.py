@@ -102,9 +102,35 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "etc/calamares/branding/mutara/stylesheet.qss",
                 "etc/calamares/branding/mutara/logo.png",
                 "etc/calamares/branding/mutara/welcome.png",
+                "boot/grub/themes/mutara/theme.txt",
+                "boot/grub/themes/mutara/background.png",
+                "boot/grub/themes/mutara/select_c.png",
+                "boot/grub/grub.cfg",
+                "boot/grub/loopback.cfg",
+                "usr/share/plymouth/themes/mutara-os/mutara-os.plymouth",
+                "usr/share/plymouth/themes/mutara-os/splash.script",
+                "usr/share/plymouth/themes/mutara-os/emblem.png",
+                "usr/share/plymouth/themes/mutara-os/wordmark.png",
+                "usr/share/plymouth/themes/mutara-os/track.png",
+                "usr/share/plymouth/themes/mutara-os/fill.png",
             ]
             for rel in expected_files:
                 self.assertTrue((out_dir / rel).is_file(), f"Missing compiled artifact: {rel}")
+
+            ply_script = (
+                out_dir / "usr/share/plymouth/themes/mutara-os/splash.script"
+            ).read_text(encoding="utf-8")
+            self.assertIn("Plymouth.GetMode()", ply_script)
+            self.assertIn('"shutdown"', ply_script)
+            self.assertIn('"reboot"', ply_script)
+            self.assertIn("0.0431, 0.0588, 0.0980", ply_script)
+
+            grub_cfg = (out_dir / "boot/grub/grub.cfg").read_text(encoding="utf-8")
+            self.assertIn(
+                "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0",
+                grub_cfg,
+            )
+            self.assertIn("mutara_autologin=1", grub_cfg)
 
             for gtk_rel in [
                 "usr/share/mutara/design-system/tokens.css",

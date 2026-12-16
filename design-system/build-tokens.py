@@ -18,6 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from boot_assets import compile_grub, compile_plymouth
 from svg_catalog import DESIGN_DIR, ICONS_SRC, TOKENS_FILE, materialize_source_svgs
 
 
@@ -1144,6 +1145,8 @@ ButtonLayout=:minimize,maximize,close
 
     compile_terminalrc(out_dir / "etc/skel/.config/xfce4/terminal/terminalrc", tokens)
     compile_calamares(out_dir / "etc/calamares/branding/mutara", tokens)
+    compile_grub(out_dir / "boot/grub", tokens)
+    compile_plymouth(out_dir / "usr/share/plymouth/themes/mutara-os", tokens)
 
 
 def main() -> None:
