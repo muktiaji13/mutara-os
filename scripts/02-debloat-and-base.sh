@@ -155,7 +155,10 @@ printf 'en_US.UTF-8 UTF-8\nid_ID.UTF-8 UTF-8\n' > /var/lib/locales/supported.d/l
 # Enforce strict zero-autostart Bluetooth policy (never on at boot; stopped on RAM Saver)
 systemctl disable bluetooth.service 2>/dev/null || true
 if [[ -f /usr/share/applications/blueman-manager.desktop ]]; then
-  sed -i 's|^Exec=blueman-manager.*|Exec=/usr/local/bin/mutara-bluetooth manager|' /usr/share/applications/blueman-manager.desktop || true
+  sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth manager|' /usr/share/applications/blueman-manager.desktop || true
+fi
+if [[ -f /usr/share/applications/blueman-adapters.desktop ]]; then
+  sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth adapters|' /usr/share/applications/blueman-adapters.desktop || true
 fi
 echo "/usr/sbin/lightdm" > /etc/X11/default-display-manager
 CHROOT_EOF

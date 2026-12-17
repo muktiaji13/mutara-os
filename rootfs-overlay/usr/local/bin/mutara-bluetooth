@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MutaraOS On-Demand Bluetooth Controller (Strict Zero-Autostart Policy)
-# Usage: mutara-bluetooth [status | on | off | manager]
+# Usage: mutara-bluetooth [status | on | off | manager | adapters]
 set -euo pipefail
 
 HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
@@ -35,6 +35,8 @@ case "${cmd}" in
     ;;
   off)
     pkill -f "blueman-applet" 2>/dev/null || true
+    pkill -f "blueman-manager" 2>/dev/null || true
+    pkill -f "blueman-adapters" 2>/dev/null || true
     run_helper bluetooth off
     ;;
   manager)
@@ -43,8 +45,14 @@ case "${cmd}" in
     fi
     exec blueman-manager
     ;;
+  adapters)
+    if ! is_bt_active; then
+      run_helper bluetooth on
+    fi
+    exec blueman-adapters
+    ;;
   *)
-    echo "Usage: mutara-bluetooth [status | on | off | manager]" >&2
+    echo "Usage: mutara-bluetooth [status | on | off | manager | adapters]" >&2
     exit 2
     ;;
 esac

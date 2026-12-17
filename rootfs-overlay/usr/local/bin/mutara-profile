@@ -48,7 +48,7 @@ print_status() {
   printf "  %-18s %-13s %s\n" "dev-agy"          "$(check_status agy)"      "Google Antigravity CLI (agy)"
   printf "  %-18s %-13s %s\n" "sec-recon"        "$(check_status nmap)"     "Kali-Sec: Network & Recon Core (nmap, tcpdump, socat, whois)"
   printf "  %-18s %-13s %s\n" "sec-web"          "$(check_status sqlmap)"   "Kali-Sec: Web & Endpoint Fuzzing (sqlmap, nikto, gobuster, ffuf)"
-  printf "  %-18s %-13s %s\n" "sec-audit"        "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, aircrack-ng)"
+  printf "  %-18s %-13s %s\n" "sec-audit"        "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, hashcat)"
   printf "  %-18s %-13s %s\n" "android-waydroid" "$(check_status waydroid)" "Android (.apk): Waydroid + Cage X11 Kiosk Bridge"
   printf "\nModes:   mutara-profile apply <daily|developer|security|ram-saver> [--user-only]\n"
   printf "Install: mutara-profile install <pack>\n"
@@ -77,17 +77,36 @@ case "${cmd}" in
           if command -v waydroid >/dev/null 2>&1; then
             waydroid session stop >/dev/null 2>&1 || true
           fi
+          pkill -u "$(id -u)" -x cage 2>/dev/null || true
           pkill -f "xfce4-screensaver" 2>/dev/null || true
           pkill -f "blueman-applet" 2>/dev/null || true
+          pkill -f "blueman-manager" 2>/dev/null || true
+          pkill -f "blueman-adapters" 2>/dev/null || true
         else
           # Restore XFWM4 compositing; NEVER auto-start Bluetooth or Waydroid!
           if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
             xfconf-query -c xfwm4 -p /general/use_compositing -s true 2>/dev/null || true
           fi
+          if [[ "${mode}" == "security" ]]; then
+            if command -v waydroid >/dev/null 2>&1; then
+              waydroid session stop >/dev/null 2>&1 || true
+            fi
+            pkill -u "$(id -u)" -x cage 2>/dev/null || true
+            pkill -f "blueman-applet" 2>/dev/null || true
+            pkill -f "blueman-manager" 2>/dev/null || true
+            pkill -f "blueman-adapters" 2>/dev/null || true
+          fi
         fi
 
         if [[ "${user_only}" != "true" ]]; then
-          run_helper apply-mode "${mode}"
+          helper_rc=0
+          run_helper apply-mode "${mode}" || helper_rc=$?
+          if [[ "${helper_rc}" -eq 126 ]]; then
+            echo "User-session '${mode}' mode applied (Polkit service step skipped)."
+            exit 126
+          elif [[ "${helper_rc}" -ne 0 ]]; then
+            exit "${helper_rc}"
+          fi
         fi
         echo "Active environment profile: ${mode}"
         ;;
@@ -101,6 +120,10 @@ case "${cmd}" in
     prof="${2:-}"
     case "${prof}" in
       agy|dev-agy)
+        if command -v agy >/dev/null 2>&1 || [[ -x /usr/bin/agy || -x "${HOME}/.local/bin/agy" ]]; then
+          echo "[mutara-profile] Google Antigravity CLI (agy) is already installed."
+          exit 0
+        fi
         echo "[mutara-profile] Installing Google Antigravity CLI..."
         mkdir -p "${HOME}/.local/bin"
         curl -4fsSL https://antigravity.google/cli/install.sh | bash || {
@@ -109,7 +132,7 @@ case "${cmd}" in
         }
         ;;
       dev-rust|rust)
-        curl -4 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+        curl -4 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
         ;;
       dev-node|dev-python|dev-flutter|sec-recon|sec-web|sec-audit|android-waydroid)
         run_helper install-pack "${prof}"

@@ -100,6 +100,9 @@ rm -f /etc/systemd/system/dbus-org.bluez.service \
 if [[ -f /usr/share/applications/blueman-manager.desktop ]]; then
   sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth manager|' /usr/share/applications/blueman-manager.desktop || true
 fi
+if [[ -f /usr/share/applications/blueman-adapters.desktop ]]; then
+  sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth adapters|' /usr/share/applications/blueman-adapters.desktop || true
+fi
 
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \

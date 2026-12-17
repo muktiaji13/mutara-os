@@ -184,6 +184,137 @@ echo "${OUT_MSG}" | grep -Fqi "Software & Updates" || fail "Expected actionable 
 sleep 0.2
 assert_contains "${MOCK_LOG}" "cc --page software-updates"
 
+# Hermetic XFCE X11 + Cage + Waydroid lifecycle test (WAYLAND_DISPLAY unset on X11!):
+# - Mock waydroid fails if WAYLAND_DISPLAY is unset on show-full-ui / session start
+# - Mock waydroid exits immediately (0) if show-full-ui is called AFTER session is already RUNNING
+# - Mock app install requires session RUNNING and generates waydroid.*.desktop
+WD_X11_BIN="${SANDBOX}/wd-x11-bin"
+WD_X11_HOME="${SANDBOX}/wd-home"
+WD_X11_RUN="${SANDBOX}/wd-runtime"
+WD_STATE="${SANDBOX}/wd-session-state"
+WD_CALLS="${SANDBOX}/wd-calls.log"
+FAKE_WD_CFG="${SANDBOX}/waydroid.cfg"
+mkdir -p "${WD_X11_BIN}" "${WD_X11_HOME}/.local/share/applications" "${WD_X11_RUN}"
+printf 'STOPPED\n' > "${WD_STATE}"
+printf '[waydroid]\n' > "${FAKE_WD_CFG}"
+: > "${WD_CALLS}"
+
+cat > "${WD_X11_BIN}/mock-helper" <<EOF
+#!/usr/bin/env bash
+echo "helper \$*" >> "${WD_CALLS}"
+exit 0
+EOF
+cat > "${WD_X11_BIN}/pkexec" <<EOF
+#!/usr/bin/env bash
+echo "pkexec \$*" >> "${WD_CALLS}"
+exit 126
+EOF
+chmod +x "${WD_X11_BIN}/pkexec"
+cat > "${WD_X11_BIN}/cage" <<EOF
+#!/usr/bin/env bash
+echo "cage \$*" >> "${WD_CALLS}"
+while [[ "\$#" -gt 0 && "\$1" != "--" ]]; do shift; done
+[[ "\${1:-}" == "--" ]] && shift
+export WAYLAND_DISPLAY="wayland-mutara-0"
+touch "${WD_X11_RUN}/wayland-mutara-0"
+exec "\$@"
+EOF
+cat > "${WD_X11_BIN}/waydroid" <<EOF
+#!/usr/bin/env bash
+echo "waydroid \$* (WL=\${WAYLAND_DISPLAY:-})" >> "${WD_CALLS}"
+case "\${1:-}" in
+  status)
+    echo "Session:\t\$(cat "${WD_STATE}")"
+    ;;
+  session)
+    if [[ "\${2:-}" == "stop" ]]; then
+      echo "STOPPED" > "${WD_STATE}"
+      exit 0
+    fi
+    if [[ -z "\${WAYLAND_DISPLAY:-}" ]]; then
+      echo "Wayland socket doesn't exist" >&2
+      exit 1
+    fi
+    echo "RUNNING" > "${WD_STATE}"
+    sleep 0.5
+    ;;
+  show-full-ui)
+    if [[ -z "\${WAYLAND_DISPLAY:-}" ]]; then
+      echo "Wayland socket doesn't exist" >&2
+      exit 1
+    fi
+    if [[ "\$(cat "${WD_STATE}")" == "RUNNING" ]]; then
+      # Reproduces upstream Waydroid: immediately returns 0 if session already RUNNING!
+      echo "PREMATURE_SHOW_FULL_UI_EXIT" >> "${WD_CALLS}"
+      exit 0
+    fi
+    echo "RUNNING" > "${WD_STATE}"
+    echo "BLOCKING_FULL_UI_SESSION_OK" >> "${WD_CALLS}"
+    sleep 0.5
+    ;;
+  app)
+    if [[ "\${2:-}" == "install" ]]; then
+      [[ "\$(cat "${WD_STATE}")" == "RUNNING" ]] || { echo "Session not running" >&2; exit 1; }
+      cat > "${WD_X11_HOME}/.local/share/applications/waydroid.com.example.demo.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=Demo Android App
+Exec=waydroid app launch com.example.demo
+DESK
+      exit 0
+    elif [[ "\${2:-}" == "launch" ]]; then
+      [[ "\$(cat "${WD_STATE}")" == "RUNNING" ]] || exit 1
+      exit 0
+    fi
+    ;;
+esac
+EOF
+chmod +x "${WD_X11_BIN}/mock-helper" "${WD_X11_BIN}/cage" "${WD_X11_BIN}/waydroid"
+
+# 4a. mutara-android launch on X11 (WAYLAND_DISPLAY unset) must block via `cage -d -- waydroid show-full-ui` without premature exit or /tmp log
+rm -f /tmp/mutara-waydroid-session.log
+env -u WAYLAND_DISPLAY PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
+  DISPLAY=":0" MUTARA_SYSADMIN_HELPER_BIN="${WD_X11_BIN}/mock-helper" MUTARA_WAYDROID_CFG_PATH="${FAKE_WD_CFG}" \
+  "${ANDROID_SCRIPT}" launch
+assert_contains "${WD_CALLS}" "BLOCKING_FULL_UI_SESSION_OK"
+if grep -Fq "PREMATURE_SHOW_FULL_UI_EXIT" "${WD_CALLS}"; then
+  fail "mutara-android launch triggered premature show-full-ui exit inside cage!"
+fi
+[[ ! -e /tmp/mutara-waydroid-session.log ]] || fail "mutara-android must not write predictable /tmp/mutara-waydroid-session.log"
+
+# 4b. mutara-android install-apk on X11 (WAYLAND_DISPLAY unset, session initially STOPPED) must auto-start cage + install APK + rewrite Whisker .desktop
+printf 'STOPPED\n' > "${WD_STATE}"
+rm -f "${WD_X11_RUN}/wayland-mutara-0"
+: > "${WD_CALLS}"
+env -u WAYLAND_DISPLAY PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
+  DISPLAY=":0" MUTARA_SYSADMIN_HELPER_BIN="${WD_X11_BIN}/mock-helper" MUTARA_WAYDROID_CFG_PATH="${FAKE_WD_CFG}" \
+  "${ANDROID_SCRIPT}" install-apk "${SANDBOX}/sample.apk"
+assert_contains "${WD_CALLS}" "waydroid app install ${SANDBOX}/sample.apk"
+assert_contains "${WD_X11_HOME}/.local/share/applications/waydroid.com.example.demo.desktop" \
+  "Exec=/usr/local/bin/mutara-android launch-app com.example.demo"
+
+# 4c. mutara-profile Polkit exit 126 notice + offline pre-bundled agy check + mutara-bluetooth adapters
+CAT_126="${SANDBOX}/helper-126"
+cat > "${CAT_126}" <<'EOF'
+#!/usr/bin/env bash
+exit 126
+EOF
+chmod +x "${CAT_126}"
+set +e
+PROF_126_OUT="$(PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" MUTARA_SYSADMIN_HELPER_BIN="${CAT_126}" "${PROF_SCRIPT}" apply ram-saver 2>&1)"
+PROF_126_RC=$?
+set -e
+[[ "${PROF_126_RC}" -eq 126 ]] || fail "Expected mutara-profile to preserve exit 126 on Polkit dismissal (got ${PROF_126_RC})"
+echo "${PROF_126_OUT}" | grep -Fqi "User-session" || fail "Expected User-session confirmation on Polkit exit 126, got: ${PROF_126_OUT}"
+
+mkdir -p "${WD_X11_HOME}/.local/bin"
+printf '#!/bin/sh\necho 2.0.0\n' > "${WD_X11_HOME}/.local/bin/agy"
+chmod +x "${WD_X11_HOME}/.local/bin/agy"
+HOME="${WD_X11_HOME}" "${PROF_SCRIPT}" install dev-agy | grep -Fqi "already installed" \
+  || fail "mutara-profile install dev-agy must succeed offline when agy binary is already present"
+grep -Fq "adapters)" "${BT_SCRIPT}" || fail "mutara-bluetooth must support 'adapters' subcommand for blueman-adapters.desktop"
+grep -Fq "blueman-manager" "${BT_SCRIPT}" || fail "mutara-bluetooth off must also close blueman-manager"
+
 echo "[5/5] Checking VivoBook touchpad, backlight udev, Bluetooth zero-autostart, shortcuts, MIME .apk & 0.3.0 metadata..."
 TOUCHPAD_CONF="${OVERLAY}/etc/X11/xorg.conf.d/40-mutara-touchpad.conf"
 BACKLIGHT_RULES="${OVERLAY}/etc/udev/rules.d/90-mutara-backlight.rules"

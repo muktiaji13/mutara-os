@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # MutaraOS Lightweight Android (.apk) Subsystem Wrapper (Waydroid + Cage X11 Kiosk Bridge)
-# Usage: mutara-android [status | launch | stop | install-apk <path.apk> | init [--gapps]]
+# Usage: mutara-android [status | launch | launch-app <pkg> | stop | install-apk <path.apk> | init [--gapps]]
 set -euo pipefail
 
 HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
+WAYDROID_CFG="${MUTARA_WAYDROID_CFG_PATH:-/var/lib/waydroid/waydroid.cfg}"
+
+runtime_log_path() {
+  local log_dir="${XDG_RUNTIME_DIR:-${HOME}/.cache/mutara}"
+  mkdir -p -m 0700 "${log_dir}" 2>/dev/null || mkdir -p "${log_dir}"
+  printf '%s/mutara-waydroid-session.log' "${log_dir}"
+}
 
 run_helper() {
   if [[ -n "${MUTARA_SYSADMIN_HELPER_BIN:-}" ]]; then
@@ -21,6 +28,25 @@ is_container_active() {
   command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet waydroid-container.service 2>/dev/null
 }
 
+is_session_running() {
+  waydroid status 2>/dev/null | grep -Fq "RUNNING"
+}
+
+find_active_wayland_socket() {
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    printf '%s' "${WAYLAND_DISPLAY}"
+    return 0
+  fi
+  local rdir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  local sock
+  for sock in "${rdir}"/wayland-*; do
+    [[ -e "${sock}" && "${sock}" != *.lock ]] || continue
+    basename "${sock}"
+    return 0
+  done
+  return 1
+}
+
 guide_install_subsystem() {
   echo "Waydroid Android Subsystem is not installed yet. Open Mutara Control Center -> Software & Updates -> Android (.apk) to install it on demand."
   if [[ -n "${DISPLAY:-}" ]]; then
@@ -34,18 +60,20 @@ guide_install_subsystem() {
 }
 
 ensure_initialized() {
-  local flavor="VANILLA"
-  if [[ "${1:-}" == "--gapps" ]]; then
-    flavor="GAPPS"
-  fi
-  if [[ ! -f /var/lib/waydroid/waydroid.cfg ]]; then
-    echo "[mutara-android] Initializing Waydroid (${flavor} Android image)..."
-    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-      waydroid init -s "${flavor}" -f
+  local opt="${1:-}"
+  if [[ ! -f "${WAYDROID_CFG}" ]]; then
+    if [[ "${opt}" == "--gapps" ]]; then
+      echo "[mutara-android] Initializing Waydroid (GAPPS Android image)..."
+      if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+        waydroid init -s GAPPS -f
+        systemctl disable waydroid-container.service 2>/dev/null || true
+      else
+        pkexec /bin/sh -c 'waydroid init -s GAPPS -f && systemctl disable waydroid-container.service'
+      fi
     else
-      pkexec waydroid init -s "${flavor}" -f
+      echo "[mutara-android] Initializing Waydroid (VANILLA Android image) via SysAdmin policy..."
+      run_helper install-pack android-waydroid
     fi
-    systemctl disable waydroid-container.service 2>/dev/null || true
   fi
 }
 
@@ -53,15 +81,38 @@ ensure_session_running() {
   if ! is_container_active; then
     run_helper android start
   fi
-  if ! waydroid status 2>/dev/null | grep -Fq "RUNNING"; then
-    nohup waydroid session start >/tmp/mutara-waydroid-session.log 2>&1 &
+  if ! is_session_running; then
+    local slog
+    slog="$(runtime_log_path)"
+    if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && command -v cage >/dev/null 2>&1; then
+      nohup cage -d -- waydroid show-full-ui >"${slog}" 2>&1 </dev/null &
+    else
+      nohup waydroid session start >"${slog}" 2>&1 </dev/null &
+    fi
     for _ in $(seq 1 30); do
-      if waydroid status 2>/dev/null | grep -Fq "RUNNING"; then
+      if is_session_running; then
         break
       fi
       sleep 0.5
     done
   fi
+  if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+    local detected
+    detected="$(find_active_wayland_socket || true)"
+    if [[ -n "${detected}" ]]; then
+      export WAYLAND_DISPLAY="${detected}"
+    fi
+  fi
+}
+
+rewrite_waydroid_desktop_launchers() {
+  local app_dir="${HOME}/.local/share/applications"
+  [[ -d "${app_dir}" ]] || return 0
+  local dfile
+  for dfile in "${app_dir}"/waydroid.*.desktop; do
+    [[ -f "${dfile}" ]] || continue
+    sed -i 's|^Exec=waydroid app launch |Exec=/usr/local/bin/mutara-android launch-app |' "${dfile}" 2>/dev/null || true
+  done
 }
 
 cmd="${1:-status}"
@@ -90,23 +141,37 @@ case "${cmd}" in
       run_helper android start
     fi
     if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && command -v cage >/dev/null 2>&1; then
-      exec cage -d -- /bin/bash -c '
-        waydroid session start >/tmp/mutara-waydroid-session.log 2>&1 &
-        for _ in $(seq 1 30); do
-          waydroid status 2>/dev/null | grep -Fq "RUNNING" && break
-          sleep 0.5
-        done
-        exec waydroid show-full-ui
-      '
+      existing_sock="$(find_active_wayland_socket || true)"
+      if [[ -n "${existing_sock}" ]] && is_session_running; then
+        WAYLAND_DISPLAY="${existing_sock}" waydroid show-full-ui
+        command -v wmctrl >/dev/null 2>&1 && wmctrl -x -a cage 2>/dev/null || true
+        exit 0
+      fi
+      waydroid session stop >/dev/null 2>&1 || true
+      exec cage -d -- waydroid show-full-ui
     else
-      ensure_session_running
       exec waydroid show-full-ui
     fi
+    ;;
+  launch-app)
+    pkg_name="${2:-}"
+    if [[ -z "${pkg_name}" ]]; then
+      echo "Usage: mutara-android launch-app <package.name>" >&2
+      exit 2
+    fi
+    if ! command -v waydroid >/dev/null 2>&1; then
+      guide_install_subsystem
+      exit 1
+    fi
+    ensure_initialized
+    ensure_session_running
+    exec waydroid app launch "${pkg_name}"
     ;;
   stop)
     if command -v waydroid >/dev/null 2>&1; then
       waydroid session stop >/dev/null 2>&1 || true
     fi
+    pkill -u "$(id -u)" -x cage 2>/dev/null || true
     run_helper android stop
     ;;
   install-apk)
@@ -126,12 +191,13 @@ case "${cmd}" in
     ensure_initialized
     ensure_session_running
     waydroid app install "${apk_path}"
+    rewrite_waydroid_desktop_launchers
     if [[ -n "${DISPLAY:-}" ]] && command -v notify-send >/dev/null 2>&1; then
       notify-send "Mutara Android" "Installed $(basename "${apk_path}") into Waydroid." 2>/dev/null || true
     fi
     ;;
   *)
-    echo "Usage: mutara-android [status | launch | stop | install-apk <path.apk> | init [--gapps]]" >&2
+    echo "Usage: mutara-android [status | launch | launch-app <pkg> | stop | install-apk <path.apk> | init [--gapps]]" >&2
     exit 2
     ;;
 esac
