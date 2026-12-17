@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
-# MutaraOS On-Demand Developer & Security Environment Profile Installer
+# MutaraOS Environment Mode Switcher & On-Demand Modular Profile CLI
 set -euo pipefail
+
+HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
+ACTIVE_PROFILE_FILE="${MUTARA_ACTIVE_PROFILE_FILE:-${HOME}/.config/mutara/active-profile}"
+
+run_helper() {
+  if [[ -n "${MUTARA_SYSADMIN_HELPER_BIN:-}" ]]; then
+    "${MUTARA_SYSADMIN_HELPER_BIN}" "$@"
+  elif [[ ! -x "${HELPER_DEFAULT}" ]]; then
+    return 0
+  elif [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    "${HELPER_DEFAULT}" "$@"
+  elif grep -q 'boot=casper' /proc/cmdline 2>/dev/null && command -v sudo >/dev/null 2>&1; then
+    sudo -n "${HELPER_DEFAULT}" "$@"
+  else
+    pkexec "${HELPER_DEFAULT}" "$@"
+  fi
+}
 
 check_status() {
   local bin="$1"
@@ -11,16 +28,30 @@ check_status() {
   fi
 }
 
+current_mode() {
+  if [[ -f "${ACTIVE_PROFILE_FILE}" ]]; then
+    head -n 1 "${ACTIVE_PROFILE_FILE}" | tr -d '[:space:]'
+  else
+    printf "daily"
+  fi
+}
+
 print_status() {
-  printf "MutaraOS Profile Manager (mutara-profile)\n\n"
-  printf "  %-13s %-13s %s\n" "PROFILE" "STATE" "DESCRIPTION"
-  printf "  %-13s %-13s %s\n" "-------" "-----" "-----------"
-  printf "  %-13s %-13s %s\n" "agy"         "$(check_status agy)"   "Google Antigravity CLI (agy)"
-  printf "  %-13s %-13s %s\n" "dev-rust"    "$(check_status cargo)" "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
-  printf "  %-13s %-13s %s\n" "dev-node"    "$(check_status node)"  "Node.js LTS & npm via NodeSource APT"
-  printf "  %-13s %-13s %s\n" "dev-flutter" "$(check_status cmake)" "Flutter SDK native build prerequisites (clang, cmake, ninja)"
-  printf "  %-13s %-13s %s\n" "sec-core"    "$(check_status nmap)"  "Network & security CLI suite (nmap, tcpdump, socat, sqlmap, john)"
-  printf "\nInstall on demand: mutara-profile install <profile>\n"
+  printf "MutaraOS Profile & Pack Manager (mutara-profile)\n"
+  printf "Active OS Mode: %s\n\n" "$(current_mode)"
+  printf "  %-18s %-13s %s\n" "PACK" "STATE" "DESCRIPTION"
+  printf "  %-18s %-13s %s\n" "----" "-----" "-----------"
+  printf "  %-18s %-13s %s\n" "dev-rust"         "$(check_status cargo)"    "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
+  printf "  %-18s %-13s %s\n" "dev-node"         "$(check_status node)"     "Node.js 20 LTS & npm via NodeSource APT"
+  printf "  %-18s %-13s %s\n" "dev-python"       "$(check_status pipx)"     "Python Dev, venv & pipx"
+  printf "  %-18s %-13s %s\n" "dev-flutter"      "$(check_status cmake)"    "Flutter & CMake native GTK desktop build deps"
+  printf "  %-18s %-13s %s\n" "dev-agy"          "$(check_status agy)"      "Google Antigravity CLI (agy)"
+  printf "  %-18s %-13s %s\n" "sec-recon"        "$(check_status nmap)"     "Kali-Sec: Network & Recon Core (nmap, tcpdump, socat, whois)"
+  printf "  %-18s %-13s %s\n" "sec-web"          "$(check_status sqlmap)"   "Kali-Sec: Web & Endpoint Fuzzing (sqlmap, nikto, gobuster, ffuf)"
+  printf "  %-18s %-13s %s\n" "sec-audit"        "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, aircrack-ng)"
+  printf "  %-18s %-13s %s\n" "android-waydroid" "$(check_status waydroid)" "Android (.apk): Waydroid + Cage X11 Kiosk Bridge"
+  printf "\nModes:   mutara-profile apply <daily|developer|security|ram-saver> [--user-only]\n"
+  printf "Install: mutara-profile install <pack>\n"
 }
 
 cmd="${1:-status}"
@@ -30,16 +61,35 @@ case "${cmd}" in
     ;;
   apply)
     mode="${2:-daily}"
-    mkdir -p "${HOME}/.config/mutara"
+    user_only="false"
+    if [[ "${3:-}" == "--user-only" ]]; then
+      user_only="true"
+    fi
     case "${mode}" in
       daily|developer|security|ram-saver)
-        printf '%s\n' "${mode}" > "${HOME}/.config/mutara/active-profile"
+        mkdir -p "$(dirname "${ACTIVE_PROFILE_FILE}")"
+        printf '%s\n' "${mode}" > "${ACTIVE_PROFILE_FILE}"
+
         if [[ "${mode}" == "ram-saver" ]]; then
+          if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
+            xfconf-query -c xfwm4 -p /general/use_compositing -s false 2>/dev/null || true
+          fi
+          if command -v waydroid >/dev/null 2>&1; then
+            waydroid session stop >/dev/null 2>&1 || true
+          fi
           pkill -f "xfce4-screensaver" 2>/dev/null || true
-          echo "Active environment profile: ram-saver (background helpers trimmed)"
+          pkill -f "blueman-applet" 2>/dev/null || true
         else
-          echo "Active environment profile: ${mode}"
+          # Restore XFWM4 compositing; NEVER auto-start Bluetooth or Waydroid!
+          if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
+            xfconf-query -c xfwm4 -p /general/use_compositing -s true 2>/dev/null || true
+          fi
         fi
+
+        if [[ "${user_only}" != "true" ]]; then
+          run_helper apply-mode "${mode}"
+        fi
+        echo "Active environment profile: ${mode}"
         ;;
       *)
         echo "Unknown environment mode '${mode}' (expected daily, developer, security, ram-saver)." >&2
@@ -50,7 +100,7 @@ case "${cmd}" in
   install)
     prof="${2:-}"
     case "${prof}" in
-      agy)
+      agy|dev-agy)
         echo "[mutara-profile] Installing Google Antigravity CLI..."
         mkdir -p "${HOME}/.local/bin"
         curl -4fsSL https://antigravity.google/cli/install.sh | bash || {
@@ -61,17 +111,23 @@ case "${cmd}" in
       dev-rust|rust)
         curl -4 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
         ;;
-      dev-node|node)
-        curl -4fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-        sudo apt-get install -y nodejs
+      dev-node|dev-python|dev-flutter|sec-recon|sec-web|sec-audit|android-waydroid)
+        run_helper install-pack "${prof}"
         ;;
-      dev-flutter|flutter)
-        sudo apt-get update
-        sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      node)
+        run_helper install-pack dev-node
+        ;;
+      python)
+        run_helper install-pack dev-python
+        ;;
+      flutter)
+        run_helper install-pack dev-flutter
         ;;
       sec-core|security)
-        sudo apt-get update
-        sudo apt-get install -y nmap tcpdump netcat-openbsd socat dnsutils whois traceroute sqlmap john
+        run_helper install-pack sec-recon
+        ;;
+      android|waydroid)
+        run_helper install-pack android-waydroid
         ;;
       *)
         echo "Unknown profile '${prof}'." >&2

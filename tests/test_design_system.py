@@ -38,6 +38,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
     def test_tokens_schema_and_wcag_contrast(self) -> None:
         self.assertTrue(TOKENS_PATH.is_file(), f"Missing {TOKENS_PATH}")
         data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(data["meta"]["version"], "0.3.0")
 
         colors = data["color"]
         self.assertEqual(colors["bg"]["primary"], "#0B0F19")
@@ -137,11 +138,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 grub_cfg,
             )
             self.assertIn("mutara_autologin=1", grub_cfg)
+            self.assertIn("MutaraOS 0.3.0", grub_cfg)
 
             cal_desc = (out_dir / "etc/calamares/branding/mutara/branding.desc").read_text(encoding="utf-8")
             self.assertIn("sidebarBackground:", cal_desc)
             self.assertIn("sidebarText:", cal_desc)
             self.assertIn("sidebarTextSelect:", cal_desc)
+            self.assertIn("MutaraOS 0.3.0 LTS (Slate)", cal_desc)
             cal_qss = (out_dir / "etc/calamares/branding/mutara/stylesheet.qss").read_text(encoding="utf-8")
             self.assertIn("#sidebarApp", cal_qss)
 
@@ -166,6 +169,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "mutara-network-symbolic.svg",
                 "mutara-tuner-symbolic.svg",
                 "mutara-shield-symbolic.svg",
+                "mutara-software-symbolic.svg",
                 "edit-clear-symbolic.svg",
             ):
                 sp = out_dir / "usr/share/icons/Mutara-Icons/scalable/actions" / sym

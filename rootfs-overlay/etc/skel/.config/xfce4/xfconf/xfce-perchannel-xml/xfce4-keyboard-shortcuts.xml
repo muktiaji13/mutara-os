@@ -7,8 +7,15 @@
       <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="xfce4-terminal"/>
       <property name="&lt;Super&gt;Return" type="string" value="xfce4-terminal"/>
       <property name="&lt;Super&gt;e" type="string" value="mutara-files"/>
+      <property name="&lt;Super&gt;i" type="string" value="mutara-control-center"/>
+      <property name="&lt;Super&gt;u" type="string" value="mutara-control-center --page software-updates"/>
+      <property name="&lt;Primary&gt;&lt;Shift&gt;Escape" type="string" value="mutara-control-center --page task-manager"/>
       <property name="&lt;Super&gt;l" type="string" value="dm-tool lock"/>
       <property name="Print" type="string" value="xfce4-screenshooter"/>
+      <property name="&lt;Shift&gt;Print" type="string" value="xfce4-screenshooter -r"/>
+      <property name="&lt;Alt&gt;Print" type="string" value="xfce4-screenshooter -w"/>
+      <property name="XF86MonBrightnessUp" type="string" value="brightnessctl -q set +10%"/>
+      <property name="XF86MonBrightnessDown" type="string" value="brightnessctl -q set 10%-"/>
     </property>
   </property>
 </channel>

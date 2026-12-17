@@ -120,6 +120,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   thunar thunar-volman thunar-archive-plugin file-roller \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
   network-manager-gnome pavucontrol brightnessctl \
+  bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
   libgtk-3-0 libgtk-4-1 libwebkit2gtk-4.1-0 librsvg2-common \
   papirus-icon-theme adwaita-icon-theme-full fonts-inter fonts-jetbrains-mono fonts-dejavu-core \
@@ -145,6 +146,12 @@ chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 
 # Disable background auto-upgrade CPU spikes on low-end hardware
 systemctl disable apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+
+# Enforce strict zero-autostart Bluetooth policy (never on at boot; stopped on RAM Saver)
+systemctl disable bluetooth.service 2>/dev/null || true
+if [[ -f /usr/share/applications/blueman-manager.desktop ]]; then
+  sed -i 's|^Exec=blueman-manager.*|Exec=/usr/local/bin/mutara-bluetooth manager|' /usr/share/applications/blueman-manager.desktop || true
+fi
 echo "/usr/sbin/lightdm" > /etc/X11/default-display-manager
 CHROOT_EOF
 
@@ -152,7 +159,11 @@ log_info "3/5 Applying MutaraOS declarative rootfs-overlay..."
 cp -a "${OVERLAY_SRC}/." "${SQUASHFS_ROOT}/"
 ln -sf ../usr/lib/os-release "${SQUASHFS_ROOT}/etc/os-release"
 cp -a "${OVERLAY_SRC}/etc/skel/.zshrc" "${SQUASHFS_ROOT}/root/.zshrc"
-chmod 0755 "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile"
+chmod 0755 \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-bluetooth" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-android" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall"
 chmod 0644 "${SQUASHFS_ROOT}/etc/profile.d/mutara-perf.sh"
 
 # Ensure XFCE system-wide fallback panel matches skel

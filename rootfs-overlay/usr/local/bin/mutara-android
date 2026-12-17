@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# MutaraOS Lightweight Android (.apk) Subsystem Wrapper (Waydroid + Cage X11 Kiosk Bridge)
+# Usage: mutara-android [status | launch | stop | install-apk <path.apk> | init [--gapps]]
+set -euo pipefail
+
+HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
+
+run_helper() {
+  if [[ -n "${MUTARA_SYSADMIN_HELPER_BIN:-}" ]]; then
+    "${MUTARA_SYSADMIN_HELPER_BIN}" "$@"
+  elif [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    "${HELPER_DEFAULT}" "$@"
+  elif grep -q 'boot=casper' /proc/cmdline 2>/dev/null && command -v sudo >/dev/null 2>&1; then
+    sudo -n "${HELPER_DEFAULT}" "$@"
+  else
+    pkexec "${HELPER_DEFAULT}" "$@"
+  fi
+}
+
+is_container_active() {
+  command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet waydroid-container.service 2>/dev/null
+}
+
+guide_install_subsystem() {
+  echo "Waydroid Android Subsystem is not installed yet. Open Mutara Control Center -> Software & Updates -> Android (.apk) to install it on demand."
+  if [[ -n "${DISPLAY:-}" ]]; then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send "Mutara Android Subsystem" "Install Waydroid from Software & Updates -> Android (.apk) to run .apk apps." 2>/dev/null || true
+    fi
+    if command -v mutara-control-center >/dev/null 2>&1; then
+      nohup mutara-control-center --page software-updates >/dev/null 2>&1 &
+    fi
+  fi
+}
+
+ensure_initialized() {
+  local flavor="VANILLA"
+  if [[ "${1:-}" == "--gapps" ]]; then
+    flavor="GAPPS"
+  fi
+  if [[ ! -f /var/lib/waydroid/waydroid.cfg ]]; then
+    echo "[mutara-android] Initializing Waydroid (${flavor} Android image)..."
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+      waydroid init -s "${flavor}" -f
+    else
+      pkexec waydroid init -s "${flavor}" -f
+    fi
+    systemctl disable waydroid-container.service 2>/dev/null || true
+  fi
+}
+
+ensure_session_running() {
+  if ! is_container_active; then
+    run_helper android start
+  fi
+  if ! waydroid status 2>/dev/null | grep -Fq "RUNNING"; then
+    nohup waydroid session start >/tmp/mutara-waydroid-session.log 2>&1 &
+    for _ in $(seq 1 30); do
+      if waydroid status 2>/dev/null | grep -Fq "RUNNING"; then
+        break
+      fi
+      sleep 0.5
+    done
+  fi
+}
+
+cmd="${1:-status}"
+case "${cmd}" in
+  status)
+    if is_container_active; then
+      echo "running"
+    else
+      echo "stopped"
+    fi
+    ;;
+  init)
+    if ! command -v waydroid >/dev/null 2>&1; then
+      guide_install_subsystem
+      exit 1
+    fi
+    ensure_initialized "${2:-}"
+    ;;
+  launch)
+    if ! command -v waydroid >/dev/null 2>&1; then
+      guide_install_subsystem
+      exit 1
+    fi
+    ensure_initialized
+    if ! is_container_active; then
+      run_helper android start
+    fi
+    if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && command -v cage >/dev/null 2>&1; then
+      exec cage -d -- /bin/bash -c '
+        waydroid session start >/tmp/mutara-waydroid-session.log 2>&1 &
+        for _ in $(seq 1 30); do
+          waydroid status 2>/dev/null | grep -Fq "RUNNING" && break
+          sleep 0.5
+        done
+        exec waydroid show-full-ui
+      '
+    else
+      ensure_session_running
+      exec waydroid show-full-ui
+    fi
+    ;;
+  stop)
+    if command -v waydroid >/dev/null 2>&1; then
+      waydroid session stop >/dev/null 2>&1 || true
+    fi
+    run_helper android stop
+    ;;
+  install-apk)
+    apk_path="${2:-}"
+    if [[ -z "${apk_path}" ]]; then
+      echo "Usage: mutara-android install-apk <path.apk>" >&2
+      exit 2
+    fi
+    if ! command -v waydroid >/dev/null 2>&1; then
+      guide_install_subsystem
+      exit 0
+    fi
+    if [[ ! -f "${apk_path}" ]]; then
+      echo "[mutara-android] APK file not found: ${apk_path}" >&2
+      exit 1
+    fi
+    ensure_initialized
+    ensure_session_running
+    waydroid app install "${apk_path}"
+    if [[ -n "${DISPLAY:-}" ]] && command -v notify-send >/dev/null 2>&1; then
+      notify-send "Mutara Android" "Installed $(basename "${apk_path}") into Waydroid." 2>/dev/null || true
+    fi
+    ;;
+  *)
+    echo "Usage: mutara-android [status | launch | stop | install-apk <path.apk> | init [--gapps]]" >&2
+    exit 2
+    ;;
+esac

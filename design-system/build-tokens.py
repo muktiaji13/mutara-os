@@ -1085,10 +1085,10 @@ navigation: widget
 strings:
     productName:         MutaraOS
     shortProductName:    MutaraOS
-    version:             0.2.0 LTS
-    shortVersion:        0.2.0
-    versionedName:       MutaraOS 0.2.0 LTS (Slate)
-    shortVersionedName:  MutaraOS 0.2.0
+    version:             0.3.0 LTS
+    shortVersion:        0.3.0
+    versionedName:       MutaraOS 0.3.0 LTS (Slate)
+    shortVersionedName:  MutaraOS 0.3.0
     bootloaderEntryName: MutaraOS
     productUrl:          https://github.com/muktiaji13
     supportUrl:          https://github.com/muktiaji13
@@ -1125,7 +1125,7 @@ Presentation {
             color: "#0B0F19"
             Text {
                 anchors.centerIn: parent
-                text: "MutaraOS 0.2.0 — Lightweight. Cohesive. Ready."
+                text: "MutaraOS 0.3.0 — Lightweight. Cohesive. Ready."
                 color: "#F1F5F9"
                 font.pixelSize: 20
             }

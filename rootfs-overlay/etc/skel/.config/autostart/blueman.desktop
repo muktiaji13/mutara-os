@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Blueman Applet
+Comment=Blueman Bluetooth Tray Applet (Disabled by default in MutaraOS for 0 MB idle RAM)
+Exec=blueman-applet
+Icon=blueman
+Hidden=true

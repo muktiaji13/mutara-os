@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mutara Android Package Installer
+Comment=Install Android (.apk) applications via Mutara Waydroid Subsystem
+Exec=/usr/local/bin/mutara-android install-apk %f
+Icon=mutara-control-center
+Terminal=false
+Categories=System;PackageManager;
+MimeType=application/vnd.android.package-archive;
+NoDisplay=true
+StartupNotify=true

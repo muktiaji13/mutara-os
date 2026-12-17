@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# MutaraOS On-Demand Bluetooth Controller (Strict Zero-Autostart Policy)
+# Usage: mutara-bluetooth [status | on | off | manager]
+set -euo pipefail
+
+HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
+
+run_helper() {
+  if [[ -n "${MUTARA_SYSADMIN_HELPER_BIN:-}" ]]; then
+    "${MUTARA_SYSADMIN_HELPER_BIN}" "$@"
+  elif [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    "${HELPER_DEFAULT}" "$@"
+  elif grep -q 'boot=casper' /proc/cmdline 2>/dev/null && command -v sudo >/dev/null 2>&1; then
+    sudo -n "${HELPER_DEFAULT}" "$@"
+  else
+    pkexec "${HELPER_DEFAULT}" "$@"
+  fi
+}
+
+is_bt_active() {
+  command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet bluetooth.service 2>/dev/null
+}
+
+cmd="${1:-status}"
+case "${cmd}" in
+  status)
+    if is_bt_active; then
+      echo "on"
+    else
+      echo "off"
+    fi
+    ;;
+  on)
+    run_helper bluetooth on
+    ;;
+  off)
+    pkill -f "blueman-applet" 2>/dev/null || true
+    run_helper bluetooth off
+    ;;
+  manager)
+    if ! is_bt_active; then
+      run_helper bluetooth on
+    fi
+    exec blueman-manager
+    ;;
+  *)
+    echo "Usage: mutara-bluetooth [status | on | off | manager]" >&2
+    exit 2
+    ;;
+esac

@@ -159,7 +159,7 @@ terminal-box: "menu_*.png"
         encoding="utf-8",
     )
 
-    ver = t.get("meta", {}).get("version", "0.2.0")
+    ver = t.get("meta", {}).get("version", "0.3.0")
     kargs_quiet = "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0"
     grub_cfg = f"""set timeout=5
 set default=0
