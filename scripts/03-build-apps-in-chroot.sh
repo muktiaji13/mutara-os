@@ -82,10 +82,30 @@ export CARGO_HTTP_MULTIPLEXING="false"
 export CARGO_BUILD_JOBS="1"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
+# Ensure v0.3.0 zero-autostart Bluetooth & rfkill packages exist in cached squashfs-root
+MISSING_BT_PKGS=()
+for bt_pkg in bluez blueman rfkill; do
+  if ! dpkg-query -W -f='${Status}' "${bt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
+    MISSING_BT_PKGS+=("${bt_pkg}")
+  fi
+done
+if (( ${#MISSING_BT_PKGS[@]} > 0 )); then
+  apt-get update
+  apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_BT_PKGS[@]}"
+fi
+systemctl disable bluetooth.service 2>/dev/null || true
+rm -f /etc/systemd/system/dbus-org.bluez.service \
+      /etc/systemd/system/bluetooth.target.wants/bluetooth.service \
+      /etc/systemd/system/multi-user.target.wants/bluetooth.service
+if [[ -f /usr/share/applications/blueman-manager.desktop ]]; then
+  sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth manager|' /usr/share/applications/blueman-manager.desktop || true
+fi
+
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
   libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libsoup-3.0-0 librsvg2-2 librsvg2-common \
+  bluez blueman rfkill \
   build-essential pkg-config >/dev/null
 
 # Track newly installed -dev packages so we purge ONLY build-time headers afterward
@@ -114,19 +134,21 @@ strip /mnt/cargo-target/release/mutara-files || true
 install -D -m 0755 /mnt/cargo-target/release/mutara-files /usr/bin/mutara-files
 install -D -m 0644 /mnt/src-files/packaging/org.mutara.FileManager.desktop /usr/share/applications/org.mutara.FileManager.desktop
 
-# 3. Compile mutara-control-center v0.2.0 + mutara-tuner + mutara-tuner-helper (Rust + GTK 4.6)
+# 3. Compile mutara-control-center v0.3.0 + mutara-tuner + mutara-tuner-helper + mutara-sysadmin-helper (Rust + GTK 4.6)
 nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/Cargo.toml --bin mutara-control-center || \
   nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-control-center/Cargo.toml --bin mutara-control-center
-nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper || \
-  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper
+nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper --bin mutara-sysadmin-helper || \
+  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper --bin mutara-sysadmin-helper
 
 strip /mnt/cargo-target/release/mutara-control-center \
       /mnt/cargo-target/release/mutara-tuner \
-      /mnt/cargo-target/release/mutara-tuner-helper || true
+      /mnt/cargo-target/release/mutara-tuner-helper \
+      /mnt/cargo-target/release/mutara-sysadmin-helper || true
 
 install -D -m 0755 /mnt/cargo-target/release/mutara-control-center /usr/bin/mutara-control-center
 install -D -m 0755 /mnt/cargo-target/release/mutara-tuner /usr/bin/mutara-tuner
 install -D -m 0755 /mnt/cargo-target/release/mutara-tuner-helper /usr/libexec/mutara-tuner-helper
+install -D -m 0755 /mnt/cargo-target/release/mutara-sysadmin-helper /usr/libexec/mutara-sysadmin-helper
 install -D -m 0644 /mnt/src-control-center/resources/desktop/org.mutara.ControlCenter.desktop \
   /usr/share/applications/org.mutara.ControlCenter.desktop
 sed -i \
@@ -135,6 +157,8 @@ sed -i \
   /usr/share/applications/org.mutara.ControlCenter.desktop
 install -D -m 0644 /mnt/src-control-center/packaging/polkit/org.mutara.SystemTuner.policy \
   /usr/share/polkit-1/actions/org.mutara.SystemTuner.policy
+install -D -m 0644 /mnt/src-control-center/packaging/polkit/org.mutara.SysAdmin.policy \
+  /usr/share/polkit-1/actions/org.mutara.SysAdmin.policy
 cp -a --no-preserve=ownership /mnt/src-control-center/resources/icons/hicolor/. /usr/share/icons/hicolor/
 
 # 4. Compile unmodified RustGravity v0.1.3 (Rust + Tauri v2 + custom-protocol)
@@ -185,4 +209,4 @@ log_info "3/3 Cleaning chroot bind mounts..."
 cleanup_task7
 trap - EXIT INT TERM
 assert_no_active_mounts "${SQUASHFS_ROOT}"
-log_info "Native Jammy v0.2.0 compilation complete."
+log_info "Native Jammy v0.3.0 compilation complete."

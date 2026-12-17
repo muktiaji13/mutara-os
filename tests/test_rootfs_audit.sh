@@ -29,6 +29,7 @@ REQ_PKGS=(
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
   thunar thunar-volman gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1 libwebkit2gtk-4.1-0
+  bluez blueman rfkill
 )
 for req in "${REQ_PKGS[@]}"; do
   if ! pkg_installed "${req}"; then
@@ -45,7 +46,7 @@ fi
 # 3. OS Identity & APT nosnap guard
 [[ -f "${ROOT}/etc/apt/preferences.d/nosnap.pref" ]] || { log_err "FAIL: nosnap.pref missing!"; exit 1; }
 grep -q '^NAME="MutaraOS"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release NAME mismatch"; exit 1; }
-grep -q '^VERSION_ID="0.2.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.2.0"; exit 1; }
+grep -q '^VERSION_ID="0.3.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.3.0"; exit 1; }
 grep -q '^ID=mutara' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID mismatch"; exit 1; }
 grep -q '^ID_LIKE="ubuntu debian"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID_LIKE mismatch"; exit 1; }
 grep -q '^UBUNTU_CODENAME=jammy' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release UBUNTU_CODENAME mismatch"; exit 1; }
@@ -78,6 +79,7 @@ for bin_rel in \
   /usr/bin/mutara-control-center \
   /usr/bin/mutara-tuner \
   /usr/libexec/mutara-tuner-helper \
+  /usr/libexec/mutara-sysadmin-helper \
   /usr/bin/rustgravity; do
   if [[ ! -x "${ROOT}${bin_rel}" ]]; then
     log_err "FAIL: ${bin_rel} missing or not executable in rootfs!"
@@ -105,7 +107,29 @@ done
 [[ -f "${ROOT}/usr/share/applications/org.mutara.FileManager.desktop" ]] || { log_err "FAIL: org.mutara.FileManager.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" ]] || { log_err "FAIL: org.mutara.ControlCenter.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy" ]] || { log_err "FAIL: org.mutara.SystemTuner.policy missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SysAdmin.policy" ]] || { log_err "FAIL: org.mutara.SysAdmin.policy missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/rustgravity.desktop" ]] || { log_err "FAIL: rustgravity.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/mutara-apk-installer.desktop" ]] || { log_err "FAIL: mutara-apk-installer.desktop missing"; exit 1; }
+[[ -x "${ROOT}/usr/local/bin/mutara-bluetooth" ]] || { log_err "FAIL: mutara-bluetooth missing"; exit 1; }
+[[ -x "${ROOT}/usr/local/bin/mutara-android" ]] || { log_err "FAIL: mutara-android missing"; exit 1; }
+[[ -x "${ROOT}/usr/local/bin/mutara-efi-postinstall" ]] || { log_err "FAIL: mutara-efi-postinstall missing"; exit 1; }
+[[ -f "${ROOT}/etc/X11/xorg.conf.d/40-mutara-touchpad.conf" ]] || { log_err "FAIL: 40-mutara-touchpad.conf missing"; exit 1; }
+[[ -f "${ROOT}/etc/udev/rules.d/90-mutara-backlight.rules" ]] || { log_err "FAIL: 90-mutara-backlight.rules missing"; exit 1; }
+grep -q '^AutoEnable=false' "${ROOT}/etc/bluetooth/main.conf" || { log_err "FAIL: /etc/bluetooth/main.conf missing AutoEnable=false"; exit 1; }
+grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/blueman.desktop" || { log_err "FAIL: blueman.desktop missing Hidden=true"; exit 1; }
+[[ ! -e "${ROOT}/etc/systemd/system/dbus-org.bluez.service" ]] || { log_err "FAIL: dbus-org.bluez.service symlink still enabled!"; exit 1; }
+[[ ! -e "${ROOT}/etc/systemd/system/bluetooth.target.wants/bluetooth.service" ]] || { log_err "FAIL: bluetooth.target.wants/bluetooth.service still enabled!"; exit 1; }
+[[ ! -e "${ROOT}/etc/systemd/system/multi-user.target.wants/bluetooth.service" ]] || { log_err "FAIL: multi-user.target.wants/bluetooth.service still enabled!"; exit 1; }
+[[ -f "${ROOT}/etc/calamares/modules/shellprocess-mutara-efi-fix.conf" ]] || { log_err "FAIL: shellprocess-mutara-efi-fix.conf missing"; exit 1; }
+[[ -f "${ROOT}/etc/calamares/modules/mount.conf" ]] || { log_err "FAIL: calamares mount.conf missing"; exit 1; }
+[[ -f "${ROOT}/etc/calamares/modules/fstab.conf" ]] || { log_err "FAIL: calamares fstab.conf missing"; exit 1; }
+[[ -f "${ROOT}/etc/calamares/modules/machineid.conf" ]] || { log_err "FAIL: calamares machineid.conf missing"; exit 1; }
+[[ -f "${ROOT}/etc/calamares/modules/finished.conf" ]] || { log_err "FAIL: calamares finished.conf missing"; exit 1; }
+LOCALE_SUPP_LINES="$(cat "${ROOT}"/var/lib/locales/supported.d/* 2>/dev/null | grep -cvE '^(#|$)' || true)"
+if (( LOCALE_SUPP_LINES > 5 )); then
+  log_err "FAIL: /var/lib/locales/supported.d/ has ${LOCALE_SUPP_LINES} pre-seeded locales (>5 slows Calamares locale-gen by 8+ min on Celeron N4020)!"
+  exit 1
+fi
 
 if grep -iq "banyux" \
   "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" \

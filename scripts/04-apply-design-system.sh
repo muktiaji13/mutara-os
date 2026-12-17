@@ -29,6 +29,9 @@ ln -sf ../usr/lib/os-release "${SQUASHFS_ROOT}/etc/os-release"
 cp -f "${OVERLAY_SRC}/etc/skel/.zshrc" "${SQUASHFS_ROOT}/root/.zshrc"
 chmod 0755 \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-bluetooth" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-android" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-installer" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
 chmod 0755 "${SQUASHFS_ROOT}/etc/skel/Desktop/install-mutara-os.desktop"
@@ -53,7 +56,7 @@ cp -f "${DESIGN_OUT}/boot/grub/grub.cfg" "${ISO_EXTRACT}/boot/grub/grub.cfg"
 cp -f "${DESIGN_OUT}/boot/grub/loopback.cfg" "${ISO_EXTRACT}/boot/grub/loopback.cfg"
 
 if [[ -d "${ISO_EXTRACT}/.disk" ]]; then
-  printf 'MutaraOS 0.2.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
+  printf 'MutaraOS 0.3.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
 fi
 
 cat > "${SQUASHFS_ROOT}/etc/default/grub" <<'EOF'
@@ -107,7 +110,7 @@ fi
 chroot /root usermod -s /usr/bin/zsh "$LIVE_USER" >/dev/null 2>&1 || true
 cp -a /root/etc/skel/. "/root/home/$LIVE_USER/" 2>/dev/null || true
 
-for grp in adm cdrom sudo dip plugdev lpadmin nopasswdlogin; do
+for grp in adm audio bluetooth cdrom sudo dip netdev plugdev render video lpadmin nopasswdlogin; do
   if chroot /root getent group "$grp" >/dev/null 2>&1; then
     chroot /root usermod -aG "$grp" "$LIVE_USER" >/dev/null 2>&1 || true
   fi
@@ -180,6 +183,11 @@ for u in $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd); do
   userdel -rf "$u" 2>/dev/null || true
 done
 find / -xdev \( -uid 1000 -o -gid 1000 \) -exec chown -h root:root {} + || true
+
+# Keep /var/lib/locales/supported.d lean (en_US.UTF-8 + id_ID.UTF-8) so Calamares locale-gen runs in seconds on Celeron N4020
+rm -f /var/lib/locales/supported.d/*
+printf 'en_US.UTF-8 UTF-8\nid_ID.UTF-8 UTF-8\n' > /var/lib/locales/supported.d/local
+/usr/sbin/locale-gen en_US.UTF-8 id_ID.UTF-8
 
 # Update icon & desktop caches
 gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons || true

@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 
-ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.2.0-amd64.iso"
+ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.3.0-amd64.iso"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --iso)
@@ -503,7 +503,7 @@ swapon --show
 
 echo ""
 echo "=== Forbidden Bloat Process Audit ==="
-FORBIDDEN=$(ps -eo comm= | grep -E '^(snapd|gnome-shell|gdm3|picom|compton|packagekitd|tracker-miner-fs|whoopsie|apport)$' || true)
+FORBIDDEN=$(ps -eo comm= | grep -E '^(snapd|gnome-shell|gdm3|picom|compton|packagekitd|tracker-miner-fs|whoopsie|apport|bluetoothd|blueman-applet)$' || true)
 if [ -n "${FORBIDDEN}" ]; then
   echo "FORBIDDEN_FOUND=${FORBIDDEN}"
 else
@@ -728,7 +728,7 @@ time.sleep(0.6)
 # 13. Capture 11: Calamares Graphical Installer with Mutara QSS Branding
 log("Capturing 11-calamares-installer.png...")
 ssh_run(gui_env + "nohup /usr/local/bin/mutara-installer >/tmp/calamares.log 2>&1 </dev/null &")
-wait_for_window("Installer", timeout_s=35.0, settle_s=3.5)
+wait_for_window("Installer", timeout_s=35.0, settle_s=8.5)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "11-calamares-installer.png")
 ssh_run("sudo pkill -x calamares || true")
@@ -796,7 +796,24 @@ cc_anon_mib = float(cc_metrics.get("METRIC_CC_TASK_MANAGER_ANON_MIB", "999.0"))
 if cc_anon_mib > 42.0:
     fail(f"Live Mutara Control Center Task Manager private RssAnon exceeded 42.0 MiB budget ({cc_anon_mib:.2f} MiB)!")
 
-log("Capturing 15-control-center-900x600.png...")
+log("Capturing 15-control-center-900x600.png & 16-control-center-software-updates.png...")
+ssh_run("pkill -f '[m]utara-control-center' || true")
+time.sleep(0.6)
+ssh_run(
+    gui_env
+    + "nohup mutara-control-center --page software-updates --window-size 1180x688 >/tmp/cc-sw.log 2>&1 </dev/null &"
+)
+wait_for_window("Mutara Control Center", timeout_s=20.0, settle_s=1.8)
+ssh_run(
+    gui_env
+    + "wmctrl -r 'Mutara Control Center' -b remove,maximized_vert,maximized_horz || true; "
+    + "wmctrl -r 'Mutara Control Center' -e 0,93,48,1180,688 || true; "
+    + "wmctrl -a 'Mutara Control Center' || true"
+)
+time.sleep(1.4)
+qmp.screendump_ppm(ppm_tmp)
+save_png(ppm_tmp, OUT_DIR / "16-control-center-software-updates.png")
+
 ssh_run(
     gui_env
     + "wmctrl -r 'Mutara Control Center' -b remove,maximized_vert,maximized_horz || true; "
@@ -884,6 +901,7 @@ expected_pngs = [
     "13-control-center-dashboard.png",
     "14-control-center-task-manager.png",
     "15-control-center-900x600.png",
+    "16-control-center-software-updates.png",
 ]
 for fn in expected_pngs:
     p = OUT_DIR / fn

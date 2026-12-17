@@ -25,4 +25,4 @@ if [[ -f "${TARGET_ROOT}/etc/pam.d/lightdm" ]]; then
 fi
 
 # Purge live-only casper packages inside target root if present
-chroot "${TARGET_ROOT}" apt-get purge -y casper lupin-casper 2>/dev/null || true
+chroot "${TARGET_ROOT}" env DEBIAN_FRONTEND=noninteractive apt-get purge -y casper lupin-casper 2>/dev/null || true

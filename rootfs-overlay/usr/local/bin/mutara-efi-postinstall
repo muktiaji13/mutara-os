@@ -34,14 +34,20 @@ done
 
 mkdir -p "${ESP}/EFI/MutaraOS" "${ESP}/EFI/ubuntu" "${ESP}/EFI/BOOT"
 
+copy_if_diff() {
+  local src="$1"
+  local dst="$2"
+  if [[ ! -e "${dst}" || ! "${src}" -ef "${dst}" ]]; then
+    cp -f "${src}" "${dst}"
+  fi
+}
+
 if [[ -n "${SRC_CFG}" ]]; then
   for dest in \
     "${ESP}/EFI/MutaraOS/grub.cfg" \
     "${ESP}/EFI/ubuntu/grub.cfg" \
     "${ESP}/EFI/BOOT/grub.cfg"; do
-    if [[ "$(realpath -m "${SRC_CFG}")" != "$(realpath -m "${dest}")" ]]; then
-      cp -f "${SRC_CFG}" "${dest}"
-    fi
+    copy_if_diff "${SRC_CFG}" "${dest}"
   done
   echo "[mutara-efi-postinstall] Mirrored ${SRC_CFG} into /EFI/MutaraOS, /EFI/ubuntu, and /EFI/BOOT."
 fi
@@ -79,14 +85,6 @@ for candidate in \
     break
   fi
 done
-
-copy_if_diff() {
-  local src="$1"
-  local dst="$2"
-  if [[ "$(realpath -m "${src}")" != "$(realpath -m "${dst}")" ]]; then
-    cp -f "${src}" "${dst}"
-  fi
-}
 
 if [[ -n "${SHIM_SRC}" ]]; then
   copy_if_diff "${SHIM_SRC}" "${ESP}/EFI/BOOT/BOOTX64.EFI"

@@ -12,7 +12,7 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
-OUT_NAME="mutara-os-0.2.0-amd64.iso"
+OUT_NAME="mutara-os-0.3.0-amd64.iso"
 SKIP_SQUASHFS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --with-agy)
-      OUT_NAME="mutara-os-0.2.0-personal-agy-amd64.iso"
+      OUT_NAME="mutara-os-0.3.0-personal-agy-amd64.iso"
       shift
       ;;
     --skip-squashfs)
@@ -79,7 +79,7 @@ if (( SKIP_SQUASHFS == 0 )); then
     -processors "${SQ_PROCS}" -noappend -comp zstd -Xcompression-level "${ZSTD_LVL}" -b 1M
 
   SQ_BYTES="$(stat -c '%s' "${ISO_EXTRACT}/casper/filesystem.squashfs")"
-  if (( SQ_BYTES > 2202009600 )) && [[ "${OUT_NAME}" == "mutara-os-0.2.0-amd64.iso" ]]; then
+  if (( SQ_BYTES > 2202009600 )) && [[ "${OUT_NAME}" == "mutara-os-0.3.0-amd64.iso" ]]; then
     log_info "    Zstd squashfs > 2.05 GiB; re-packing with XZ 1 MiB blocks to stay strictly <= 2,252 MiB ISO..."
     rm -f "${ISO_EXTRACT}/casper/filesystem.squashfs"
     nice -n 10 mksquashfs "${SQUASHFS_ROOT}" "${ISO_EXTRACT}/casper/filesystem.squashfs" \
@@ -101,7 +101,7 @@ log_info "4/4 Packing hybrid Legacy BIOS + UEFI GPT ISO -> ${OUT_ISO}..."
 rm -f "${OUT_ISO}"
 xorriso -as mkisofs \
   -r -J -joliet-long -l \
-  -V "MutaraOS 0.2.0 LTS amd64" \
+  -V "MutaraOS 0.3.0 LTS amd64" \
   --grub2-mbr --interval:local_fs:0s-15s:zero_mbrpt,zero_gpt:"${BOOT_BLOBS}/mbr.img" \
   --protective-msdos-label \
   -partition_cyl_align off \

@@ -147,6 +147,11 @@ chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 # Disable background auto-upgrade CPU spikes on low-end hardware
 systemctl disable apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
 
+# Trim Ubuntu Live's 65 pre-seeded supported.d locales down to en_US.UTF-8 + id_ID.UTF-8 so Calamares locale-gen finishes in ~3s on Celeron N4020
+rm -f /var/lib/locales/supported.d/*
+printf 'en_US.UTF-8 UTF-8\nid_ID.UTF-8 UTF-8\n' > /var/lib/locales/supported.d/local
+/usr/sbin/locale-gen en_US.UTF-8 id_ID.UTF-8
+
 # Enforce strict zero-autostart Bluetooth policy (never on at boot; stopped on RAM Saver)
 systemctl disable bluetooth.service 2>/dev/null || true
 if [[ -f /usr/share/applications/blueman-manager.desktop ]]; then
