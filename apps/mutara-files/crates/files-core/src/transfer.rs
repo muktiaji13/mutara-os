@@ -73,6 +73,8 @@ pub struct TransferJobSnapshot {
     pub speed_bytes_per_sec: Option<u64>,
     pub eta_seconds: Option<u64>,
     pub error_message: Option<String>,
+    #[serde(default)]
+    pub created_paths: Vec<PathBuf>,
 }
 
 struct LiveJobEntry {
@@ -133,6 +135,7 @@ impl TransferQueue {
             speed_bytes_per_sec: None,
             eta_seconds: None,
             error_message: None,
+            created_paths: Vec::new(),
         };
 
         {
@@ -230,6 +233,7 @@ impl TransferQueue {
                     .unwrap_or_else(|| out_archive.display().to_string());
                 self.update_current_file(job_id, &ar_name);
                 create_archive(&req.sources, out_archive, fmt)?;
+                self.push_created_path(job_id, out_archive.clone());
                 self.mark_item_completed(job_id, req.sources.len().max(1));
                 return Ok(());
             }
@@ -250,7 +254,7 @@ impl TransferQueue {
                             FilesError::InvalidInput("Copy requires a destination folder".into())
                         })?;
                         let target = dst_dir.join(&src_name);
-                        let _ = copy_path_streaming(
+                        let actual_dst = copy_path_streaming(
                             src,
                             &target,
                             req.collision,
@@ -263,16 +267,20 @@ impl TransferQueue {
                                 self.add_progress(job_id, chunk, &name, start);
                             },
                         )?;
+                        if let Some(p) = actual_dst {
+                            self.push_created_path(job_id, p);
+                        }
                     }
                     TransferOpKind::Move => {
                         let dst_dir = req.destination_dir.as_ref().ok_or_else(|| {
                             FilesError::InvalidInput("Move requires a destination folder".into())
                         })?;
                         let target = dst_dir.join(&src_name);
-                        let _ =
+                        let actual_dst =
                             move_path_safe(src, &target, req.collision, &cancel, &mut |chunk| {
                                 self.add_progress(job_id, chunk, &src_name, start);
                             })?;
+                        self.push_created_path(job_id, actual_dst);
                     }
                     TransferOpKind::Trash => {
                         let _ = move_to_trash(&self.trash_root, src)?;
@@ -357,6 +365,13 @@ impl TransferQueue {
         }
     }
 
+    fn push_created_path(&self, job_id: u64, path: PathBuf) {
+        let mut guard = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(job) = guard.iter_mut().find(|j| j.snapshot.id == job_id) {
+            job.snapshot.created_paths.push(path);
+        }
+    }
+
     fn add_progress(&self, job_id: u64, chunk: u64, file_name: &str, started: Instant) {
         let elapsed = started.elapsed().as_secs_f64();
         let mut guard = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
@@ -365,7 +380,7 @@ impl TransferQueue {
             if !file_name.is_empty() {
                 job.snapshot.current_item = file_name.to_string();
             }
-            // Only report transfer speed & ETA once >= 500ms of real measurement exists
+                    // Only report transfer speed & ETA once >= 500ms of real measurement exists
             if elapsed >= 0.5 && job.snapshot.bytes_done > 0 {
                 let bps = (job.snapshot.bytes_done as f64 / elapsed) as u64;
                 if bps > 0 {
@@ -378,5 +393,46 @@ impl TransferQueue {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::Duration;
+
+    #[test]
+    fn test_copy_same_dir_records_auto_renamed_created_path() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let trash = tmp.path().join("trash");
+        let work = tmp.path().join("work");
+        fs::create_dir_all(&trash).expect("trash");
+        fs::create_dir_all(&work).expect("work");
+        let src = work.join("alpha.txt");
+        fs::write(&src, b"hello dolphin paste\n").expect("write");
+
+        let queue = TransferQueue::new(trash, None);
+        let job_id = queue.enqueue(TransferRequest {
+            kind: TransferOpKind::Copy,
+            sources: vec![src.clone()],
+            destination_dir: Some(work.clone()),
+            collision: CollisionPolicy::AutoRename,
+            confirmed_permanent: false,
+        });
+
+        for _ in 0..80 {
+            if queue.active_count() == 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let snap = queue.snapshot_of(job_id).expect("snapshot");
+        assert_eq!(snap.status, TransferStatus::Completed);
+        assert_eq!(snap.created_paths.len(), 1);
+        let created = &snap.created_paths[0];
+        assert_ne!(created, &src, "created_paths must record the auto-renamed copy, not original source");
+        assert!(created.is_file(), "recorded created path must exist on disk");
     }
 }

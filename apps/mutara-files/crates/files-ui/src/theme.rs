@@ -150,7 +150,48 @@ entry > image.left {
 
 entry > image.right {
   margin-left: 6px;
+  border-radius: 4px;
+  padding: 2px;
   color: @fg_secondary;
+}
+
+entry > image.right:hover {
+  background-color: @bg_hover;
+  color: @fg_primary;
+}
+
+button.mutara-flat-close {
+  background-image: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  outline: none;
+  border-radius: 6px;
+  padding: 2px;
+  min-height: 22px;
+  min-width: 22px;
+  color: @fg_secondary;
+}
+
+button.mutara-flat-close:hover {
+  background-color: @bg_hover;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}
+
+button.mutara-flat-close:active {
+  background-color: @bg_active;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}
+
+button.mutara-flat-close:focus,
+button.mutara-flat-close:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
 }
 
 .bx-tab-strip {
@@ -200,10 +241,13 @@ dropdown > button:hover {
   border-bottom: 2px solid @accent_primary_hover;
 }
 
+button.bx-tab-btn,
 .bx-tab-btn {
-  background: transparent;
-  border: none;
+  background-image: none;
+  background-color: transparent;
+  border: 1px solid transparent;
   box-shadow: none;
+  outline: none;
   border-radius: 6px;
   padding: 2px 6px;
   min-height: 24px;
@@ -211,6 +255,15 @@ dropdown > button:hover {
   color: inherit;
   font-weight: 500;
   font-size: 12px;
+}
+
+button.bx-tab-btn:hover,
+button.bx-tab-btn:active,
+button.bx-tab-btn:focus,
+button.bx-tab-btn:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
 }
 
 .bx-segmented {
@@ -315,7 +368,9 @@ button.bx-place-row.active-place {
   border-radius: 6px;
 }
 
+progressbar.bx-device-meter,
 progressbar.bx-device-meter trough {
+  min-width: 80px;
   min-height: 4px;
   border-radius: 4px;
   background-color: @bg_elevated;
@@ -483,10 +538,29 @@ columnview > header > button {
   font-weight: 600;
 }
 
+.is-hidden-entry {
+  opacity: 0.58;
+}
+
+.is-cut-pending {
+  opacity: 0.42;
+}
+
+gridview > child {
+  margin: 4px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
 columnview > listview > row:hover,
 gridview > child:hover {
   background-color: @bg_hover;
   border-radius: 10px;
+}
+
+gridview > child:hover {
+  border-color: @border_subtle;
 }
 
 columnview > listview > row:focus,
@@ -499,6 +573,14 @@ gridview > child:selected {
   background-color: @accent_subtle;
   color: @fg_primary;
   border-radius: 10px;
+  outline: none;
+}
+
+gridview > child:selected {
+  border: 1px solid @accent_primary_hover;
+}
+
+columnview > listview > row:selected {
   outline: 1px solid @accent_primary_hover;
   outline-offset: -1px;
 }

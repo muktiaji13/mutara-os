@@ -835,6 +835,7 @@ fn main() {
 
     run_real_widget_clicks_after_activate_drop(&core, &workspace);
     run_mutara_design_system_geometry_suite(tmp.path(), &workspace);
+    run_v020_dolphin_ux_suite(tmp.path());
 
     let persisted_tabs = core.db.load_tab_session().expect("load_tab_session");
     assert!(
@@ -842,4 +843,235 @@ fn main() {
         "tab session must persist on close"
     );
     println!("gtk_ui_lifecycle_tests: ALL API AND REAL WIDGET CLICK ASSERTIONS PASSED");
+}
+
+fn run_v020_dolphin_ux_suite(base: &Path) {
+    let home = base.join("v020_home");
+    let dir = home.join("Projects");
+    let dst_sub = dir.join("TargetFolder");
+    fs::create_dir_all(&dst_sub).expect("create_dir_all");
+    let alpha = dir.join("alpha.txt");
+    let beta = dir.join("beta.txt");
+    let hidden = dir.join(".secret_env");
+    fs::write(&alpha, "alpha payload\n").expect("write alpha");
+    fs::write(&beta, "beta payload\n").expect("write beta");
+    fs::write(&hidden, "TOKEN=1\n").expect("write hidden");
+
+    let paths = AppPaths::from_roots(
+        &home,
+        &base.join("v020_cfg"),
+        &base.join("v020_data"),
+        &base.join("v020_cache"),
+    );
+    let core = FileManagerCore::initialize(paths).expect("init v020 core");
+    let mut cfg = core.config();
+    cfg.show_hidden_files = true;
+    cfg.default_view_mode = ViewMode::Icons;
+    core.update_config(cfg).expect("enable hidden files");
+
+    let dark_css = files_ui::theme::build_stylesheet(files_core::config::ThemePreference::Dark);
+    assert!(
+        dark_css.contains("button.mutara-flat-close:focus"),
+        "theme.rs must define high-specificity flat close focus rules"
+    );
+    assert!(
+        dark_css.contains("gridview > child") && dark_css.contains("margin: 4px;"),
+        "theme.rs must separate adjacent gridview selection tiles with 4px outer margin (8px gap)"
+    );
+    assert!(
+        dark_css.contains(".is-hidden-entry") && dark_css.contains(".is-cut-pending"),
+        "theme.rs must define .is-hidden-entry and .is-cut-pending dimming classes"
+    );
+
+    let app = Application::builder()
+        .application_id("org.mutara.FileManager.V020DolphinUx")
+        .flags(ApplicationFlags::NON_UNIQUE)
+        .build();
+
+    let passed = Rc::new(Cell::new(false));
+    let passed_c = passed.clone();
+    let alpha_c = alpha.clone();
+    let beta_c = beta.clone();
+    let hidden_c = hidden.clone();
+
+    app.connect_activate(move |gtk_app| {
+        let win = BanyuxFilesWindow::build(
+            gtk_app,
+            core.clone(),
+            vec![
+                VirtualLocation::Filesystem(dir.clone()),
+                VirtualLocation::Filesystem(dst_sub.clone()),
+            ],
+        );
+        win.present();
+        pump_events_for(120);
+        let gtk_win = win.gtk_window().upcast_ref::<Window>();
+
+        // 1. Flat close buttons on tab close 'x' and search bar close 'x'
+        let tab_close = find_button_by_tooltip(gtk_win, "Close Tab (Ctrl+W)")
+            .expect("2-tab window must render Close Tab 'x' button");
+        assert!(
+            tab_close.has_css_class("mutara-flat-close"),
+            "Tab close 'x' must carry .mutara-flat-close (zero border box at rest/focus)"
+        );
+
+        // 2. Hidden dotfile widget must receive .is-hidden-entry while normal files do not
+        let mut all_w = Vec::new();
+        collect_widgets(gtk_win.upcast_ref::<Widget>(), &mut all_w);
+        let hidden_card = all_w
+            .iter()
+            .find(|w| {
+                w.has_css_class("bx-icon-card")
+                    && w.tooltip_text().as_deref() == Some(hidden_c.to_string_lossy().as_ref())
+            })
+            .expect("rendered .secret_env icon card");
+        assert!(
+            hidden_card.has_css_class("is-hidden-entry"),
+            ".secret_env icon card must carry .is-hidden-entry dimming class"
+        );
+        let alpha_card = all_w
+            .iter()
+            .find(|w| {
+                w.has_css_class("bx-icon-card")
+                    && w.tooltip_text().as_deref() == Some(alpha_c.to_string_lossy().as_ref())
+            })
+            .expect("rendered alpha.txt icon card");
+        assert!(
+            !alpha_card.has_css_class("is-hidden-entry"),
+            "alpha.txt must not carry .is-hidden-entry"
+        );
+
+        // 3. Cut dimming & immediate clearing on Copy / Cancel (Review Focus #2)
+        win.select_paths_for_test(&[alpha_c.clone()]);
+        pump_events_for(40);
+        assert_eq!(win.active_selected_paths(), vec![alpha_c.clone()]);
+        win.cut_selected_for_test();
+        pump_events_for(60);
+
+        let mut after_cut = Vec::new();
+        collect_widgets(gtk_win.upcast_ref::<Widget>(), &mut after_cut);
+        let alpha_cut_card = after_cut
+            .iter()
+            .find(|w| {
+                w.has_css_class("bx-icon-card")
+                    && w.tooltip_text().as_deref() == Some(alpha_c.to_string_lossy().as_ref())
+            })
+            .expect("alpha card after cut");
+        assert!(
+            alpha_cut_card.has_css_class("is-cut-pending"),
+            "alpha.txt must carry .is-cut-pending after Ctrl+X Cut"
+        );
+
+        // Cancelling cut via Escape / cancel_cut_clipboard() immediately clears .is-cut-pending
+        win.cancel_cut_clipboard();
+        pump_events_for(60);
+        let mut after_esc = Vec::new();
+        collect_widgets(gtk_win.upcast_ref::<Widget>(), &mut after_esc);
+        let alpha_undimmed = after_esc
+            .iter()
+            .find(|w| {
+                w.has_css_class("bx-icon-card")
+                    && w.tooltip_text().as_deref() == Some(alpha_c.to_string_lossy().as_ref())
+            })
+            .expect("alpha card after cancel_cut_clipboard");
+        assert!(
+            !alpha_undimmed.has_css_class("is-cut-pending"),
+            "cancel_cut_clipboard must clear .is-cut-pending immediately"
+        );
+
+        // Cut alpha again, then Copy beta -> alpha must immediately lose .is-cut-pending
+        win.select_paths_for_test(&[alpha_c.clone()]);
+        win.cut_selected_for_test();
+        pump_events_for(40);
+        win.select_paths_for_test(&[beta_c.clone()]);
+        win.copy_selected_for_test();
+        pump_events_for(60);
+        let mut after_copy_override = Vec::new();
+        collect_widgets(gtk_win.upcast_ref::<Widget>(), &mut after_copy_override);
+        let alpha_after_copy = after_copy_override
+            .iter()
+            .find(|w| {
+                w.has_css_class("bx-icon-card")
+                    && w.tooltip_text().as_deref() == Some(alpha_c.to_string_lossy().as_ref())
+            })
+            .expect("alpha card after copy override");
+        assert!(
+            !alpha_after_copy.has_css_class("is-cut-pending"),
+            "copying beta.txt must clear .is-cut-pending on previously cut alpha.txt"
+        );
+
+        // 4. Same-folder Paste auto-selects the newly created auto-renamed copy (Review Focus #1)
+        win.paste_into_active_for_test();
+        for _ in 0..30 {
+            pump_events_for(40);
+            let sel = win.active_selected_paths();
+            if sel.len() == 1 && sel[0] != beta_c {
+                break;
+            }
+        }
+        let pasted_sel = win.active_selected_paths();
+        assert_eq!(pasted_sel.len(), 1, "Paste must auto-select the newly pasted item");
+        assert_ne!(
+            pasted_sel[0], beta_c,
+            "Auto-selection after same-folder paste must highlight the new copy, not original beta.txt"
+        );
+        assert!(
+            pasted_sel[0].is_file(),
+            "Auto-selected pasted file must exist on disk"
+        );
+
+        // 5. Select 2 physically adjacent items (.secret_env & alpha.txt) while marking pasted copy
+        //    as Cut-pending, verify selection survives FileMonitor 250ms debounce, and render PNG!
+        let pasted_copy = pasted_sel[0].clone();
+        win.select_paths_for_test(std::slice::from_ref(&pasted_copy));
+        win.cut_selected_for_test();
+        win.select_paths_for_test(&[hidden_c.clone(), alpha_c.clone()]);
+        win.gtk_window().set_default_size(1180, 720);
+
+        let win_hold = win.clone();
+        let app_win = win.gtk_window().clone();
+        let passed_done = passed_c.clone();
+        glib::timeout_add_local(Duration::from_millis(450), move || {
+            assert_eq!(
+                win_hold.active_selected_paths().len(),
+                2,
+                "Selection of 2 adjacent items must survive background FileMonitor directory refresh"
+            );
+            let shot_dir = Path::new("/mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots");
+            let _ = fs::create_dir_all(shot_dir);
+            let shot_path = shot_dir.join("v020-files-ux.png");
+            let _ = fs::remove_file(&shot_path);
+            let paintable = gtk4::WidgetPaintable::new(Some(&app_win));
+            let w_px = app_win.width().max(1);
+            let h_px = app_win.height().max(1);
+            let snapshot = gtk4::Snapshot::new();
+            gtk4::gdk::prelude::PaintableExt::snapshot(
+                &paintable,
+                &snapshot,
+                w_px as f64,
+                h_px as f64,
+            );
+            if let Some(node) = snapshot.to_node() {
+                let renderer = gtk4::gsk::CairoRenderer::new();
+                if renderer.realize(app_win.surface().as_ref()).is_ok()
+                    || renderer.realize(gtk4::gdk::Surface::NONE).is_ok()
+                {
+                    let tex = renderer.render_texture(&node, None);
+                    tex.save_to_png(&shot_path).expect("save v020-files-ux.png");
+                    renderer.unrealize();
+                }
+            }
+            assert!(
+                shot_path.is_file(),
+                "Cairo QA screenshot must be written to {}",
+                shot_path.display()
+            );
+            passed_done.set(true);
+            app_win.close();
+            glib::ControlFlow::Break
+        });
+    });
+
+    app.run_with_args::<&str>(&[]);
+    assert!(passed.get(), "v0.2.0 Dolphin UX suite did not complete");
 }

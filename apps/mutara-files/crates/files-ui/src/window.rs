@@ -102,6 +102,7 @@ struct WindowState {
     sort_key: Cell<SortKey>,
     sort_order: Cell<SortOrder>,
     clipboard: RefCell<InternalClipboard>,
+    pending_paste_jobs: RefCell<HashMap<u64, PathBuf>>,
 
     // Top chrome & navigation bar
     toolbar_box: GtkBox,
@@ -358,7 +359,7 @@ impl BanyuxFilesWindow {
         sidebar_scroll.set_hexpand(false);
         sidebar_scroll.set_hexpand_set(true);
         sidebar_scroll.set_vexpand(true);
-        sidebar_scroll.set_policy(PolicyType::Automatic, PolicyType::Automatic);
+        sidebar_scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
         sidebar_scroll.set_visible(cfg.show_sidebar);
 
         let sidebar_vbox = GtkBox::new(Orientation::Vertical, 2);
@@ -467,6 +468,8 @@ impl BanyuxFilesWindow {
         let btn_stop_search = Button::with_label("Stop");
         btn_stop_search.add_css_class("bx-danger-btn");
         let btn_close_search = Button::from_icon_name("window-close-symbolic");
+        btn_close_search.add_css_class("mutara-flat-close");
+        btn_close_search.set_tooltip_text(Some("Close Search Bar"));
 
         s_row1.append(&search_entry);
         s_row1.append(&search_content_entry);
@@ -588,6 +591,7 @@ impl BanyuxFilesWindow {
             sort_key: Cell::new(cfg.default_sort_key),
             sort_order: Cell::new(cfg.default_sort_order),
             clipboard: RefCell::new(InternalClipboard::default()),
+            pending_paste_jobs: RefCell::new(HashMap::new()),
             toolbar_box,
             btn_back,
             btn_forward,
@@ -889,6 +893,56 @@ impl BanyuxFilesWindow {
 
     pub fn clear_quick_filter(&self) {
         self.with_active_pane(|p| p.clear_quick_filter());
+    }
+
+    pub fn active_selected_paths(&self) -> Vec<PathBuf> {
+        self.selected_paths_active()
+    }
+
+    pub fn select_paths_for_test(&self, paths: &[PathBuf]) {
+        self.with_active_pane(|p| {
+            let _ = p.select_and_reveal_paths(paths);
+        });
+    }
+
+    pub fn cut_selected_for_test(&self) {
+        let paths = self.selected_paths_active();
+        if !paths.is_empty() {
+            self.set_clipboard(paths, ClipboardMode::Cut);
+        }
+    }
+
+    pub fn copy_selected_for_test(&self) {
+        let paths = self.selected_paths_active();
+        if !paths.is_empty() {
+            self.set_clipboard(paths, ClipboardMode::Copy);
+        }
+    }
+
+    pub fn paste_into_active_for_test(&self) {
+        if let Some(dir) = self.active_location().as_filesystem_path() {
+            self.paste_clipboard_into(dir.to_path_buf());
+        }
+    }
+
+    pub fn cancel_cut_clipboard(&self) {
+        let was_cut = {
+            let mut clip = self.inner.clipboard.borrow_mut();
+            if clip.mode == Some(ClipboardMode::Cut) {
+                clip.paths.clear();
+                clip.mode = None;
+                true
+            } else {
+                false
+            }
+        };
+        if was_cut {
+            if let Some(display) = gdk::Display::default() {
+                let _ = display.clipboard().set_content(gdk::ContentProvider::NONE);
+            }
+            self.sync_cut_pending_to_panes();
+            self.inner.status_lbl.set_text("Cut cancelled.");
+        }
     }
 
     fn downgrade(&self) -> Weak<WindowState> {
@@ -2042,6 +2096,10 @@ impl BanyuxFilesWindow {
                 return glib::Propagation::Proceed;
             }
 
+            if !ctrl && !alt && !shift && key == gdk::Key::Escape {
+                win.cancel_cut_clipboard();
+                return glib::Propagation::Stop;
+            }
             if !ctrl && !alt && !shift && key == gdk::Key::slash {
                 win.with_active_pane(|p| p.open_quick_filter());
                 return glib::Propagation::Stop;
@@ -2819,7 +2877,7 @@ impl BanyuxFilesWindow {
 
             if total > 1 {
                 let close_btn = Button::from_icon_name("window-close-symbolic");
-                close_btn.add_css_class("bx-tab-btn");
+                close_btn.add_css_class("mutara-flat-close");
                 close_btn.set_tooltip_text(Some("Close Tab (Ctrl+W)"));
                 let w_c = self.downgrade();
                 close_btn.connect_clicked(move |_| {
@@ -2900,6 +2958,7 @@ impl BanyuxFilesWindow {
         loc: &VirtualLocation,
         is_primary: bool,
     ) -> usize {
+        pane.set_cut_pending_paths(&self.current_cut_pending_set());
         let cfg = self.inner.core.config();
         let sk = self.inner.sort_key.get();
         let so = self.inner.sort_order.get();
@@ -3758,6 +3817,41 @@ impl BanyuxFilesWindow {
         }
     }
 
+    fn current_cut_pending_set(&self) -> HashSet<PathBuf> {
+        let clip = self.inner.clipboard.borrow();
+        if clip.mode == Some(ClipboardMode::Cut) {
+            clip.paths.iter().cloned().collect()
+        } else {
+            HashSet::new()
+        }
+    }
+
+    fn sync_cut_pending_to_panes(&self) {
+        let set = self.current_cut_pending_set();
+        if let Some(p) = self.inner.primary_pane.borrow().as_ref() {
+            p.set_cut_pending_paths(&set);
+        }
+        if let Some(s) = self.inner.secondary_pane.borrow().as_ref() {
+            s.set_cut_pending_paths(&set);
+        }
+    }
+
+    fn select_paths_in_dir(&self, dest_dir: &Path, created_paths: &[PathBuf]) {
+        if created_paths.is_empty() {
+            return;
+        }
+        self.with_active_pane(|p| {
+            if self.active_location().as_filesystem_path() == Some(dest_dir) {
+                let _ = p.select_and_reveal_paths(created_paths);
+                if let Some(first) = created_paths.first() {
+                    self.inner
+                        .info_panel
+                        .update_for_path(&self.inner.core, first);
+                }
+            }
+        });
+    }
+
     fn set_clipboard(&self, paths: Vec<PathBuf>, mode: ClipboardMode) {
         if let Some(display) = gdk::Display::default() {
             if let Some(provider) =
@@ -3775,6 +3869,7 @@ impl BanyuxFilesWindow {
             paths,
             mode: Some(mode),
         };
+        self.sync_cut_pending_to_panes();
         self.inner
             .status_lbl
             .set_text(&format!("{verb} {count} item(s) to clipboard."));
@@ -3803,11 +3898,21 @@ impl BanyuxFilesWindow {
                 }
             };
             if let Some((paths, mode)) = local_pair {
+                if mode == ClipboardMode::Cut {
+                    self.sync_cut_pending_to_panes();
+                }
                 let kind = match mode {
                     ClipboardMode::Copy => TransferOpKind::Copy,
                     ClipboardMode::Cut => TransferOpKind::Move,
                 };
-                self.enqueue_transfer(kind, paths, Some(dest_dir), false);
+                if let Some(job_id) =
+                    self.enqueue_transfer(kind, paths, Some(dest_dir.clone()), false)
+                {
+                    self.inner
+                        .pending_paste_jobs
+                        .borrow_mut()
+                        .insert(job_id, dest_dir);
+                }
                 return;
             }
         }
@@ -3836,7 +3941,17 @@ impl BanyuxFilesWindow {
                                 } else {
                                     TransferOpKind::Copy
                                 };
-                                win.enqueue_transfer(kind, paths, Some(dest_dir), false);
+                                if let Some(job_id) = win.enqueue_transfer(
+                                    kind,
+                                    paths,
+                                    Some(dest_dir.clone()),
+                                    false,
+                                ) {
+                                    win.inner
+                                        .pending_paste_jobs
+                                        .borrow_mut()
+                                        .insert(job_id, dest_dir);
+                                }
                             }
                         }
                     }
@@ -3853,12 +3968,17 @@ impl BanyuxFilesWindow {
                             fl.files().into_iter().filter_map(|f| f.path()).collect();
                         if !paths.is_empty() {
                             if let Some(win) = Self::from_weak(&w) {
-                                win.enqueue_transfer(
+                                if let Some(job_id) = win.enqueue_transfer(
                                     TransferOpKind::Copy,
                                     paths,
-                                    Some(dest_dir),
+                                    Some(dest_dir.clone()),
                                     false,
-                                );
+                                ) {
+                                    win.inner
+                                        .pending_paste_jobs
+                                        .borrow_mut()
+                                        .insert(job_id, dest_dir);
+                                }
                             }
                         }
                     }
@@ -3878,12 +3998,17 @@ impl BanyuxFilesWindow {
                             let paths = parse_uri_or_path_lines(text);
                             if !paths.is_empty() {
                                 if let Some(win) = Self::from_weak(&w) {
-                                    win.enqueue_transfer(
+                                    if let Some(job_id) = win.enqueue_transfer(
                                         TransferOpKind::Copy,
                                         paths,
-                                        Some(dest_dir),
+                                        Some(dest_dir.clone()),
                                         false,
-                                    );
+                                    ) {
+                                        win.inner
+                                            .pending_paste_jobs
+                                            .borrow_mut()
+                                            .insert(job_id, dest_dir);
+                                    }
                                 }
                             }
                         }
@@ -3919,6 +4044,7 @@ impl BanyuxFilesWindow {
                             .status_lbl
                             .set_text(&format!("Saved clipboard image as {fname}"));
                         win.refresh_all();
+                        win.select_paths_in_dir(&dest_dir, std::slice::from_ref(&saved_path));
                     }
                     Err(e) => {
                         show_message_dialog(&win.inner.window, "Paste Clipboard Image", &e);
@@ -4026,11 +4152,11 @@ impl BanyuxFilesWindow {
         sources: Vec<PathBuf>,
         destination_dir: Option<PathBuf>,
         confirmed_permanent: bool,
-    ) {
+    ) -> Option<u64> {
         if sources.is_empty() {
-            return;
+            return None;
         }
-        self.inner.core.transfers.enqueue(TransferRequest {
+        let job_id = self.inner.core.transfers.enqueue(TransferRequest {
             kind,
             sources,
             destination_dir,
@@ -4039,6 +4165,7 @@ impl BanyuxFilesWindow {
         });
         self.ensure_transfer_monitor_timer();
         self.update_status_and_disk_bar();
+        Some(job_id)
     }
 
     fn ensure_transfer_monitor_timer(&self) {
@@ -4047,17 +4174,60 @@ impl BanyuxFilesWindow {
         }
         self.inner.transfer_timer_running.set(true);
         let w = self.downgrade();
-        glib::timeout_add_local(Duration::from_millis(120), move || {
+        glib::timeout_add_local(Duration::from_millis(80), move || {
             let Some(win) = Self::from_weak(&w) else {
                 return glib::ControlFlow::Break;
             };
             let active = win.inner.core.transfers.active_count();
             win.update_status_and_disk_bar();
+
+            // Drain any completed paste jobs and auto-select/reveal newly created destination items
+            let mut completed_pastes: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+            {
+                let mut pending = win.inner.pending_paste_jobs.borrow_mut();
+                if !pending.is_empty() {
+                    let mut done_ids = Vec::new();
+                    for (&job_id, dest_dir) in pending.iter() {
+                        if let Some(snap) = win.inner.core.transfers.snapshot_of(job_id) {
+                            if !matches!(
+                                snap.status,
+                                files_core::transfer::TransferStatus::Queued
+                                    | files_core::transfer::TransferStatus::Running
+                            ) {
+                                done_ids.push(job_id);
+                                if snap.status == files_core::transfer::TransferStatus::Completed
+                                    && !snap.created_paths.is_empty()
+                                {
+                                    completed_pastes
+                                        .push((dest_dir.clone(), snap.created_paths));
+                                }
+                            }
+                        } else {
+                            done_ids.push(job_id);
+                        }
+                    }
+                    for id in done_ids {
+                        pending.remove(&id);
+                    }
+                }
+            }
+
             if active == 0 {
                 win.inner.transfer_timer_running.set(false);
+                win.inner.dir_cache.borrow_mut().clear();
                 win.refresh_all();
+                for (dest_dir, created) in &completed_pastes {
+                    win.select_paths_in_dir(dest_dir, created);
+                }
                 glib::ControlFlow::Break
             } else {
+                if !completed_pastes.is_empty() {
+                    win.inner.dir_cache.borrow_mut().clear();
+                    win.refresh_all();
+                    for (dest_dir, created) in &completed_pastes {
+                        win.select_paths_in_dir(dest_dir, created);
+                    }
+                }
                 glib::ControlFlow::Continue
             }
         });

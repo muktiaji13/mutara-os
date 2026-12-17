@@ -31,6 +31,7 @@ use gtk4::{
     ScrolledWindow, Separator, SignalListItemFactory, SortType, Stack, TextDirection, Widget,
 };
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,11 +94,15 @@ pub struct FilePaneView {
     notice_lbl: Label,
     base_notice: Rc<RefCell<Option<String>>>,
     view_stack: Stack,
+    details_scroll: ScrolledWindow,
+    icons_scroll: ScrolledWindow,
+    compact_scroll: ScrolledWindow,
     details_view: ColumnView,
     icons_view: GridView,
     compact_view: GridView,
     store: gio::ListStore,
     unfiltered_entries: Rc<RefCell<Vec<FileEntry>>>,
+    cut_pending_paths: Rc<RefCell<HashSet<PathBuf>>>,
     selection: MultiSelection,
     current_location: Rc<RefCell<VirtualLocation>>,
     is_search_mode: Rc<Cell<bool>>,
@@ -149,6 +154,7 @@ impl FilePaneView {
         pane_header.append(&pane_title_lbl);
 
         let close_split_btn = Button::from_icon_name("window-close-symbolic");
+        close_split_btn.add_css_class("mutara-flat-close");
         close_split_btn.set_tooltip_text(Some("Close Split View (F3)"));
         {
             let cb_close = cb.clone();
@@ -237,7 +243,7 @@ impl FilePaneView {
         let filter_count_lbl = Label::new(None);
         filter_count_lbl.add_css_class("bx-muted");
         let filter_close_btn = Button::from_icon_name("window-close-symbolic");
-        filter_close_btn.add_css_class("bx-tab-btn");
+        filter_close_btn.add_css_class("mutara-flat-close");
         filter_close_btn.set_tooltip_text(Some("Clear Quick Filter (Esc)"));
         filter_bar.append(&filter_icon);
         filter_bar.append(&filter_entry);
@@ -336,11 +342,15 @@ impl FilePaneView {
             notice_lbl,
             base_notice,
             view_stack,
+            details_scroll,
+            icons_scroll,
+            compact_scroll,
             details_view,
             icons_view,
             compact_view,
             store,
             unfiltered_entries,
+            cut_pending_paths: Rc::new(RefCell::new(HashSet::new())),
             selection,
             current_location,
             is_search_mode: Rc::new(Cell::new(false)),
@@ -589,6 +599,12 @@ impl FilePaneView {
         notice: Option<&str>,
         search_summary: Option<&str>,
     ) {
+        let same_loc = *self.current_location.borrow() == *loc && search_summary.is_none();
+        let prev_selected = if same_loc {
+            self.selected_paths()
+        } else {
+            Vec::new()
+        };
         *self.current_location.borrow_mut() = loc.clone();
         self.pane_title_lbl.set_text(&loc.display_uri());
         self.thumb_targets.borrow_mut().clear();
@@ -610,6 +626,9 @@ impl FilePaneView {
         *self.base_notice.borrow_mut() = notice.map(str::to_string);
         *self.unfiltered_entries.borrow_mut() = entries.to_vec();
         self.apply_quick_filter_in_memory();
+        if !prev_selected.is_empty() {
+            let _ = self.select_and_reveal_paths(&prev_selected);
+        }
     }
 
     pub fn toggle_quick_filter(&self) {
@@ -648,6 +667,7 @@ impl FilePaneView {
 
     fn apply_quick_filter_in_memory(&self) {
         let all = self.unfiltered_entries.borrow();
+        let cut_set = self.cut_pending_paths.borrow();
         let needle = if self.filter_bar.is_visible() {
             self.filter_entry.text().trim().to_ascii_lowercase()
         } else {
@@ -655,15 +675,16 @@ impl FilePaneView {
         };
 
         let objects: Vec<FileEntryObject> = if needle.is_empty() {
-            all.iter().cloned().map(FileEntryObject::new).collect()
+            all.iter()
+                .map(|e| FileEntryObject::new_with_cut(e.clone(), cut_set.contains(&e.path)))
+                .collect()
         } else {
             all.iter()
                 .filter(|e| {
                     e.name.to_ascii_lowercase().contains(&needle)
                         || e.category.type_label().to_ascii_lowercase().contains(&needle)
                 })
-                .cloned()
-                .map(FileEntryObject::new)
+                .map(|e| FileEntryObject::new_with_cut(e.clone(), cut_set.contains(&e.path)))
                 .collect()
         };
 
@@ -756,6 +777,63 @@ impl FilePaneView {
         if index < self.store.n_items() {
             self.selection.select_item(index, true);
         }
+    }
+
+    pub fn set_cut_pending_paths(&self, paths: &HashSet<PathBuf>) {
+        if *self.cut_pending_paths.borrow() == *paths {
+            return;
+        }
+        let prev_selected = self.selected_paths();
+        *self.cut_pending_paths.borrow_mut() = paths.clone();
+        self.apply_quick_filter_in_memory();
+        if !prev_selected.is_empty() {
+            let _ = self.select_and_reveal_paths(&prev_selected);
+        }
+    }
+
+    pub fn select_and_reveal_paths(&self, target_paths: &[PathBuf]) -> usize {
+        if target_paths.is_empty() {
+            return 0;
+        }
+        let want: HashSet<&PathBuf> = target_paths.iter().collect();
+        let total = self.store.n_items();
+        self.selection.unselect_all();
+        let mut first_idx: Option<u32> = None;
+        let mut matched = 0usize;
+        for pos in 0..total {
+            if let Some(obj) = self.store.item(pos).and_downcast::<FileEntryObject>() {
+                let p = obj.entry().path;
+                if want.contains(&p) {
+                    self.selection.select_item(pos, false);
+                    if first_idx.is_none() {
+                        first_idx = Some(pos);
+                    }
+                    matched += 1;
+                }
+            }
+        }
+        if let Some(first) = first_idx {
+            let scroll = match self.view_stack.visible_child_name().as_deref() {
+                Some("compact") => &self.compact_scroll,
+                Some("details") => &self.details_scroll,
+                _ => &self.icons_scroll,
+            };
+            let scroll_c = scroll.clone();
+            let total_f = total.max(1) as f64;
+            let ratio = (first as f64 / total_f).clamp(0.0, 1.0);
+            glib::idle_add_local_once(move || {
+                let adj = scroll_c.vadjustment();
+                let max_val = (adj.upper() - adj.page_size()).max(adj.lower());
+                if max_val > adj.lower() {
+                    let target_val = adj.lower() + ratio * (max_val - adj.lower());
+                    if target_val < adj.value() || target_val > adj.value() + adj.page_size() * 0.75
+                    {
+                        adj.set_value(target_val.clamp(adj.lower(), max_val));
+                    }
+                }
+            });
+        }
+        matched
     }
 
     pub fn clear_selection(&self) {
@@ -1484,6 +1562,7 @@ fn build_details_column_view(
             return;
         };
         let entry = entry_obj.entry();
+        apply_entry_dimming_classes(&row, entry.is_hidden, entry_obj.is_cut_pending());
         if let Some(icon) = row.first_child().and_downcast::<Image>() {
             apply_rich_icon_to_image(&icon, &entry, 20);
             if let Some(lbl) = icon.next_sibling().and_downcast::<Label>() {
@@ -1664,9 +1743,24 @@ where
         let Some(lbl) = item.child().and_downcast::<Label>() else {
             return;
         };
-        lbl.set_text(&extractor(entry_obj.entry()));
+        let entry = entry_obj.entry();
+        apply_entry_dimming_classes(&lbl, entry.is_hidden, entry_obj.is_cut_pending());
+        lbl.set_text(&extractor(entry));
     });
     ColumnViewColumn::new(Some(title), Some(factory))
+}
+
+fn apply_entry_dimming_classes(widget: &impl IsA<Widget>, is_hidden: bool, is_cut_pending: bool) {
+    if is_cut_pending {
+        widget.add_css_class("is-cut-pending");
+    } else {
+        widget.remove_css_class("is-cut-pending");
+    }
+    if is_hidden {
+        widget.add_css_class("is-hidden-entry");
+    } else {
+        widget.remove_css_class("is-hidden-entry");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1755,6 +1849,7 @@ fn build_icons_grid_view(
             return;
         };
         let entry = entry_obj.entry();
+        apply_entry_dimming_classes(&card, entry.is_hidden, entry_obj.is_cut_pending());
         let px = icon_size_px.get() as i32;
         card.set_width_request((px + 48).clamp(96, 176));
 
@@ -1957,6 +2052,7 @@ fn build_compact_grid_view(
             return;
         };
         let entry = entry_obj.entry();
+        apply_entry_dimming_classes(&row, entry.is_hidden, entry_obj.is_cut_pending());
         row.set_tooltip_text(Some(&entry.path.to_string_lossy()));
 
         let Some(icon_w) = row.first_child() else {

@@ -6,7 +6,7 @@
 
 use files_core::fs_listing::{EntryCategory, FileEntry};
 use glib::subclass::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 mod imp {
@@ -15,6 +15,7 @@ mod imp {
     #[derive(Default)]
     pub struct FileEntryObject {
         pub entry: RefCell<Option<FileEntry>>,
+        pub cut_pending: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -32,9 +33,18 @@ glib::wrapper! {
 
 impl FileEntryObject {
     pub fn new(entry: FileEntry) -> Self {
+        Self::new_with_cut(entry, false)
+    }
+
+    pub fn new_with_cut(entry: FileEntry, is_cut_pending: bool) -> Self {
         let obj: Self = glib::Object::new();
         *obj.imp().entry.borrow_mut() = Some(entry);
+        obj.imp().cut_pending.set(is_cut_pending);
         obj
+    }
+
+    pub fn is_cut_pending(&self) -> bool {
+        self.imp().cut_pending.get()
     }
 
     pub fn entry(&self) -> FileEntry {
