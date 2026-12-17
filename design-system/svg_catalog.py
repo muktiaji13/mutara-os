@@ -20,6 +20,22 @@ def build_logo_svg(accent_primary: str, accent_hover: str, accent_cyan: str, bg_
 """
 
 
+def build_control_center_svg(accent_primary: str, accent_hover: str, accent_cyan: str, bg_elevated: str) -> str:
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="{bg_elevated}" stroke="{accent_hover}" stroke-width="1.5" stroke-opacity="0.35"/>
+  <rect x="14" y="19" width="36" height="4" rx="2" fill="#334155"/>
+  <rect x="14" y="19" width="22" height="4" rx="2" fill="{accent_primary}"/>
+  <circle cx="36" cy="21" r="5" fill="#F8FAFC" stroke="{accent_hover}" stroke-width="2"/>
+  <rect x="14" y="30" width="36" height="4" rx="2" fill="#334155"/>
+  <rect x="14" y="30" width="12" height="4" rx="2" fill="{accent_cyan}"/>
+  <circle cx="26" cy="32" r="5" fill="#F8FAFC" stroke="{accent_cyan}" stroke-width="2"/>
+  <rect x="14" y="41" width="36" height="4" rx="2" fill="#334155"/>
+  <rect x="14" y="41" width="28" height="4" rx="2" fill="{accent_hover}"/>
+  <circle cx="42" cy="43" r="5" fill="#F8FAFC" stroke="{accent_primary}" stroke-width="2"/>
+</svg>
+"""
+
+
 def build_folder_svg(bg_elevated: str, bg_hover: str, border_ctrl: str, accent: str, glyph_d: str = "") -> str:
     glyph = ""
     if glyph_d:
@@ -65,6 +81,14 @@ SYMBOLIC_PATHS: dict[str, str] = {
     "user-home-symbolic": '<path d="M8 2.3L2 7.4L3.1 8.6L4.2 7.7V13.5H7.1V10H8.9V13.5H11.8V7.7L12.9 8.6L14 7.4Z"/>',
     "user-trash-symbolic": '<path fill-rule="evenodd" d="M6 2.2H10V3.5H13V5H11.8L11.1 13.8H4.9L4.2 5H3V3.5H6V2.2ZM5.8 5L6.3 12.2H9.7L10.2 5H5.8Z"/>',
     "folder-symbolic": '<path fill-rule="evenodd" d="M2 3.8C2 3.1 2.6 2.5 3.3 2.5H6.5L7.9 4H12.7C13.4 4 14 4.6 14 5.3V12.2C14 12.9 13.4 13.5 12.7 13.5H3.3C2.6 13.5 2 12.9 2 12.2V3.8ZM3.5 5.5V12H12.5V5.5H3.5Z"/>',
+    "mutara-dashboard-symbolic": '<path d="M2 2H7.2V7.2H2ZM8.8 2H14V5.6H8.8ZM8.8 7.2H14V14H8.8ZM2 8.8H7.2V14H2Z"/>',
+    "mutara-health-symbolic": '<path d="M2 7.2H4.8L6.2 3.4L8.9 11.4L10.6 7.2H14V8.8H11.6L9.1 14.4L6.1 6.2L5.2 8.8H2Z"/>',
+    "mutara-tasks-symbolic": '<path fill-rule="evenodd" d="M2 2.5H14V13.5H2V2.5ZM3.6 4.2V5.8H12.4V4.2H3.6ZM3.6 7.2V8.8H10.2V7.2H3.6ZM3.6 10.2V11.8H8.4V10.2H3.6Z"/>',
+    "mutara-storage-symbolic": '<path fill-rule="evenodd" d="M2.5 2.5H13.5V13.5H2.5V2.5ZM4 4V8.8H12V4H4ZM4 10.2V12H12V10.2H4ZM9.8 10.6H11.2V11.6H9.8V10.6Z"/>',
+    "mutara-network-symbolic": '<path d="M5.2 2.2L2 5.4L3.1 6.5L4.4 5.2V12.5H6V5.2L7.3 6.5L8.4 5.4ZM10.8 13.8L14 10.6L12.9 9.5L11.6 10.8V3.5H10V10.8L8.7 9.5L7.6 10.6Z"/>',
+    "mutara-tuner-symbolic": '<path d="M2 3.4H8.2V5H2ZM10.8 3.4H14V5H10.8ZM8.6 2.3H10.4V6.1H8.6ZM2 7.2H4.8V8.8H2ZM7.4 7.2H14V8.8H7.4ZM5.2 6.1H7V9.9H5.2ZM2 11H9.8V12.6H2ZM12.4 11H14V12.6H12.4ZM10.2 9.9H12V13.7H10.2Z"/>',
+    "mutara-shield-symbolic": '<path fill-rule="evenodd" d="M8 1.8L2.5 4V8.1C2.5 11.4 4.8 13.8 8 14.5C11.2 13.8 13.5 11.4 13.5 8.1V4L8 1.8ZM8 3.5L11.9 5.1V8.1C11.9 10.5 10.3 12.3 8 12.9C5.7 12.3 4.1 10.5 4.1 8.1V5.1L8 3.5Z"/>',
+    "edit-clear-symbolic": '<path d="M4.3 3.2L3.2 4.3L6.9 8L3.2 11.7L4.3 12.8L8 9.1L11.7 12.8L12.8 11.7L9.1 8L12.8 4.3L11.7 3.2L8 6.9Z"/>',
 }
 
 
@@ -101,6 +125,16 @@ def materialize_source_svgs() -> None:
 
     (ICONS_SRC / "mutara-logo.svg").write_text(
         build_logo_svg(
+            c["accent"]["primary"],
+            c["accent"]["primary_hover"],
+            c["accent"]["secondary"],
+            c["bg"]["elevated"],
+        ),
+        encoding="utf-8",
+    )
+
+    (ICONS_SRC / "mutara-control-center.svg").write_text(
+        build_control_center_svg(
             c["accent"]["primary"],
             c["accent"]["primary_hover"],
             c["accent"]["secondary"],

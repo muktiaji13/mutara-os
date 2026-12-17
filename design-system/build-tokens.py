@@ -240,6 +240,40 @@ button.icon-only {{
   padding: 0;
 }}
 
+/* Flat Hover-Only Close / Clear Buttons (zero resting or focus border box) */
+button.mutara-flat-close {{
+  background-image: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  outline: none;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: {r['md']}px;
+  color: @fg_secondary;
+}}
+
+button.mutara-flat-close:hover {{
+  background-color: @bg_hover;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}}
+
+button.mutara-flat-close:active {{
+  background-color: @bg_active;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}}
+
+button.mutara-flat-close:focus {{
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}}
+
 /* Input Fields: 36px Standard, 32px Toolbar Search */
 entry {{
   background-image: none;
@@ -678,6 +712,40 @@ button.flat:hover {{
   color: @fg_primary;
 }}
 
+button.mutara-flat-close {{
+  background-image: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  outline: none;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: {r['md']}px;
+  color: @fg_secondary;
+}}
+
+button.mutara-flat-close:hover {{
+  background-color: @bg_hover;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}}
+
+button.mutara-flat-close:active {{
+  background-color: @bg_active;
+  border-color: transparent;
+  box-shadow: none;
+  color: @fg_primary;
+}}
+
+button.mutara-flat-close:focus,
+button.mutara-flat-close:focus-visible {{
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}}
+
 entry,
 searchentry,
 .bx-path-entry,
@@ -690,6 +758,19 @@ searchentry,
   min-height: 30px;
   padding: 0 10px;
   box-shadow: none;
+}}
+
+entry > image.right,
+searchentry > image.right {{
+  border-radius: {r['sm']}px;
+  padding: 2px;
+  color: @fg_secondary;
+}}
+
+entry > image.right:hover,
+searchentry > image.right:hover {{
+  background-color: @bg_hover;
+  color: @fg_primary;
 }}
 
 entry:focus-within,
@@ -754,19 +835,25 @@ searchentry:focus-within {{
   padding: 8px 6px;
 }}
 
-.bx-icon-card:hover,
-.mutara-grid-tile:hover {{
+gridview > child {{
+  margin: 4px;
+  padding: 0;
+  border-radius: {r['lg']}px;
+  border: 1px solid transparent;
+}}
+
+gridview > child:hover {{
   background-color: @bg_hover;
   border-color: @border_subtle;
 }}
 
-gridview child:selected .bx-icon-card,
-gridview child:selected,
-listview row:selected,
-columnview row:selected {{
+gridview > child:selected,
+listview > row:selected,
+columnview > listview > row:selected {{
   background-color: @accent_subtle;
   border-radius: {r['lg']}px;
-  outline: 1px solid @accent_primary_hover;
+  border-color: @accent_primary_hover;
+  outline: none;
 }}
 
 .mutara-icon-frame {{
@@ -955,6 +1042,8 @@ MaxSize=64
 
     shutil.copyfile(ICONS_SRC / "mutara-logo.svg", icons_dir / "scalable/apps/mutara-logo.svg")
     shutil.copyfile(ICONS_SRC / "mutara-logo.svg", icons_dir / "scalable/apps/distributor-logo.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-control-center.svg", icons_dir / "scalable/apps/mutara-control-center.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-control-center.svg", icons_dir / "scalable/apps/org.mutara.ControlCenter.svg")
     shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
     shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
 
@@ -996,10 +1085,10 @@ navigation: widget
 strings:
     productName:         MutaraOS
     shortProductName:    MutaraOS
-    version:             0.1.0 LTS
-    shortVersion:        0.1.0
-    versionedName:       MutaraOS 0.1.0 LTS (Slate)
-    shortVersionedName:  MutaraOS 0.1.0
+    version:             0.2.0 LTS
+    shortVersion:        0.2.0
+    versionedName:       MutaraOS 0.2.0 LTS (Slate)
+    shortVersionedName:  MutaraOS 0.2.0
     bootloaderEntryName: MutaraOS
     productUrl:          https://github.com/muktiaji13
     supportUrl:          https://github.com/muktiaji13
@@ -1036,7 +1125,7 @@ Presentation {
             color: "#0B0F19"
             Text {
                 anchors.centerIn: parent
-                text: "MutaraOS 0.1.0 — Lightweight. Cohesive. Ready."
+                text: "MutaraOS 0.2.0 — Lightweight. Cohesive. Ready."
                 color: "#F1F5F9"
                 font.pixelSize: 20
             }

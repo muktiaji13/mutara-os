@@ -154,6 +154,39 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 sym_txt = sym_svg.read_text(encoding="utf-8")
                 self.assertNotIn("stroke=", sym_txt, f"Stroke attribute breaks GTK4 symbolic recoloring in {sym_svg}")
 
+            # v0.2.0: Mutara Control Center vector icons & stroke-free symbolic SVGs
+            for app_icon in ("mutara-control-center.svg", "org.mutara.ControlCenter.svg"):
+                p = out_dir / "usr/share/icons/Mutara-Icons/scalable/apps" / app_icon
+                self.assertTrue(p.is_file(), f"Missing {p}")
+            for sym in (
+                "mutara-dashboard-symbolic.svg",
+                "mutara-health-symbolic.svg",
+                "mutara-tasks-symbolic.svg",
+                "mutara-storage-symbolic.svg",
+                "mutara-network-symbolic.svg",
+                "mutara-tuner-symbolic.svg",
+                "mutara-shield-symbolic.svg",
+                "edit-clear-symbolic.svg",
+            ):
+                sp = out_dir / "usr/share/icons/Mutara-Icons/scalable/actions" / sym
+                self.assertTrue(sp.is_file(), f"Missing {sp}")
+                self.assertNotIn("stroke=", sp.read_text(encoding="utf-8"))
+
+            # v0.2.0: Flat hover-only close buttons (high-specificity :hover/:active/:focus/:focus-visible) & separated gridview tiles
+            gtk4_css_txt = (out_dir / "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css").read_text(encoding="utf-8")
+            gtk3_css_txt = (out_dir / "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            for needle in (
+                "button.mutara-flat-close",
+                "button.mutara-flat-close:hover",
+                "button.mutara-flat-close:active",
+                "button.mutara-flat-close:focus",
+            ):
+                self.assertIn(needle, gtk4_css_txt)
+                self.assertIn(needle, gtk3_css_txt)
+            self.assertIn("button.mutara-flat-close:focus-visible", gtk4_css_txt)
+            self.assertIn("gridview > child", gtk4_css_txt)
+            self.assertNotIn("gridview child:selected .bx-icon-card", gtk4_css_txt)
+
             # GRUB theme.txt item_font must match embedded PFF2NAME in mutara_14.pf2
             pf2_bytes = (out_dir / "boot/grub/themes/mutara/mutara_14.pf2").read_bytes()
             name_idx = pf2_bytes.find(b"NAME")
