@@ -159,6 +159,7 @@ terminal-box: "menu_*.png"
         encoding="utf-8",
     )
 
+    ver = t.get("meta", {}).get("version", "0.2.0")
     kargs_quiet = "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0"
     grub_cfg = f"""set timeout=5
 set default=0
@@ -180,19 +181,19 @@ if [ -f ($root)/boot/grub/themes/mutara/theme.txt ]; then
   export theme
 fi
 
-menuentry "MutaraOS 0.1.0 Live" {{
+menuentry "MutaraOS {ver} Live" {{
   set gfxpayload=keep
   linux /casper/vmlinuz file=/cdrom/preseed/ubuntu.seed boot=casper {kargs_quiet} ---
   initrd /casper/initrd
 }}
 
-menuentry "MutaraOS 0.1.0 Live (Auto-Login)" {{
+menuentry "MutaraOS {ver} Live (Auto-Login)" {{
   set gfxpayload=keep
   linux /casper/vmlinuz file=/cdrom/preseed/ubuntu.seed boot=casper mutara_autologin=1 {kargs_quiet} ---
   initrd /casper/initrd
 }}
 
-menuentry "MutaraOS 0.1.0 (Safe Graphics)" {{
+menuentry "MutaraOS {ver} (Safe Graphics)" {{
   set gfxpayload=keep
   linux /casper/vmlinuz file=/cdrom/preseed/ubuntu.seed boot=casper nomodeset {kargs_quiet} ---
   initrd /casper/initrd

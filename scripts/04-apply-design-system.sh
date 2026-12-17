@@ -53,7 +53,7 @@ cp -f "${DESIGN_OUT}/boot/grub/grub.cfg" "${ISO_EXTRACT}/boot/grub/grub.cfg"
 cp -f "${DESIGN_OUT}/boot/grub/loopback.cfg" "${ISO_EXTRACT}/boot/grub/loopback.cfg"
 
 if [[ -d "${ISO_EXTRACT}/.disk" ]]; then
-  printf 'MutaraOS 0.1.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
+  printf 'MutaraOS 0.2.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
 fi
 
 cat > "${SQUASHFS_ROOT}/etc/default/grub" <<'EOF'

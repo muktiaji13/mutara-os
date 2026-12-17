@@ -45,6 +45,7 @@ fi
 # 3. OS Identity & APT nosnap guard
 [[ -f "${ROOT}/etc/apt/preferences.d/nosnap.pref" ]] || { log_err "FAIL: nosnap.pref missing!"; exit 1; }
 grep -q '^NAME="MutaraOS"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release NAME mismatch"; exit 1; }
+grep -q '^VERSION_ID="0.2.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.2.0"; exit 1; }
 grep -q '^ID=mutara' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID mismatch"; exit 1; }
 grep -q '^ID_LIKE="ubuntu debian"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID_LIKE mismatch"; exit 1; }
 grep -q '^UBUNTU_CODENAME=jammy' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release UBUNTU_CODENAME mismatch"; exit 1; }
@@ -71,7 +72,13 @@ PY
 fi
 
 # 6. Native Jammy (glibc <= 2.35) application binaries & linkage check
-for bin_rel in /usr/sbin/mutara-greeter /usr/bin/mutara-files /usr/bin/rustgravity; do
+for bin_rel in \
+  /usr/sbin/mutara-greeter \
+  /usr/bin/mutara-files \
+  /usr/bin/mutara-control-center \
+  /usr/bin/mutara-tuner \
+  /usr/libexec/mutara-tuner-helper \
+  /usr/bin/rustgravity; do
   if [[ ! -x "${ROOT}${bin_rel}" ]]; then
     log_err "FAIL: ${bin_rel} missing or not executable in rootfs!"
     exit 1
@@ -96,7 +103,20 @@ done
 
 [[ -f "${ROOT}/usr/share/xgreeters/mutara-greeter.desktop" ]] || { log_err "FAIL: mutara-greeter.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/org.mutara.FileManager.desktop" ]] || { log_err "FAIL: org.mutara.FileManager.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" ]] || { log_err "FAIL: org.mutara.ControlCenter.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy" ]] || { log_err "FAIL: org.mutara.SystemTuner.policy missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/rustgravity.desktop" ]] || { log_err "FAIL: rustgravity.desktop missing"; exit 1; }
+
+if grep -iq "banyux" \
+  "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" \
+  "${ROOT}/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy"; then
+  log_err "FAIL: Legacy banyux string found in ControlCenter.desktop or SystemTuner.policy!"
+  exit 1
+fi
+grep -q "org.mutara.ControlCenter.desktop" "${ROOT}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" || {
+  log_err "FAIL: whiskermenu-1.rc favorites missing org.mutara.ControlCenter.desktop!"
+  exit 1
+}
 
 if [[ "${EXPECT_AGY:-0}" == "1" ]]; then
   [[ -x "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: EXPECT_AGY=1 but /usr/bin/agy missing!"; exit 1; }

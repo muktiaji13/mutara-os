@@ -28,6 +28,25 @@ case "${cmd}" in
   list|status)
     print_status
     ;;
+  apply)
+    mode="${2:-daily}"
+    mkdir -p "${HOME}/.config/mutara"
+    case "${mode}" in
+      daily|developer|security|ram-saver)
+        printf '%s\n' "${mode}" > "${HOME}/.config/mutara/active-profile"
+        if [[ "${mode}" == "ram-saver" ]]; then
+          pkill -f "xfce4-screensaver" 2>/dev/null || true
+          echo "Active environment profile: ram-saver (background helpers trimmed)"
+        else
+          echo "Active environment profile: ${mode}"
+        fi
+        ;;
+      *)
+        echo "Unknown environment mode '${mode}' (expected daily, developer, security, ram-saver)." >&2
+        exit 2
+        ;;
+    esac
+    ;;
   install)
     prof="${2:-}"
     case "${prof}" in

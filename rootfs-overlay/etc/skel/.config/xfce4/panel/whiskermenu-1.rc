@@ -12,4 +12,4 @@ menu-opacity=94
 position-search-alternate=true
 position-commands-alternate=true
 position-categories-alternate=true
-favorites=org.mutara.FileManager.desktop,xfce4-terminal.desktop,rustgravity.desktop,firefox.desktop
+favorites=org.mutara.FileManager.desktop,org.mutara.ControlCenter.desktop,xfce4-terminal.desktop,rustgravity.desktop,firefox.desktop

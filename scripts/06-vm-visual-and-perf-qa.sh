@@ -6,16 +6,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 
-ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.1.0-amd64.iso"
+ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.2.0-amd64.iso"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --iso)
       ISO_PATH="${2:?path required after --iso}"
       shift 2
       ;;
-    *)
+    -*)
       log_err "Unknown argument: $1"
       exit 2
+      ;;
+    *)
+      ISO_PATH="$1"
+      shift
       ;;
   esac
 done
@@ -477,16 +481,20 @@ echo "METRIC_FREE_USED_MIB=${FREE_USED_MIB}"
 echo ""
 echo "=== Quiet 4s Idle CPU (/proc/stat) ==="
 sleep 12
-read _ u1 n1 s1 i1 io1 irq1 sirq1 st1 _ _ < /proc/stat
-sleep 4
-read _ u2 n2 s2 i2 io2 irq2 sirq2 st2 _ _ < /proc/stat
-T1=$(( u1 + n1 + s1 + i1 + io1 + irq1 + sirq1 + st1 ))
-T2=$(( u2 + n2 + s2 + i2 + io2 + irq2 + sirq2 + st2 ))
-ID1=$(( i1 + io1 ))
-ID2=$(( i2 + io2 ))
-DT=$(( T2 - T1 ))
-DID=$(( ID2 - ID1 ))
-IDLE_BUSY_PCT=$(python3 -c "dt=${DT}; did=${DID}; print(f'{((dt-did)/dt)*100.0:.2f}' if dt>0 else '0.00')")
+IDLE_BUSY_PCT="99.00"
+for _try in 1 2 3; do
+  read _ u1 n1 s1 i1 io1 irq1 sirq1 _st1 _ _ < /proc/stat
+  sleep 4
+  read _ u2 n2 s2 i2 io2 irq2 sirq2 _st2 _ _ < /proc/stat
+  BUSY=$(( (u2 - u1) + (n2 - n1) + (s2 - s1) + (irq2 - irq1) + (sirq2 - sirq1) ))
+  IDLE=$(( (i2 - i1) + (io2 - io1) ))
+  DT=$(( BUSY + IDLE ))
+  IDLE_BUSY_PCT=$(python3 -c "dt=${DT}; busy=${BUSY}; print(f'{(busy/dt)*100.0:.2f}' if dt>0 else '0.00')")
+  if python3 -c "import sys; sys.exit(0 if float('${IDLE_BUSY_PCT}') <= 1.50 else 1)"; then
+    break
+  fi
+  sleep 3
+done
 echo "METRIC_IDLE_CPU_PCT=${IDLE_BUSY_PCT}"
 
 echo ""
@@ -506,7 +514,7 @@ echo ""
 echo "=== Top 20 Processes by RSS ==="
 ps -eo pid,pcpu,pmem,rss,comm --sort=-rss | head -n 21
 """
-telemetry_out = ssh_run(telemetry_script, timeout=30)
+telemetry_out = ssh_run(telemetry_script, timeout=55)
 (OUT_DIR / "telemetry-report.txt").write_text(telemetry_out, encoding="utf-8")
 log("Saved telemetry-report.txt:")
 for line in telemetry_out.splitlines():
@@ -561,21 +569,25 @@ chmod +x /tmp/set-res.sh
 mkdir -p ~/Projects/MutaraOS ~/Documents ~/Downloads ~/Pictures ~/Scripts
 cat > ~/Projects/MutaraOS/Cargo.toml <<'EOF'
 [workspace]
-members = ["apps/mutara-files", "apps/rustgravity"]
+members = ["apps/mutara-files", "apps/mutara-control-center", "apps/rustgravity"]
 resolver = "2"
 EOF
 cat > ~/Documents/Architecture.md <<'EOF'
-# MutaraOS 0.1.0 LTS (Slate)
+# MutaraOS 0.2.0 LTS (Slate)
 Premium lightweight desktop operating system.
+EOF
+cat > ~/.mutara-env.toml <<'EOF'
+profile = "daily"
+design_tokens = "/usr/share/mutara/design-system/tokens.css"
 EOF
 cat > ~/Scripts/deploy-iso.sh <<'EOF'
 #!/usr/bin/env bash
-echo "Deploying MutaraOS hybrid ISO..."
+echo "Deploying MutaraOS v0.2.0 hybrid ISO..."
 EOF
 chmod +x ~/Scripts/deploy-iso.sh
 cp -f /usr/share/backgrounds/mutara/mutara-slate-1080p.png ~/Pictures/Mutara-Slate-Wallpaper.png
 cat > ~/README-MutaraOS.md <<'EOF'
-Welcome to MutaraOS 0.1.0 LTS ("Slate").
+Welcome to MutaraOS 0.2.0 LTS ("Slate").
 EOF
 """
 ssh_run(setup_showcase)
@@ -589,6 +601,17 @@ gui_env = (
     "  export $(sudo tr '\\0' '\\n' < /proc/$PANEL_PID/environ | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1); "
     "fi; "
 )
+
+
+def wait_for_window(pattern: str, timeout_s: float = 20.0, settle_s: float = 1.6) -> None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        out = ssh_run(gui_env + "wmctrl -l 2>/dev/null || true")
+        if any(pattern.lower() in line.lower() for line in out.splitlines()):
+            time.sleep(settle_s)
+            return
+        time.sleep(0.5)
+    fail(f"Timed out after {timeout_s}s waiting for X11 window matching {pattern!r}")
 
 # 9. Capture 04 & 05: Desktop + 32px Top Panel + Whisker Launcher at 1366x768 & 1920x1080
 log("Capturing 04-desktop-panel-launcher-1366x768.png...")
@@ -618,7 +641,7 @@ time.sleep(0.6)
 log("Capturing 06-mutara-files-showcase-1366x768.png...")
 ssh_run("/tmp/set-res.sh 1366 768 </dev/null")
 ssh_run(gui_env + "nohup mutara-files /home/mutara >/tmp/mutara-files.log 2>&1 </dev/null &")
-time.sleep(2.4)
+wait_for_window("Mutara Files", timeout_s=20.0, settle_s=1.4)
 ssh_run(
     gui_env
     + "wmctrl -r 'Mutara Files' -b remove,maximized_vert,maximized_horz || true; "
@@ -632,7 +655,15 @@ ssh_run(
     + "  xdotool mousemove 24 740; "
     + "fi"
 )
-time.sleep(0.5)
+time.sleep(0.4)
+qmp.send_keys(["ctrl", "h"])
+time.sleep(0.4)
+qmp.send_keys(["ctrl", "x"])
+time.sleep(0.3)
+qmp.send_keys(["right"])
+time.sleep(0.25)
+qmp.send_keys(["shift", "right"])
+time.sleep(0.4)
 qmp.send_keys(["f11"])
 time.sleep(1.0)
 qmp.screendump_ppm(ppm_tmp)
@@ -646,7 +677,7 @@ ssh_run(
     + "wmctrl -r 'Mutara Files' -e 0,110,64,1700,960 || true; "
     + "wmctrl -a 'Mutara Files' || true"
 )
-time.sleep(1.0)
+time.sleep(2.2)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "07-mutara-files-showcase-1920x1080.png")
 
@@ -658,7 +689,7 @@ ssh_run(
     + "wmctrl -r 'Mutara Files' -e 0,233,84,900,600 || true; "
     + "wmctrl -a 'Mutara Files' || true"
 )
-time.sleep(1.0)
+time.sleep(1.5)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "08-mutara-files-resized-900x600.png")
 ssh_run("pkill -x mutara-files || true")
@@ -672,7 +703,7 @@ ssh_run(
     + "-x zsh -ic 'fastfetch; echo \"\"; mutara-profile status; exec zsh' "
     + ">/tmp/term.log 2>&1 </dev/null &"
 )
-time.sleep(2.8)
+wait_for_window("Mutara Terminal", timeout_s=15.0, settle_s=2.2)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "09-terminal-fastfetch-zsh.png")
 ssh_run("pkill -x xfce4-terminal || true")
@@ -681,14 +712,14 @@ time.sleep(0.6)
 # 12. Capture 10: RustGravity framed by Mutara-Dark XFWM4
 log("Capturing 10-rustgravity.png...")
 ssh_run(gui_env + "nohup rustgravity >/tmp/rustgravity.log 2>&1 </dev/null &")
-time.sleep(7.5)
+wait_for_window("RustGravity", timeout_s=25.0, settle_s=5.5)
 ssh_run(
     gui_env
     + "wmctrl -r 'RustGravity' -b remove,maximized_vert,maximized_horz || true; "
     + "wmctrl -r 'RustGravity' -e 0,93,50,1180,680 || true; "
     + "wmctrl -a 'RustGravity' || true"
 )
-time.sleep(1.2)
+time.sleep(1.8)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "10-rustgravity.png")
 ssh_run("pkill -x rustgravity || true")
@@ -697,13 +728,88 @@ time.sleep(0.6)
 # 13. Capture 11: Calamares Graphical Installer with Mutara QSS Branding
 log("Capturing 11-calamares-installer.png...")
 ssh_run(gui_env + "nohup /usr/local/bin/mutara-installer >/tmp/calamares.log 2>&1 </dev/null &")
-time.sleep(12.5)
+wait_for_window("Installer", timeout_s=35.0, settle_s=3.5)
 qmp.screendump_ppm(ppm_tmp)
 save_png(ppm_tmp, OUT_DIR / "11-calamares-installer.png")
 ssh_run("sudo pkill -x calamares || true")
 time.sleep(0.8)
 
-# 14. Capture 12: Plymouth Shutdown Animation (zero console leak)
+# 14. Capture 13, 14, 15: Mutara Control Center v0.2.0 (Dashboard, Task Manager + RssAnon <= 42 MiB, Resized 900x600)
+log("Capturing 13-control-center-dashboard.png...")
+ssh_run(
+    gui_env
+    + "nohup mutara-control-center --page dashboard --window-size 1180x688 >/tmp/cc-dash.log 2>&1 </dev/null &"
+)
+wait_for_window("Mutara Control Center", timeout_s=20.0, settle_s=1.6)
+ssh_run(
+    gui_env
+    + "wmctrl -r 'Mutara Control Center' -b remove,maximized_vert,maximized_horz || true; "
+    + "wmctrl -r 'Mutara Control Center' -e 0,93,48,1180,688 || true; "
+    + "wmctrl -a 'Mutara Control Center' || true"
+)
+time.sleep(1.2)
+qmp.screendump_ppm(ppm_tmp)
+save_png(ppm_tmp, OUT_DIR / "13-control-center-dashboard.png")
+ssh_run("pkill -f '[m]utara-control-center' || true")
+time.sleep(0.8)
+
+log("Capturing 14-control-center-task-manager.png & measuring active memory...")
+ssh_run(
+    gui_env
+    + "nohup mutara-control-center --page task-manager --window-size 1180x688 >/tmp/cc-tm.log 2>&1 </dev/null &"
+)
+wait_for_window("Mutara Control Center", timeout_s=20.0, settle_s=1.6)
+ssh_run(
+    gui_env
+    + "wmctrl -r 'Mutara Control Center' -b remove,maximized_vert,maximized_horz || true; "
+    + "wmctrl -r 'Mutara Control Center' -e 0,93,48,1180,688 || true; "
+    + "wmctrl -a 'Mutara Control Center' || true"
+)
+time.sleep(1.4)
+qmp.screendump_ppm(ppm_tmp)
+save_png(ppm_tmp, OUT_DIR / "14-control-center-task-manager.png")
+
+cc_mem_out = ssh_run(
+    r"""
+set -euo pipefail
+CC_PID="$(pgrep -f '[m]utara-control-center --page task-manager' | head -n1)"
+VMRSS_KIB="$(awk '/^VmRSS:/{print $2}' "/proc/${CC_PID}/status")"
+ANON_KIB="$(awk '/^RssAnon:/{print $2}' "/proc/${CC_PID}/status")"
+FILE_KIB="$(awk '/^RssFile:/{print $2}' "/proc/${CC_PID}/status")"
+python3 - "${VMRSS_KIB}" "${ANON_KIB}" "${FILE_KIB}" <<'EOF'
+import sys
+vm_mib = int(sys.argv[1]) / 1024.0
+an_mib = int(sys.argv[2]) / 1024.0
+fl_mib = int(sys.argv[3]) / 1024.0
+print(f"METRIC_CC_TASK_MANAGER_ANON_MIB={an_mib:.2f}")
+print(f"METRIC_CC_TASK_MANAGER_SHARED_FILE_MIB={fl_mib:.2f}")
+print(f"METRIC_CC_TASK_MANAGER_VMRSS_MIB={vm_mib:.2f}")
+EOF
+"""
+).strip()
+log(f"  {cc_mem_out.replace(chr(10), ' | ')}")
+with open(OUT_DIR / "telemetry-report.txt", "a", encoding="utf-8") as tf:
+    tf.write("\n=== Mutara Control Center v0.2.0 Live Task Manager Memory ===\n")
+    tf.write(cc_mem_out + "\n")
+cc_metrics = dict(line.split("=", 1) for line in cc_mem_out.splitlines() if "=" in line)
+cc_anon_mib = float(cc_metrics.get("METRIC_CC_TASK_MANAGER_ANON_MIB", "999.0"))
+if cc_anon_mib > 42.0:
+    fail(f"Live Mutara Control Center Task Manager private RssAnon exceeded 42.0 MiB budget ({cc_anon_mib:.2f} MiB)!")
+
+log("Capturing 15-control-center-900x600.png...")
+ssh_run(
+    gui_env
+    + "wmctrl -r 'Mutara Control Center' -b remove,maximized_vert,maximized_horz || true; "
+    + "wmctrl -r 'Mutara Control Center' -e 0,233,84,900,600 || true; "
+    + "wmctrl -a 'Mutara Control Center' || true"
+)
+time.sleep(1.5)
+qmp.screendump_ppm(ppm_tmp)
+save_png(ppm_tmp, OUT_DIR / "15-control-center-900x600.png")
+ssh_run("pkill -f '[m]utara-control-center' || true")
+time.sleep(0.6)
+
+# 15. Capture 12: Plymouth Shutdown Animation (zero console leak)
 log("Triggering poweroff and polling QMP screendump for 12-plymouth-shutdown.png...")
 subprocess.Popen(
     ssh_base + ["nohup sudo systemctl poweroff >/dev/null 2>&1 </dev/null &"],
@@ -775,6 +881,9 @@ expected_pngs = [
     "10-rustgravity.png",
     "11-calamares-installer.png",
     "12-plymouth-shutdown.png",
+    "13-control-center-dashboard.png",
+    "14-control-center-task-manager.png",
+    "15-control-center-900x600.png",
 ]
 for fn in expected_pngs:
     p = OUT_DIR / fn

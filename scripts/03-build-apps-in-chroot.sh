@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Task 7: Compiles mutara-greeter, mutara-files, and unmodified RustGravity v0.1.3 natively inside the Jammy (glibc 2.35) chroot.
+# Compiles mutara-greeter, mutara-files, mutara-control-center (+ mutara-tuner & mutara-tuner-helper),
+# and unmodified RustGravity v0.1.3 natively inside the Jammy (glibc 2.35) chroot.
+# Thermal-safe single-core mode (CARGO_BUILD_JOBS=1, nice -n 10) for Celeron N4020.
 # Usage: sudo bash scripts/03-build-apps-in-chroot.sh [--with-agy]
 set -euo pipefail
 
@@ -13,9 +15,11 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 WITH_AGY=0
+SKIP_COMPILE=0
 for arg in "$@"; do
   case "${arg}" in
     --with-agy) WITH_AGY=1 ;;
+    --skip-compile) SKIP_COMPILE=1 ;;
     *) log_err "Unknown flag: ${arg}"; exit 2 ;;
   esac
 done
@@ -40,10 +44,12 @@ cleanup_task7() {
     "${SQUASHFS_ROOT}/mnt/cargo-target" \
     "${SQUASHFS_ROOT}/mnt/src-greeter" \
     "${SQUASHFS_ROOT}/mnt/src-files" \
+    "${SQUASHFS_ROOT}/mnt/src-control-center" \
     "${SQUASHFS_ROOT}/mnt/src-rustgravity" 2>/dev/null || true
 }
 trap cleanup_task7 EXIT INT TERM
 
+if (( SKIP_COMPILE == 0 )); then
 enter_chroot_mounts "${SQUASHFS_ROOT}"
 
 mkdir -p \
@@ -52,6 +58,7 @@ mkdir -p \
   "${SQUASHFS_ROOT}/mnt/cargo-target" \
   "${SQUASHFS_ROOT}/mnt/src-greeter" \
   "${SQUASHFS_ROOT}/mnt/src-files" \
+  "${SQUASHFS_ROOT}/mnt/src-control-center" \
   "${SQUASHFS_ROOT}/mnt/src-rustgravity"
 
 mount --bind -o ro "${HOST_RUSTUP_TOOLCHAIN}" "${SQUASHFS_ROOT}/mnt/rust-toolchain"
@@ -59,9 +66,10 @@ mount --bind "${CARGO_HOME}" "${SQUASHFS_ROOT}/mnt/cargo-home"
 mount --bind "${JAMMY_CARGO_TARGET}" "${SQUASHFS_ROOT}/mnt/cargo-target"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-greeter" "${SQUASHFS_ROOT}/mnt/src-greeter"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-files" "${SQUASHFS_ROOT}/mnt/src-files"
+mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-control-center" "${SQUASHFS_ROOT}/mnt/src-control-center"
 mount --bind -o ro "${RUSTGRAVITY_SRC}" "${SQUASHFS_ROOT}/mnt/src-rustgravity"
 
-log_info "1/3 Installing temporary -dev headers & compiling native Jammy (glibc 2.35) binaries..."
+log_info "1/3 Installing temporary -dev headers & compiling native Jammy (glibc 2.35) binaries (thermal-safe -j 1)..."
 chroot "${SQUASHFS_ROOT}" /bin/bash -euxo pipefail <<'CHROOT_BUILD_EOF'
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
@@ -71,12 +79,13 @@ export PATH="/mnt/rust-toolchain/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/u
 export CARGO_HOME="/mnt/cargo-home"
 export CARGO_TARGET_DIR="/mnt/cargo-target"
 export CARGO_HTTP_MULTIPLEXING="false"
+export CARGO_BUILD_JOBS="1"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
-  libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libsoup-3.0-0 librsvg2-2 \
+  libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libsoup-3.0-0 librsvg2-2 librsvg2-common \
   build-essential pkg-config >/dev/null
 
 # Track newly installed -dev packages so we purge ONLY build-time headers afterward
@@ -92,21 +101,45 @@ cargo --version
 
 # 1. Compile mutara-greeter (C11 + GTK3 + liblightdm-gobject-1-0)
 mkdir -p /tmp/greeter-out
-make -C /mnt/src-greeter BUILD_DIR=/tmp/greeter-out release
+nice -n 10 make -j 1 -C /mnt/src-greeter BUILD_DIR=/tmp/greeter-out release
 strip /tmp/greeter-out/mutara-greeter
 install -D -m 0755 /tmp/greeter-out/mutara-greeter /usr/sbin/mutara-greeter
 install -D -m 0644 /mnt/src-greeter/mutara-greeter.desktop /usr/share/xgreeters/mutara-greeter.desktop
 rm -rf /tmp/greeter-out
 
-# 2. Compile mutara-files (Rust + GTK 4.6)
-cargo build --offline --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files || \
-  cargo build --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files
+# 2. Compile mutara-files v0.2.0 (Rust + GTK 4.6)
+nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files || \
+  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files
+strip /mnt/cargo-target/release/mutara-files || true
 install -D -m 0755 /mnt/cargo-target/release/mutara-files /usr/bin/mutara-files
 install -D -m 0644 /mnt/src-files/packaging/org.mutara.FileManager.desktop /usr/share/applications/org.mutara.FileManager.desktop
 
-# 3. Compile unmodified RustGravity v0.1.3 (Rust + Tauri v2 + custom-protocol)
-cargo build --offline --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml || \
-  cargo build --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml
+# 3. Compile mutara-control-center v0.2.0 + mutara-tuner + mutara-tuner-helper (Rust + GTK 4.6)
+nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/Cargo.toml --bin mutara-control-center || \
+  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-control-center/Cargo.toml --bin mutara-control-center
+nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper || \
+  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-control-center/crates/mutara-tuner/Cargo.toml --bin mutara-tuner --bin mutara-tuner-helper
+
+strip /mnt/cargo-target/release/mutara-control-center \
+      /mnt/cargo-target/release/mutara-tuner \
+      /mnt/cargo-target/release/mutara-tuner-helper || true
+
+install -D -m 0755 /mnt/cargo-target/release/mutara-control-center /usr/bin/mutara-control-center
+install -D -m 0755 /mnt/cargo-target/release/mutara-tuner /usr/bin/mutara-tuner
+install -D -m 0755 /mnt/cargo-target/release/mutara-tuner-helper /usr/libexec/mutara-tuner-helper
+install -D -m 0644 /mnt/src-control-center/resources/desktop/org.mutara.ControlCenter.desktop \
+  /usr/share/applications/org.mutara.ControlCenter.desktop
+sed -i \
+  -e 's|^Exec=.*|Exec=/usr/bin/mutara-control-center|' \
+  -e 's|^TryExec=.*|TryExec=/usr/bin/mutara-control-center|' \
+  /usr/share/applications/org.mutara.ControlCenter.desktop
+install -D -m 0644 /mnt/src-control-center/packaging/polkit/org.mutara.SystemTuner.policy \
+  /usr/share/polkit-1/actions/org.mutara.SystemTuner.policy
+cp -a --no-preserve=ownership /mnt/src-control-center/resources/icons/hicolor/. /usr/share/icons/hicolor/
+
+# 4. Compile unmodified RustGravity v0.1.3 (Rust + Tauri v2 + custom-protocol)
+nice -n 10 cargo build -j 1 --offline --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml || \
+  nice -n 10 cargo build -j 1 --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml
 install -D -m 0755 /mnt/cargo-target/release/rustgravity /usr/bin/rustgravity
 install -D -m 0644 /mnt/src-rustgravity/src-tauri/icons/icon.png /usr/share/pixmaps/rustgravity.png
 
@@ -131,13 +164,17 @@ if (( ${#DEV_ADDED[@]} > 0 )); then
   apt-get purge "${APT_OPTS[@]}" "${DEV_ADDED[@]}"
   apt-get autoremove --purge "${APT_OPTS[@]}"
 fi
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database /usr/share/applications 2>/dev/null || true
+: > /etc/machine-id
+rm -f /var/lib/dbus/machine-id
 CHROOT_BUILD_EOF
+fi
 
 log_info "2/3 Applying hybrid Google Antigravity CLI (agy) rule (WITH_AGY=${WITH_AGY})..."
 if (( WITH_AGY == 1 )); then
   [[ -x "${HOST_AGY_BIN}" ]] || { log_err "--with-agy requested, but ${HOST_AGY_BIN} not found!"; exit 1; }
-  install -D -m 0755 "${HOST_AGY_BIN}" "${SQUASHFS_ROOT}/usr/bin/agy"
+  install -D -o root -g root -m 0755 "${HOST_AGY_BIN}" "${SQUASHFS_ROOT}/usr/bin/agy"
   log_info "    Bundled /usr/bin/agy for personal ISO."
 else
   rm -f "${SQUASHFS_ROOT}/usr/bin/agy"
@@ -148,4 +185,4 @@ log_info "3/3 Cleaning chroot bind mounts..."
 cleanup_task7
 trap - EXIT INT TERM
 assert_no_active_mounts "${SQUASHFS_ROOT}"
-log_info "Task 7 native Jammy compilation complete."
+log_info "Native Jammy v0.2.0 compilation complete."
