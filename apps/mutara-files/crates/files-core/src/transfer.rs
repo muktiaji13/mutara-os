@@ -435,4 +435,70 @@ mod tests {
         assert_ne!(created, &src, "created_paths must record the auto-renamed copy, not original source");
         assert!(created.is_file(), "recorded created path must exist on disk");
     }
+
+    #[test]
+    fn test_same_dir_folder_copy_autorenames_and_same_dir_move_is_noop() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let trash = tmp.path().join("trash");
+        let work = tmp.path().join("work");
+        let sub = work.join("SubFolder");
+        fs::create_dir_all(&trash).expect("trash");
+        fs::create_dir_all(&sub).expect("subfolder");
+        fs::write(sub.join("readme.md"), b"# Mutara Files\n").expect("write child");
+        let solo = work.join("solo.txt");
+        fs::write(&solo, b"stay solo\n").expect("write solo");
+
+        let queue = TransferQueue::new(trash, None);
+
+        // 1. Same-directory folder Copy+Paste with AutoRename must create `SubFolder (1)` cleanly
+        let copy_id = queue.enqueue(TransferRequest {
+            kind: TransferOpKind::Copy,
+            sources: vec![sub.clone()],
+            destination_dir: Some(work.clone()),
+            collision: CollisionPolicy::AutoRename,
+            confirmed_permanent: false,
+        });
+        for _ in 0..100 {
+            if queue.active_count() == 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let copy_snap = queue.snapshot_of(copy_id).expect("copy snapshot");
+        assert_eq!(
+            copy_snap.status,
+            TransferStatus::Completed,
+            "Same-directory folder Copy+Paste failed: {:?}",
+            copy_snap.error_message
+        );
+        assert_eq!(copy_snap.created_paths.len(), 1);
+        let copied_dir = &copy_snap.created_paths[0];
+        assert_ne!(copied_dir, &sub);
+        assert!(
+            copied_dir.join("readme.md").is_file(),
+            "Copied folder must contain child readme.md"
+        );
+
+        // 2. Same-directory file Cut+Paste (Move) must be an idempotent no-op, NOT auto-rename original file
+        let move_id = queue.enqueue(TransferRequest {
+            kind: TransferOpKind::Move,
+            sources: vec![solo.clone()],
+            destination_dir: Some(work.clone()),
+            collision: CollisionPolicy::AutoRename,
+            confirmed_permanent: false,
+        });
+        for _ in 0..100 {
+            if queue.active_count() == 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let move_snap = queue.snapshot_of(move_id).expect("move snapshot");
+        assert_eq!(move_snap.status, TransferStatus::Completed);
+        assert!(
+            solo.is_file(),
+            "Same-directory Cut+Paste must preserve original solo.txt without renaming it"
+        );
+        assert_eq!(move_snap.created_paths, vec![solo]);
+    }
 }

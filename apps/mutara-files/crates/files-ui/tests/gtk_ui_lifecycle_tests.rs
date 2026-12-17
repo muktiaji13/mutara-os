@@ -836,6 +836,7 @@ fn main() {
     run_real_widget_clicks_after_activate_drop(&core, &workspace);
     run_mutara_design_system_geometry_suite(tmp.path(), &workspace);
     run_v020_dolphin_ux_suite(tmp.path());
+    run_v020_scroll_preservation_suite(tmp.path());
 
     let persisted_tabs = core.db.load_tab_session().expect("load_tab_session");
     assert!(
@@ -1000,6 +1001,41 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
             "copying beta.txt must clear .is-cut-pending on previously cut alpha.txt"
         );
 
+        // 3b. Consuming Cut+Paste must also clear GDK system clipboard so a second Paste does not re-move
+        let cut_once = dir.join("cut_once.txt");
+        fs::write(&cut_once, "one-shot cut\n").expect("write cut_once");
+        win.navigate_to(VirtualLocation::Filesystem(dir.clone()));
+        pump_events_for(80);
+        win.select_paths_for_test(std::slice::from_ref(&cut_once));
+        win.cut_selected_for_test();
+        win.navigate_to(VirtualLocation::Filesystem(dst_sub.clone()));
+        pump_events_for(60);
+        win.paste_into_active_for_test();
+        for _ in 0..30 {
+            pump_events_for(40);
+            if dst_sub.join("cut_once.txt").is_file() {
+                break;
+            }
+        }
+        assert!(
+            dst_sub.join("cut_once.txt").is_file(),
+            "Cut+Paste must move cut_once.txt into TargetFolder"
+        );
+        let gdk_still_has_cut = gtk4::gdk::Display::default()
+            .expect("gdk display")
+            .clipboard()
+            .formats()
+            .contain_mime_type("x-special/gnome-copied-files");
+        assert!(
+            !gdk_still_has_cut,
+            "Consuming Cut+Paste must clear GDK system clipboard cut payload"
+        );
+        win.navigate_to(VirtualLocation::Filesystem(dir.clone()));
+        pump_events_for(80);
+        win.select_paths_for_test(&[beta_c.clone()]);
+        win.copy_selected_for_test();
+        pump_events_for(40);
+
         // 4. Same-folder Paste auto-selects the newly created auto-renamed copy (Review Focus #1)
         win.paste_into_active_for_test();
         for _ in 0..30 {
@@ -1074,4 +1110,100 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
 
     app.run_with_args::<&str>(&[]);
     assert!(passed.get(), "v0.2.0 Dolphin UX suite did not complete");
+}
+
+fn run_v020_scroll_preservation_suite(base: &Path) {
+    let home = base.join("v020_scroll_home");
+    let scroll_dir = home.join("LargeFolder");
+    fs::create_dir_all(&scroll_dir).expect("create LargeFolder");
+    for idx in 0..80u32 {
+        fs::write(
+            scroll_dir.join(format!("item_{idx:03}.txt")),
+            format!("payload {idx}\n"),
+        )
+        .expect("write scroll item");
+    }
+    let first_item = scroll_dir.join("item_000.txt");
+
+    let paths = AppPaths::from_roots(
+        &home,
+        &base.join("v020_scroll_cfg"),
+        &base.join("v020_scroll_data"),
+        &base.join("v020_scroll_cache"),
+    );
+    let core = FileManagerCore::initialize(paths).expect("init scroll core");
+
+    let app = Application::builder()
+        .application_id("org.mutara.FileManager.V020ScrollPreservation")
+        .flags(ApplicationFlags::NON_UNIQUE)
+        .build();
+
+    let passed = Rc::new(Cell::new(false));
+    let passed_c = passed.clone();
+    let scroll_dir_c = scroll_dir.clone();
+    let first_c = first_item.clone();
+
+    app.connect_activate(move |gtk_app| {
+        let win = BanyuxFilesWindow::build(
+            gtk_app,
+            core.clone(),
+            vec![VirtualLocation::Filesystem(scroll_dir_c.clone())],
+        );
+        win.set_view_mode(ViewMode::Icons);
+        win.gtk_window().set_default_size(640, 280);
+        win.present();
+        pump_events_for(180);
+
+        win.select_paths_for_test(std::slice::from_ref(&first_c));
+        pump_events_for(120);
+
+        let gtk_win = win.gtk_window().upcast_ref::<Window>();
+        let gv = find_first_visible_gridview(gtk_win).expect("visible Icons GridView");
+        let scroller = gv
+            .parent()
+            .and_then(|p| p.downcast::<gtk4::ScrolledWindow>().ok())
+            .expect("Icons ScrolledWindow");
+        let vadj = scroller.vadjustment();
+        let max_val = (vadj.upper() - vadj.page_size()).max(0.0);
+        assert!(
+            max_val > 60.0,
+            "80-item Icons view at 640x280 must be vertically scrollable (max_val={max_val})"
+        );
+
+        vadj.set_value(max_val);
+        pump_events_for(80);
+        let scrolled_bottom = vadj.value();
+        assert!(
+            scrolled_bottom > max_val * 0.85,
+            "ScrolledWindow must scroll to bottom before cut/monitor check"
+        );
+
+        // Cut / Cancel Cut and background FileMonitor refresh must preserve selection WITHOUT yanking scroll back to 0!
+        win.cut_selected_for_test();
+        pump_events_for(100);
+        assert!(
+            vadj.value() > max_val * 0.70,
+            "set_cut_pending_paths yanked scroll position from {scrolled_bottom} back to {}",
+            vadj.value()
+        );
+        win.cancel_cut_clipboard();
+        fs::write(scroll_dir_c.join("z_bg_arrival.txt"), "bg\n").expect("write bg file");
+        pump_events_for(420);
+        assert_eq!(
+            win.active_selected_paths(),
+            vec![first_c.clone()],
+            "Selection must still be preserved across FileMonitor directory refresh"
+        );
+        assert!(
+            vadj.value() > max_val * 0.65,
+            "Background FileMonitor set_entries yanked scroll position from {scrolled_bottom} back to {}",
+            vadj.value()
+        );
+
+        passed_c.set(true);
+        gtk_win.close();
+    });
+
+    app.run_with_args::<&str>(&[]);
+    assert!(passed.get(), "v0.2.0 scroll preservation suite did not complete");
 }

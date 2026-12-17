@@ -396,6 +396,21 @@ pub fn estimate_tree_bytes_and_items(path: &Path) -> (u64, usize) {
     (bytes, items)
 }
 
+fn is_same_dir_entry(src: &Path, dst: &Path) -> bool {
+    let (Some(src_name), Some(dst_name)) = (src.file_name(), dst.file_name()) else {
+        return false;
+    };
+    if src_name != dst_name {
+        return false;
+    }
+    let src_parent = src.parent().unwrap_or_else(|| Path::new("."));
+    let dst_parent = dst.parent().unwrap_or_else(|| Path::new("."));
+    match (fs::canonicalize(src_parent), fs::canonicalize(dst_parent)) {
+        (Ok(cp_s), Ok(cp_d)) => cp_s == cp_d,
+        _ => src_parent == dst_parent,
+    }
+}
+
 fn ensure_not_copying_into_self(src: &Path, dst: &Path) -> FilesResult<()> {
     if let Ok(canon_src) = fs::canonicalize(src) {
         if canon_src.is_dir() {
@@ -449,7 +464,16 @@ where
     if cancel.load(Ordering::Relaxed) {
         return Err(FilesError::Cancelled);
     }
-    ensure_not_copying_into_self(source, dest)?;
+    if is_same_dir_entry(source, dest) {
+        if matches!(collision, CollisionPolicy::Replace) {
+            return Err(FilesError::InvalidInput(format!(
+                "Cannot replace '{}' with itself",
+                source.display()
+            )));
+        }
+    } else {
+        ensure_not_copying_into_self(source, dest)?;
+    }
 
     let lmeta = fs::symlink_metadata(source)?;
     let ftype = lmeta.file_type();
@@ -463,6 +487,7 @@ where
     let Some(final_dest) = resolve_collision(dest, collision, cancel)? else {
         return Ok(None);
     };
+    ensure_not_copying_into_self(source, &final_dest)?;
 
     if ftype.is_symlink() {
         let link_target = fs::read_link(source)?;
@@ -543,12 +568,17 @@ where
     if cancel.load(Ordering::Relaxed) {
         return Err(FilesError::Cancelled);
     }
-    ensure_not_copying_into_self(source, dest)?;
     let lmeta = fs::symlink_metadata(source)?;
+    if is_same_dir_entry(source, dest) {
+        on_chunk(lmeta.len());
+        return Ok(source.to_path_buf());
+    }
+    ensure_not_copying_into_self(source, dest)?;
 
     let Some(final_dest) = resolve_collision(dest, collision, cancel)? else {
         return Ok(source.to_path_buf());
     };
+    ensure_not_copying_into_self(source, &final_dest)?;
 
     match fs::rename(source, &final_dest) {
         Ok(()) => {

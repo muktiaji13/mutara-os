@@ -110,6 +110,7 @@ pub struct FilePaneView {
     active_context_popover: Rc<RefCell<Option<Popover>>>,
     thumb_targets: Rc<RefCell<Vec<ThumbTarget>>>,
     right_click_hit_item: Rc<Cell<bool>>,
+    scroll_epoch: Rc<Cell<u64>>,
 }
 
 pub struct PaneCallbacks {
@@ -358,6 +359,7 @@ impl FilePaneView {
             active_context_popover: Rc::new(RefCell::new(None)),
             thumb_targets,
             right_click_hit_item,
+            scroll_epoch: Rc::new(Cell::new(0)),
         };
 
         pane.set_view_mode(cfg.default_view_mode);
@@ -605,6 +607,7 @@ impl FilePaneView {
         } else {
             Vec::new()
         };
+        let prev_scroll = same_loc.then(|| self.active_scrolled_window().vadjustment().value());
         *self.current_location.borrow_mut() = loc.clone();
         self.pane_title_lbl.set_text(&loc.display_uri());
         self.thumb_targets.borrow_mut().clear();
@@ -627,7 +630,14 @@ impl FilePaneView {
         *self.unfiltered_entries.borrow_mut() = entries.to_vec();
         self.apply_quick_filter_in_memory();
         if !prev_selected.is_empty() {
-            let _ = self.select_and_reveal_paths(&prev_selected);
+            let _ = self.select_paths_inner(&prev_selected, false);
+        }
+        if let Some(saved_scroll) = prev_scroll {
+            self.restore_scroll_offset(saved_scroll);
+        } else {
+            let ep = self.scroll_epoch.get().wrapping_add(1);
+            self.scroll_epoch.set(ep);
+            self.active_scrolled_window().vadjustment().set_value(0.0);
         }
     }
 
@@ -716,10 +726,7 @@ impl FilePaneView {
             }
         }
 
-        self.store.remove_all();
-        if !objects.is_empty() {
-            self.store.extend_from_slice(&objects);
-        }
+        self.store.splice(0, self.store.n_items(), &objects);
     }
 
     pub fn entry_count(&self) -> u32 {
@@ -779,19 +786,57 @@ impl FilePaneView {
         }
     }
 
+    fn active_scrolled_window(&self) -> &ScrolledWindow {
+        match self.view_stack.visible_child_name().as_deref() {
+            Some("compact") => &self.compact_scroll,
+            Some("details") => &self.details_scroll,
+            _ => &self.icons_scroll,
+        }
+    }
+
+    fn restore_scroll_offset(&self, saved_val: f64) {
+        let ep = self.scroll_epoch.get().wrapping_add(1);
+        self.scroll_epoch.set(ep);
+        let scroll_c = self.active_scrolled_window().clone();
+        {
+            let adj = scroll_c.vadjustment();
+            let max_val = (adj.upper() - adj.page_size()).max(adj.lower());
+            if max_val > adj.lower() {
+                adj.set_value(saved_val.clamp(adj.lower(), max_val));
+            }
+        }
+        let epoch_c = self.scroll_epoch.clone();
+        glib::idle_add_local_once(move || {
+            if epoch_c.get() != ep {
+                return;
+            }
+            let adj = scroll_c.vadjustment();
+            let max_val = (adj.upper() - adj.page_size()).max(adj.lower());
+            if max_val >= adj.lower() {
+                adj.set_value(saved_val.clamp(adj.lower(), max_val));
+            }
+        });
+    }
+
     pub fn set_cut_pending_paths(&self, paths: &HashSet<PathBuf>) {
         if *self.cut_pending_paths.borrow() == *paths {
             return;
         }
         let prev_selected = self.selected_paths();
+        let prev_scroll = self.active_scrolled_window().vadjustment().value();
         *self.cut_pending_paths.borrow_mut() = paths.clone();
         self.apply_quick_filter_in_memory();
         if !prev_selected.is_empty() {
-            let _ = self.select_and_reveal_paths(&prev_selected);
+            let _ = self.select_paths_inner(&prev_selected, false);
         }
+        self.restore_scroll_offset(prev_scroll);
     }
 
     pub fn select_and_reveal_paths(&self, target_paths: &[PathBuf]) -> usize {
+        self.select_paths_inner(target_paths, true)
+    }
+
+    fn select_paths_inner(&self, target_paths: &[PathBuf], reveal: bool) -> usize {
         if target_paths.is_empty() {
             return 0;
         }
@@ -812,26 +857,30 @@ impl FilePaneView {
                 }
             }
         }
-        if let Some(first) = first_idx {
-            let scroll = match self.view_stack.visible_child_name().as_deref() {
-                Some("compact") => &self.compact_scroll,
-                Some("details") => &self.details_scroll,
-                _ => &self.icons_scroll,
-            };
-            let scroll_c = scroll.clone();
-            let total_f = total.max(1) as f64;
-            let ratio = (first as f64 / total_f).clamp(0.0, 1.0);
-            glib::idle_add_local_once(move || {
-                let adj = scroll_c.vadjustment();
-                let max_val = (adj.upper() - adj.page_size()).max(adj.lower());
-                if max_val > adj.lower() {
-                    let target_val = adj.lower() + ratio * (max_val - adj.lower());
-                    if target_val < adj.value() || target_val > adj.value() + adj.page_size() * 0.75
-                    {
-                        adj.set_value(target_val.clamp(adj.lower(), max_val));
+        if reveal {
+            let ep = self.scroll_epoch.get().wrapping_add(1);
+            self.scroll_epoch.set(ep);
+            if let Some(first) = first_idx {
+                let scroll_c = self.active_scrolled_window().clone();
+                let epoch_c = self.scroll_epoch.clone();
+                let total_f = total.max(1) as f64;
+                let ratio = (first as f64 / total_f).clamp(0.0, 1.0);
+                glib::idle_add_local_once(move || {
+                    if epoch_c.get() != ep {
+                        return;
                     }
-                }
-            });
+                    let adj = scroll_c.vadjustment();
+                    let max_val = (adj.upper() - adj.page_size()).max(adj.lower());
+                    if max_val > adj.lower() {
+                        let target_val = adj.lower() + ratio * (max_val - adj.lower());
+                        if target_val < adj.value()
+                            || target_val > adj.value() + adj.page_size() * 0.75
+                        {
+                            adj.set_value(target_val.clamp(adj.lower(), max_val));
+                        }
+                    }
+                });
+            }
         }
         matched
     }

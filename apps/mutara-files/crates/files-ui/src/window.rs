@@ -3900,6 +3900,9 @@ impl BanyuxFilesWindow {
             if let Some((paths, mode)) = local_pair {
                 if mode == ClipboardMode::Cut {
                     self.sync_cut_pending_to_panes();
+                    if let Some(d) = gdk::Display::default() {
+                        let _ = d.clipboard().set_content(gdk::ContentProvider::NONE);
+                    }
                 }
                 let kind = match mode {
                     ClipboardMode::Copy => TransferOpKind::Copy,
@@ -3914,6 +3917,20 @@ impl BanyuxFilesWindow {
                         .insert(job_id, dest_dir);
                 }
                 return;
+            }
+        } else {
+            let had_stale_cut = {
+                let mut clip = self.inner.clipboard.borrow_mut();
+                if clip.mode == Some(ClipboardMode::Cut) {
+                    clip.paths.clear();
+                    clip.mode = None;
+                    true
+                } else {
+                    false
+                }
+            };
+            if had_stale_cut {
+                self.sync_cut_pending_to_panes();
             }
         }
 
@@ -3935,6 +3952,9 @@ impl BanyuxFilesWindow {
                         .await
                     {
                         if let Some((is_cut, paths)) = parse_gnome_copied_files(bytes.as_ref()) {
+                            if is_cut {
+                                let _ = clipboard.set_content(gdk::ContentProvider::NONE);
+                            }
                             if let Some(win) = Self::from_weak(&w) {
                                 let kind = if is_cut {
                                     TransferOpKind::Move
@@ -4024,6 +4044,19 @@ impl BanyuxFilesWindow {
     }
 
     fn paste_clipboard_image_into(&self, dest_dir: PathBuf) {
+        let had_stale_cut = {
+            let mut clip = self.inner.clipboard.borrow_mut();
+            if clip.mode == Some(ClipboardMode::Cut) {
+                clip.paths.clear();
+                clip.mode = None;
+                true
+            } else {
+                false
+            }
+        };
+        if had_stale_cut {
+            self.sync_cut_pending_to_panes();
+        }
         let Some(display) = gdk::Display::default() else {
             return;
         };
