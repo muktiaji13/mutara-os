@@ -120,8 +120,10 @@ grep -q '^options rtw88_pci disable_aspm=y' "${ROOT}/etc/modprobe.d/70-mutara-rt
 grep -q '^options rtw88_core disable_lps_deep=y' "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" || { log_err "FAIL: rtw88_core disable_lps_deep=y missing"; exit 1; }
 [[ -f "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" ]] || { log_err "FAIL: 70-mutara-wifi-powersave.conf missing"; exit 1; }
 grep -q 'wifi.powersave = 2' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.powersave = 2 missing"; exit 1; }
-grep -q 'pcie_aspm=off' "${ROOT}/etc/calamares/modules/grubcfg.conf" || { log_err "FAIL: Calamares grubcfg.conf missing pcie_aspm=off"; exit 1; }
-grep -q 'pcie_aspm=off' "${ROOT}/etc/default/grub" || { log_err "FAIL: /etc/default/grub missing pcie_aspm=off"; exit 1; }
+for kparam in intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm=off; do
+  grep -q "${kparam}" "${ROOT}/etc/calamares/modules/grubcfg.conf" || { log_err "FAIL: Calamares grubcfg.conf missing ${kparam}"; exit 1; }
+  grep -q "${kparam}" "${ROOT}/etc/default/grub" || { log_err "FAIL: /etc/default/grub missing ${kparam}"; exit 1; }
+done
 grep -q '^AutoEnable=false' "${ROOT}/etc/bluetooth/main.conf" || { log_err "FAIL: /etc/bluetooth/main.conf missing AutoEnable=false"; exit 1; }
 grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/blueman.desktop" || { log_err "FAIL: blueman.desktop missing Hidden=true"; exit 1; }
 [[ ! -e "${ROOT}/etc/systemd/system/dbus-org.bluez.service" ]] || { log_err "FAIL: dbus-org.bluez.service symlink still enabled!"; exit 1; }

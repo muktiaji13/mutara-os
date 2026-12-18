@@ -160,7 +160,7 @@ terminal-box: "menu_*.png"
     )
 
     ver = t.get("meta", {}).get("version", "0.3.0")
-    kargs_quiet = "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 pcie_aspm=off"
+    kargs_quiet = "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm=off"
     grub_cfg = f"""set timeout=5
 set default=0
 

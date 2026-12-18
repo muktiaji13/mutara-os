@@ -372,6 +372,10 @@ assert_contains "${RTW88_CONF}" 'options rtw88_core disable_lps_deep=y'
 assert_file "${WIFI_PS_CONF}"
 assert_contains "${WIFI_PS_CONF}" 'wifi.powersave = 2'
 assert_file "${CAL_GRUB_CONF}"
+assert_contains "${CAL_GRUB_CONF}" 'intel_idle.max_cstate=1'
+assert_contains "${CAL_GRUB_CONF}" 'i915.enable_psr=0'
+assert_contains "${CAL_GRUB_CONF}" 'i915.enable_fbc=0'
+assert_contains "${CAL_GRUB_CONF}" 'nvme_core.default_ps_max_latency_us=0'
 assert_contains "${CAL_GRUB_CONF}" 'pcie_aspm=off'
 
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."
