@@ -115,6 +115,13 @@ done
 [[ -x "${ROOT}/usr/local/bin/mutara-efi-postinstall" ]] || { log_err "FAIL: mutara-efi-postinstall missing"; exit 1; }
 [[ -f "${ROOT}/etc/X11/xorg.conf.d/40-mutara-touchpad.conf" ]] || { log_err "FAIL: 40-mutara-touchpad.conf missing"; exit 1; }
 [[ -f "${ROOT}/etc/udev/rules.d/90-mutara-backlight.rules" ]] || { log_err "FAIL: 90-mutara-backlight.rules missing"; exit 1; }
+[[ -f "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" ]] || { log_err "FAIL: 70-mutara-rtw88.conf missing"; exit 1; }
+grep -q '^options rtw88_pci disable_aspm=y' "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" || { log_err "FAIL: rtw88_pci disable_aspm=y missing"; exit 1; }
+grep -q '^options rtw88_core disable_lps_deep=y' "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" || { log_err "FAIL: rtw88_core disable_lps_deep=y missing"; exit 1; }
+[[ -f "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" ]] || { log_err "FAIL: 70-mutara-wifi-powersave.conf missing"; exit 1; }
+grep -q 'wifi.powersave = 2' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.powersave = 2 missing"; exit 1; }
+grep -q 'pcie_aspm=off' "${ROOT}/etc/calamares/modules/grubcfg.conf" || { log_err "FAIL: Calamares grubcfg.conf missing pcie_aspm=off"; exit 1; }
+grep -q 'pcie_aspm=off' "${ROOT}/etc/default/grub" || { log_err "FAIL: /etc/default/grub missing pcie_aspm=off"; exit 1; }
 grep -q '^AutoEnable=false' "${ROOT}/etc/bluetooth/main.conf" || { log_err "FAIL: /etc/bluetooth/main.conf missing AutoEnable=false"; exit 1; }
 grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/blueman.desktop" || { log_err "FAIL: blueman.desktop missing Hidden=true"; exit 1; }
 [[ ! -e "${ROOT}/etc/systemd/system/dbus-org.bluez.service" ]] || { log_err "FAIL: dbus-org.bluez.service symlink still enabled!"; exit 1; }

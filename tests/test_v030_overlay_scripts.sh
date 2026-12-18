@@ -362,4 +362,16 @@ assert_contains "${OS_REL}" 'VERSION_ID="0.3.0"'
 assert_contains "${OS_REL}" 'PRETTY_NAME="MutaraOS 0.3.0"'
 assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.3.0'
 
+RTW88_CONF="${OVERLAY}/etc/modprobe.d/70-mutara-rtw88.conf"
+WIFI_PS_CONF="${OVERLAY}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf"
+CAL_GRUB_CONF="${OVERLAY}/etc/calamares/modules/grubcfg.conf"
+
+assert_file "${RTW88_CONF}"
+assert_contains "${RTW88_CONF}" 'options rtw88_pci disable_aspm=y'
+assert_contains "${RTW88_CONF}" 'options rtw88_core disable_lps_deep=y'
+assert_file "${WIFI_PS_CONF}"
+assert_contains "${WIFI_PS_CONF}" 'wifi.powersave = 2'
+assert_file "${CAL_GRUB_CONF}"
+assert_contains "${CAL_GRUB_CONF}" 'pcie_aspm=off'
+
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."

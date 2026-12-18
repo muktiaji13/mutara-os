@@ -134,7 +134,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
 
             grub_cfg = (out_dir / "boot/grub/grub.cfg").read_text(encoding="utf-8")
             self.assertIn(
-                "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0",
+                "quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 pcie_aspm=off",
                 grub_cfg,
             )
             self.assertIn("mutara_autologin=1", grub_cfg)

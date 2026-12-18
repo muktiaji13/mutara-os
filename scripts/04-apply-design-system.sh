@@ -64,7 +64,7 @@ GRUB_DEFAULT=0
 GRUB_TIMEOUT_STYLE=menu
 GRUB_TIMEOUT=5
 GRUB_DISTRIBUTOR="MutaraOS"
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 pcie_aspm=off"
 GRUB_CMDLINE_LINUX=""
 GRUB_THEME="/boot/grub/themes/mutara/theme.txt"
 EOF

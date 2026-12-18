@@ -33,7 +33,7 @@ for req_path in \
   "'/casper/filesystem.squashfs'" \
   "'/casper/vmlinuz'" \
   "'/casper/initrd'"; do
-  printf '%s\n' "${ISO_FILES}" | grep -Fq "${req_path}" || {
+  grep -Fq "${req_path}" <<< "${ISO_FILES}" || {
     log_err "FAIL: Required path ${req_path} missing inside ISO!"
     exit 1
   }
