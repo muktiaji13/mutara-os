@@ -1,0 +1,8 @@
+# MutaraOS System-Wide Dark Mode Default (FreeDesktop Portal, GTK4, Firefox, Chromium, Electron)
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'
+gtk-theme='Mutara-Dark'
+icon-theme='Mutara-Icons'
+cursor-theme='Adwaita'
+font-name='Inter 10'
+monospace-font-name='JetBrains Mono 10'

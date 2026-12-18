@@ -402,4 +402,16 @@ if grep -Fq "pcie_aspm=off" "${CAL_GRUB_CONF}"; then
   fail "Calamares grubcfg.conf must use pcie_aspm.policy=performance instead of pcie_aspm=off (preserves ACPI _OSC PCIe control)"
 fi
 
+DCONF_PROFILE="${OVERLAY}/etc/dconf/profile/user"
+DCONF_DARK="${OVERLAY}/etc/dconf/db/local.d/00-mutara-dark"
+XSETTINGS_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"
+
+assert_file "${DCONF_PROFILE}"
+assert_contains "${DCONF_PROFILE}" 'system-db:local'
+assert_file "${DCONF_DARK}"
+assert_contains "${DCONF_DARK}" "color-scheme='prefer-dark'"
+assert_contains "${DCONF_DARK}" "gtk-theme='Mutara-Dark'"
+assert_file "${XSETTINGS_XML}"
+assert_contains "${XSETTINGS_XML}" '<property name="ApplicationPreferDarkTheme" type="bool" value="true"/>'
+
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."

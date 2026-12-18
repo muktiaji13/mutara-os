@@ -123,6 +123,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
   libgtk-3-0 libgtk-4-1 libwebkit2gtk-4.1-0 librsvg2-common \
+  dconf-cli dconf-gsettings-backend gsettings-desktop-schemas xdg-desktop-portal xdg-desktop-portal-gtk \
   papirus-icon-theme adwaita-icon-theme-full fonts-inter fonts-jetbrains-mono fonts-dejavu-core \
   zsh zsh-autosuggestions zsh-syntax-highlighting \
   zram-tools openssh-server openssh-client \

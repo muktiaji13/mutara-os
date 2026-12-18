@@ -189,9 +189,12 @@ rm -f /var/lib/locales/supported.d/*
 printf 'en_US.UTF-8 UTF-8\nid_ID.UTF-8 UTF-8\n' > /var/lib/locales/supported.d/local
 /usr/sbin/locale-gen en_US.UTF-8 id_ID.UTF-8
 
-# Update icon & desktop caches
+# Update icon, desktop & system-wide dconf dark-mode caches
 gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons || true
 update-desktop-database /usr/share/applications || true
+if command -v dconf >/dev/null 2>&1; then
+  dconf update || true
+fi
 
 # Set MutaraOS Plymouth boot & shutdown theme
 update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth /usr/share/plymouth/themes/mutara-os/mutara-os.plymouth 300
