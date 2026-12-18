@@ -29,7 +29,7 @@ REQ_PKGS=(
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
   thunar thunar-volman gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1 libwebkit2gtk-4.1-0
-  bluez blueman rfkill
+  bluez blueman rfkill iwd
 )
 for req in "${REQ_PKGS[@]}"; do
   if ! pkg_installed "${req}"; then
@@ -58,14 +58,14 @@ if compgen -G "${ROOT}/etc/ssh/ssh_host_*_key" >/dev/null; then
 fi
 [[ -f "${ROOT}/etc/systemd/system/mutara-ssh-keygen.service" ]] || { log_err "FAIL: mutara-ssh-keygen.service missing!"; exit 1; }
 
-# 5. Zero emojis across rootfs-overlay
+# 5. Zero emojis across rootfs-overlay (skipping raw binary firmware .bin blobs)
 if [[ -d "${MUTARA_REPO_ROOT}/rootfs-overlay" ]]; then
   python3 - "${MUTARA_REPO_ROOT}/rootfs-overlay" <<'PY'
 import re, sys
 from pathlib import Path
 pat = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 for p in Path(sys.argv[1]).rglob("*"):
-    if p.is_file():
+    if p.is_file() and p.suffix != ".bin":
         txt = p.read_text(encoding="utf-8", errors="ignore")
         if pat.search(txt):
             raise SystemExit(f"FAIL: Forbidden emoji in {p}")
@@ -118,12 +118,33 @@ done
 [[ -f "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" ]] || { log_err "FAIL: 70-mutara-rtw88.conf missing"; exit 1; }
 grep -q '^options rtw88_pci disable_aspm=y' "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" || { log_err "FAIL: rtw88_pci disable_aspm=y missing"; exit 1; }
 grep -q '^options rtw88_core disable_lps_deep=y' "${ROOT}/etc/modprobe.d/70-mutara-rtw88.conf" || { log_err "FAIL: rtw88_core disable_lps_deep=y missing"; exit 1; }
+[[ -f "${ROOT}/etc/iwd/main.conf" ]] || { log_err "FAIL: /etc/iwd/main.conf missing"; exit 1; }
+grep -q '^PowerSaveDisable=\*' "${ROOT}/etc/iwd/main.conf" || { log_err "FAIL: /etc/iwd/main.conf missing PowerSaveDisable=*"; exit 1; }
+grep -q '^AddressRandomization=disabled' "${ROOT}/etc/iwd/main.conf" || { log_err "FAIL: /etc/iwd/main.conf missing AddressRandomization=disabled"; exit 1; }
 [[ -f "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" ]] || { log_err "FAIL: 70-mutara-wifi-powersave.conf missing"; exit 1; }
+grep -q '^wifi.backend=iwd' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.backend=iwd missing"; exit 1; }
+grep -q '^wifi.scan-rand-mac-address=no' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.scan-rand-mac-address=no missing"; exit 1; }
 grep -q 'wifi.powersave = 2' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.powersave = 2 missing"; exit 1; }
-for kparam in intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm=off; do
+[[ -L "${ROOT}/etc/systemd/system/multi-user.target.wants/iwd.service" ]] || { log_err "FAIL: iwd.service not enabled in multi-user.target.wants"; exit 1; }
+[[ "$(readlink "${ROOT}/etc/systemd/system/wpa_supplicant.service" 2>/dev/null || true)" == "/dev/null" ]] || { log_err "FAIL: wpa_supplicant.service must be masked to /dev/null"; exit 1; }
+if [[ -e "${ROOT}/etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service" || -L "${ROOT}/etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service" ]]; then
+  [[ "$(readlink "${ROOT}/etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service" 2>/dev/null || true)" == "/dev/null" ]] || { log_err "FAIL: dbus-fi.w1.wpa_supplicant1.service still points to wpa_supplicant!"; exit 1; }
+fi
+python3 - "${ROOT}/usr/lib/firmware/rtw88/rtw8821c_fw.bin" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+sig, _cat, _fn, ver, sub = struct.unpack_from("<HBBHB", b, 0)
+if sig != 0x8821 or (ver, sub) < (24, 11):
+    raise SystemExit(f"FAIL: rtw8821c_fw.bin version {ver}.{sub} < 24.11")
+PY
+for kparam in intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm.policy=performance; do
   grep -q "${kparam}" "${ROOT}/etc/calamares/modules/grubcfg.conf" || { log_err "FAIL: Calamares grubcfg.conf missing ${kparam}"; exit 1; }
   grep -q "${kparam}" "${ROOT}/etc/default/grub" || { log_err "FAIL: /etc/default/grub missing ${kparam}"; exit 1; }
 done
+if grep -q "pcie_aspm=off" "${ROOT}/etc/calamares/modules/grubcfg.conf" "${ROOT}/etc/default/grub"; then
+  log_err "FAIL: pcie_aspm=off found (must use pcie_aspm.policy=performance)"
+  exit 1
+fi
 grep -q '^AutoEnable=false' "${ROOT}/etc/bluetooth/main.conf" || { log_err "FAIL: /etc/bluetooth/main.conf missing AutoEnable=false"; exit 1; }
 grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/blueman.desktop" || { log_err "FAIL: blueman.desktop missing Hidden=true"; exit 1; }
 [[ ! -e "${ROOT}/etc/systemd/system/dbus-org.bluez.service" ]] || { log_err "FAIL: dbus-org.bluez.service symlink still enabled!"; exit 1; }

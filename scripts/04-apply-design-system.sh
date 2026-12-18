@@ -64,7 +64,7 @@ GRUB_DEFAULT=0
 GRUB_TIMEOUT_STYLE=menu
 GRUB_TIMEOUT=5
 GRUB_DISTRIBUTOR="MutaraOS"
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm=off"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 systemd.show_status=false vt.global_cursor_default=0 intel_idle.max_cstate=1 i915.enable_psr=0 i915.enable_fbc=0 nvme_core.default_ps_max_latency_us=0 pcie_aspm.policy=performance"
 GRUB_CMDLINE_LINUX=""
 GRUB_THEME="/boot/grub/themes/mutara/theme.txt"
 EOF
@@ -206,7 +206,15 @@ if [ -f /etc/pam.d/lightdm ] && ! grep -q 'pam_succeed_if.so user ingroup nopass
   sed -i '/^@include common-auth$/i auth      sufficient pam_succeed_if.so user ingroup nopasswdlogin' /etc/pam.d/lightdm
 fi
 
-# Rebuild initramfs for all installed kernels so Plymouth + Casper hooks take effect on boot
+# Enforce iwd wireless backend and mask wpa_supplicant to prevent RTL8821CE PCIe DMA lockups
+if [ -f /lib/systemd/system/iwd.service ] || [ -f /usr/lib/systemd/system/iwd.service ]; then
+  systemctl enable iwd.service || true
+fi
+systemctl disable wpa_supplicant.service 2>/dev/null || true
+ln -sf /dev/null /etc/systemd/system/wpa_supplicant.service
+ln -sf /dev/null /etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service
+
+# Rebuild initramfs for all installed kernels so Plymouth + Casper hooks + rtw88 modprobe/firmware take effect on boot
 for kver in $(ls -1 /lib/modules | sort -V); do
   update-initramfs -c -k "${kver}" || update-initramfs -u -k "${kver}"
 done

@@ -364,18 +364,42 @@ assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.3.0'
 
 RTW88_CONF="${OVERLAY}/etc/modprobe.d/70-mutara-rtw88.conf"
 WIFI_PS_CONF="${OVERLAY}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf"
+IWD_MAIN_CONF="${OVERLAY}/etc/iwd/main.conf"
+RTW_FW_BIN="${OVERLAY}/usr/lib/firmware/rtw88/rtw8821c_fw.bin"
 CAL_GRUB_CONF="${OVERLAY}/etc/calamares/modules/grubcfg.conf"
 
 assert_file "${RTW88_CONF}"
 assert_contains "${RTW88_CONF}" 'options rtw88_pci disable_aspm=y'
 assert_contains "${RTW88_CONF}" 'options rtw88_core disable_lps_deep=y'
+
+assert_file "${IWD_MAIN_CONF}"
+assert_contains "${IWD_MAIN_CONF}" 'EnableNetworkConfiguration=false'
+assert_contains "${IWD_MAIN_CONF}" 'AddressRandomization=disabled'
+assert_contains "${IWD_MAIN_CONF}" '[DriverQuirks]'
+assert_contains "${IWD_MAIN_CONF}" 'PowerSaveDisable=*'
+
 assert_file "${WIFI_PS_CONF}"
+assert_contains "${WIFI_PS_CONF}" 'wifi.backend=iwd'
+assert_contains "${WIFI_PS_CONF}" 'wifi.scan-rand-mac-address=no'
 assert_contains "${WIFI_PS_CONF}" 'wifi.powersave = 2'
+
+assert_file "${RTW_FW_BIN}"
+python3 - "${RTW_FW_BIN}" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+sig, _cat, _fn, ver, sub = struct.unpack_from("<HBBHB", b, 0)
+assert sig == 0x8821, f"Unexpected rtw8821c_fw.bin magic: 0x{sig:04x}"
+assert (ver, sub) >= (24, 11), f"Expected rtw8821c_fw.bin >= 24.11, got {ver}.{sub}"
+PY
+
 assert_file "${CAL_GRUB_CONF}"
 assert_contains "${CAL_GRUB_CONF}" 'intel_idle.max_cstate=1'
 assert_contains "${CAL_GRUB_CONF}" 'i915.enable_psr=0'
 assert_contains "${CAL_GRUB_CONF}" 'i915.enable_fbc=0'
 assert_contains "${CAL_GRUB_CONF}" 'nvme_core.default_ps_max_latency_us=0'
-assert_contains "${CAL_GRUB_CONF}" 'pcie_aspm=off'
+assert_contains "${CAL_GRUB_CONF}" 'pcie_aspm.policy=performance'
+if grep -Fq "pcie_aspm=off" "${CAL_GRUB_CONF}"; then
+  fail "Calamares grubcfg.conf must use pcie_aspm.policy=performance instead of pcie_aspm=off (preserves ACPI _OSC PCIe control)"
+fi
 
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."

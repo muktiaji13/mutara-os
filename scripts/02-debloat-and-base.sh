@@ -119,7 +119,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-screenshooter mousepad \
   thunar thunar-volman thunar-archive-plugin file-roller \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
-  network-manager-gnome pavucontrol brightnessctl \
+  network-manager-gnome iwd pavucontrol brightnessctl \
   bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
   libgtk-3-0 libgtk-4-1 libwebkit2gtk-4.1-0 librsvg2-common \
@@ -128,7 +128,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   zram-tools openssh-server openssh-client \
   git build-essential pkg-config python3 python3-pip python3-venv \
   ripgrep fd-find jq unzip p7zip-full zstd htop wmctrl xdotool \
-  casper user-setup firefox calamares squashfs-tools
+  casper user-setup firefox calamares squashfs-tools linux-generic-hwe-22.04
 
 # Install fastfetch native amd64 .deb (with lightweight fallback if GitHub unreachable)
 if curl -4fsSL -o /tmp/fastfetch.deb https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb; then
@@ -188,6 +188,10 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 systemctl enable mutara-ssh-keygen.service
 systemctl enable ssh.service || systemctl enable sshd.service || true
 systemctl enable zramswap.service || true
+systemctl enable iwd.service || true
+systemctl disable wpa_supplicant.service 2>/dev/null || true
+ln -sf /dev/null /etc/systemd/system/wpa_supplicant.service
+ln -sf /dev/null /etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service
 systemctl enable NetworkManager.service || true
 systemctl set-default graphical.target
 SVC_EOF
