@@ -1,0 +1,2 @@
+# Only execute Laravel scheduler when pteroq.service is actively running (zero idle CPU overhead)
+* * * * * www-data /bin/systemctl is-active --quiet pteroq.service && /usr/bin/php8.3 /var/www/pterodactyl/artisan schedule:run >> /dev/null 2>&1

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# MutaraOS Privileged Lifecycle Helper for Local Pterodactyl Panel & Wings/Docker Stack
+set -euo pipefail
+
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL="C.UTF-8"
+
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  SYSTEMCTL="$(command -v systemctl)"
+  CURL="$(command -v curl)"
+  WAIT_TRIES=20
+else
+  SYSTEMCTL="${MUTARA_SYSTEMCTL_BIN:-$(command -v systemctl)}"
+  CURL="${MUTARA_CURL_BIN:-$(command -v curl)}"
+  WAIT_TRIES="${MUTARA_WAIT_TRIES:-20}"
+fi
+
+PANEL_START_ORDER=(
+  "mariadb.service"
+  "redis-server.service"
+  "php8.3-fpm.service"
+  "pteroq.service"
+  "nginx.service"
+)
+
+PANEL_STOP_ORDER=(
+  "nginx.service"
+  "pteroq.service"
+  "php8.3-fpm.service"
+  "redis-server.service"
+  "mariadb.service"
+)
+
+WINGS_START_ORDER=(
+  "containerd.service"
+  "docker.socket"
+  "docker.service"
+  "wings.service"
+)
+
+WINGS_STOP_ORDER=(
+  "wings.service"
+  "docker.service"
+  "docker.socket"
+  "containerd.service"
+)
+
+wait_http() {
+  local url="$1"
+  local label="$2"
+  local i
+  for (( i = 1; i <= WAIT_TRIES; i++ )); do
+    if "${CURL}" -fsS -o /dev/null --max-time 2 "${url}" 2>/dev/null; then
+      echo "[mutara-ptero] ${label} HTTP endpoint ready (${url})."
+      return 0
+    fi
+    sleep 0.4
+  done
+  echo "[mutara-ptero] ERROR: ${label} endpoint did not answer within timeout (${url})." >&2
+  return 1
+}
+
+is_panel_active() {
+  "${SYSTEMCTL}" is-active --quiet "${PANEL_START_ORDER[@]}"
+}
+
+do_start_panel() {
+  echo "[mutara-ptero] Starting Pterodactyl Web Panel stack..."
+  local u
+  for u in "${PANEL_START_ORDER[@]}"; do
+    "${SYSTEMCTL}" start "${u}"
+    echo "[mutara-ptero]   started ${u}"
+  done
+  wait_http "http://127.0.0.1:8000/auth/login" "Pterodactyl Panel"
+}
+
+do_stop_panel() {
+  echo "[mutara-ptero] Stopping Pterodactyl Web Panel stack..."
+  local u
+  for u in "${PANEL_STOP_ORDER[@]}"; do
+    "${SYSTEMCTL}" stop "${u}" 2>/dev/null || true
+    echo "[mutara-ptero]   stopped ${u}"
+  done
+}
+
+do_restart_panel() {
+  echo "[mutara-ptero] Restarting Pterodactyl Web Panel stack..."
+  do_stop_panel
+  do_start_panel
+}
+
+do_start_wings() {
+  if ! is_panel_active; then
+    echo "[mutara-ptero] Panel API is currently stopped; starting Panel first for Wings handshake..."
+    do_start_panel
+  fi
+  echo "[mutara-ptero] Starting Docker & Pterodactyl Wings node..."
+  local u
+  for u in "${WINGS_START_ORDER[@]}"; do
+    "${SYSTEMCTL}" start "${u}"
+    echo "[mutara-ptero]   started ${u}"
+  done
+}
+
+do_stop_wings() {
+  echo "[mutara-ptero] Stopping Pterodactyl Wings & Docker node (Panel left untouched)..."
+  local u
+  for u in "${WINGS_STOP_ORDER[@]}"; do
+    "${SYSTEMCTL}" stop "${u}" 2>/dev/null || true
+    echo "[mutara-ptero]   stopped ${u}"
+  done
+}
+
+do_restart_wings() {
+  echo "[mutara-ptero] Restarting Docker & Pterodactyl Wings node..."
+  do_stop_wings
+  do_start_wings
+}
+
+do_enforce_no_autostart() {
+  echo "[mutara-ptero] Disabling boot autostart on all Pterodactyl & Docker units..."
+  if [[ "${EUID:-$(id -u)}" -eq 0 && -L /etc/systemd/system/redis.service ]]; then
+    rm -f /etc/systemd/system/redis.service
+  fi
+  local u
+  for u in "${PANEL_START_ORDER[@]}" "${WINGS_START_ORDER[@]}"; do
+    "${SYSTEMCTL}" disable "${u}" 2>/dev/null || true
+  done
+}
+
+action="${1:-}"
+if [[ "$#" -ne 1 ]]; then
+  echo "Usage: mutara-ptero-helper <start-panel|stop-panel|restart-panel|start-wings|stop-wings|restart-wings|start-all|stop-all|enforce-no-autostart>" >&2
+  exit 2
+fi
+
+case "${action}" in
+  start-panel)          do_start_panel ;;
+  stop-panel)           do_stop_panel ;;
+  restart-panel)        do_restart_panel ;;
+  start-wings)          do_start_wings ;;
+  stop-wings)           do_stop_wings ;;
+  restart-wings)        do_restart_wings ;;
+  start-all)            do_start_panel; do_start_wings ;;
+  stop-all)             do_stop_wings; do_stop_panel ;;
+  enforce-no-autostart) do_enforce_no_autostart ;;
+  *)
+    echo "Unknown subcommand: ${action}" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,196 @@
+/* Mutara Pterodactyl Structural Stylesheet
+ * Strictly consumes centralized @define-color tokens from /usr/share/mutara/design-system/mutara-gtk4.css
+ */
+
+.ptero-card {
+  background-color: @bg_surface;
+  border: 1px solid @border_subtle;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.ptero-endpoint-bar {
+  background-color: @bg_surface;
+  border: 1px solid @border_subtle;
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+
+.ptero-section-title {
+  color: @fg_primary;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ptero-subtitle {
+  color: @fg_secondary;
+  font-size: 12px;
+}
+
+.ptero-meta-label {
+  color: @fg_secondary;
+  font-size: 12px;
+}
+
+.ptero-meta-value {
+  color: @fg_primary;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ptero-unit-row {
+  background-color: @bg_elevated;
+  border: 1px solid @border_subtle;
+  border-radius: 6px;
+  padding: 2px 10px;
+  min-height: 24px;
+}
+
+.ptero-unit-name {
+  color: @fg_primary;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ptero-unit-ram {
+  color: @fg_secondary;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+}
+
+.ptero-dot-active {
+  background-color: @success_color;
+  border-radius: 4px;
+  min-width: 8px;
+  min-height: 8px;
+}
+
+.ptero-dot-stopped {
+  background-color: @fg_disabled;
+  border-radius: 4px;
+  min-width: 8px;
+  min-height: 8px;
+}
+
+.ptero-pill {
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 22px;
+}
+
+.ptero-pill-online {
+  background-color: alpha(@success_color, 0.16);
+  color: @success_color;
+  border: 1px solid alpha(@success_color, 0.4);
+}
+
+.ptero-pill-offline {
+  background-color: @bg_elevated;
+  color: @fg_secondary;
+  border: 1px solid @border_control;
+}
+
+.ptero-pill-busy {
+  background-color: alpha(@warning_color, 0.18);
+  color: @warning_color;
+  border: 1px solid alpha(@warning_color, 0.45);
+}
+
+.ptero-ram-badge {
+  background-color: @bg_primary;
+  color: @accent_secondary;
+  border: 1px solid @border_subtle;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 22px;
+}
+
+button.ptero-btn {
+  min-height: 36px;
+  min-width: 76px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+button.ptero-btn-compact {
+  min-height: 32px;
+  min-width: 84px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.ptero-tab-btn {
+  min-height: 28px;
+  min-width: 80px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: @fg_secondary;
+}
+
+button.ptero-tab-btn:hover {
+  background-color: @bg_hover;
+  color: @fg_primary;
+}
+
+button.ptero-tab-btn.ptero-tab-btn-active {
+  background-color: @accent_subtle;
+  border-color: @accent_primary_hover;
+  color: @fg_primary;
+}
+
+headerbar windowcontrols button {
+  background-image: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  outline: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: @fg_secondary;
+}
+
+headerbar windowcontrols button:hover {
+  background-color: @bg_hover;
+  border-color: transparent;
+  color: @fg_primary;
+}
+
+headerbar windowcontrols button.close:hover {
+  background-color: @danger_color;
+  border-color: transparent;
+  color: @fg_on_accent;
+}
+
+headerbar windowcontrols button:active {
+  background-color: @bg_active;
+  border-color: transparent;
+  color: @fg_primary;
+}
+
+.ptero-log-scroll {
+  background-color: @bg_primary;
+  border: 1px solid @border_subtle;
+  border-radius: 6px;
+}
+
+textview.ptero-log-view,
+textview.ptero-log-view text {
+  background-color: @bg_primary;
+  color: @fg_primary;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Mutara Pterodactyl
+GenericName=Local Pterodactyl Server Controller
+Comment=Start, monitor, and stop local Pterodactyl Panel and Wings services on demand
+Exec=env GSK_RENDERER=cairo /usr/bin/mutara-pterodactyl
+Icon=org.mutara.Pterodactyl
+Terminal=false
+Categories=System;Development;
+Keywords=pterodactyl;panel;wings;server;docker;local;mutara;
+StartupNotify=true
+StartupWMClass=org.mutara.Pterodactyl
