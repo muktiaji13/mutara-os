@@ -28,6 +28,8 @@
    - **Never-Auto-On Bluetooth (`/usr/local/bin/mutara-bluetooth`):** Pre-installed `bluez`, `blueman`, and `rfkill` with `bluetooth.service` disabled at boot, `AutoEnable=false`, `blueman-applet` autostart hidden (`0 MB` boot RAM), 1-click activation from `Software & Updates`, and automatic shutdown on `RAM Saver`.
    - **Mutara Files `v0.2.0` (`/usr/bin/mutara-files`):** Native Rust + GTK `4.6` Dolphin-grade file manager with separated `8px` multi-select blue cards, auto-selection & reveal of newly pasted/auto-renamed items, dimmed `.dotfiles` (`0.58` opacity) and cut-pending items (`0.42` opacity), direct `.apk` installation handoff (`mutara-apk-installer.desktop`), and flat borderless hover-only `x` controls.
    - **RustGravity `v0.1.3` (`/usr/bin/rustgravity`):** Lightweight native Rust + GTK4 Antigravity client pre-installed out of the box, preserving its upstream Antigravity 2.0 interior UI while framed by `Mutara-Dark` XFWM4 window borders.
+   - **Mutara Pterodactyl (`apps/mutara-pterodactyl`, `/usr/bin/mutara-pterodactyl`):** Optional zero-boot-overhead (`0 MB` idle) native Rust + GTK4 local Pterodactyl v1.11.x Panel (`http://localhost:8000`) & Wings/Docker (`localhost:8080`, SFTP `:2022`) controller with independent Panel vs. Wings lifecycle toggles.
+   - **Hardware Stability & System-Wide Dark Portal:** Out-of-the-box `iwd` wireless backend (`wpa_supplicant` masked), Realtek `rtw8821c` `24.11` firmware, `pcie_aspm.policy=performance` ACPI `_OSC` ownership, Jammy HWE `6.8.0-149-generic` kernel, and system-wide `prefer-dark` across `dconf`, `xdg-desktop-portal`, and X11 `xsettings`.
    - **Debloated Jammy Foundation & Secure-Boot-Safe UEFI Calamares Installer:** Complete purge of GNOME Shell, `gdm3`, `snapd` (blocked via `/etc/apt/preferences.d/nosnap.pref`), LibreOffice, Thunderbird, Tracker, PackageKit, Apport, and background auto-upgrade timers. Ships official Mozilla APT `.deb` Firefox, `zram` (`zstd`, 50% RAM), and **Calamares** graphical disk installer with post-`bootloader` UEFI ESP synchronization (`mutara-efi-postinstall`) for both Secure Boot ON and OFF.
 
 ---
@@ -45,7 +47,8 @@ MutaraOS/
 |-- apps/
 |   |-- mutara-control-center/         # Native Rust + GTK 4.6 11-module Control Center + Tuner + SysAdmin Helper
 |   |-- mutara-files/                  # Native Rust + GTK 4.6 Dolphin-grade file manager
-|   `-- mutara-greeter/                # Native C + GTK3 LightDM greeter (<18 MB RAM)
+|   |-- mutara-greeter/                # Native C + GTK3 LightDM greeter (<18 MB RAM)
+|   `-- mutara-pterodactyl/            # Native Rust + GTK 4.6 on-demand local Pterodactyl Panel & Wings controller
 |-- rootfs-overlay/                    # Declarative /etc, /usr/lib/os-release, touchpad, Bluetooth, Waydroid, Calamares
 |-- scripts/
 |   |-- lib/common.sh                  # HDD-only storage guard (zero SSD '/' or RAM '/tmp' consumption)
