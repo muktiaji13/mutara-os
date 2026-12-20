@@ -5,7 +5,17 @@ x-scheme-handler/http=firefox.desktop;
 x-scheme-handler/https=firefox.desktop;
 text/plain=org.xfce.mousepad.desktop;
 application/vnd.android.package-archive=mutara-apk-installer.desktop;
+application/x-ms-dos-executable=mutara-exe-launcher.desktop;
+application/x-msdownload=mutara-exe-launcher.desktop;
+application/vnd.microsoft.portable-executable=mutara-exe-launcher.desktop;
+application/x-exe=mutara-exe-launcher.desktop;
+application/x-winexe=mutara-exe-launcher.desktop;
 
 [Added Associations]
 inode/directory=org.mutara.FileManager.desktop;thunar.desktop;
 application/vnd.android.package-archive=mutara-apk-installer.desktop;
+application/x-ms-dos-executable=mutara-exe-launcher.desktop;
+application/x-msdownload=mutara-exe-launcher.desktop;
+application/vnd.microsoft.portable-executable=mutara-exe-launcher.desktop;
+application/x-exe=mutara-exe-launcher.desktop;
+application/x-winexe=mutara-exe-launcher.desktop;

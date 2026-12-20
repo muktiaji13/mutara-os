@@ -50,6 +50,7 @@ print_status() {
   printf "  %-18s %-13s %s\n" "sec-web"          "$(check_status sqlmap)"   "Kali-Sec: Web & Endpoint Fuzzing (sqlmap, nikto, gobuster, ffuf)"
   printf "  %-18s %-13s %s\n" "sec-audit"        "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, hashcat)"
   printf "  %-18s %-13s %s\n" "android-waydroid" "$(check_status waydroid)" "Android (.apk): Waydroid + Cage X11 Kiosk Bridge"
+  printf "  %-18s %-13s %s\n" "windows-wine"     "$(check_status wine)"     "Windows (.exe): WineHQ Official Stable 64/32-bit Runtime"
   printf "\nModes:   mutara-profile apply <daily|developer|security|ram-saver> [--user-only]\n"
   printf "Install: mutara-profile install <pack>\n"
 }
@@ -77,6 +78,10 @@ case "${cmd}" in
           if command -v waydroid >/dev/null 2>&1; then
             waydroid session stop >/dev/null 2>&1 || true
           fi
+          if command -v wineserver >/dev/null 2>&1; then
+            wineserver -k >/dev/null 2>&1 || true
+          fi
+          pkill -u "$(id -u)" -x wineserver 2>/dev/null || true
           pkill -u "$(id -u)" -x cage 2>/dev/null || true
           pkill -f "xfce4-screensaver" 2>/dev/null || true
           pkill -f "blueman-applet" 2>/dev/null || true
@@ -134,7 +139,7 @@ case "${cmd}" in
       dev-rust|rust)
         curl -4 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
         ;;
-      dev-node|dev-python|dev-flutter|sec-recon|sec-web|sec-audit|android-waydroid)
+      dev-node|dev-python|dev-flutter|sec-recon|sec-web|sec-audit|android-waydroid|windows-wine)
         run_helper install-pack "${prof}"
         ;;
       node)
@@ -151,6 +156,9 @@ case "${cmd}" in
         ;;
       android|waydroid)
         run_helper install-pack android-waydroid
+        ;;
+      wine|windows)
+        run_helper install-pack windows-wine
         ;;
       *)
         echo "Unknown profile '${prof}'." >&2

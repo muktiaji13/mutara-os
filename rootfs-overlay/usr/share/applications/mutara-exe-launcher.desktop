@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mutara Windows Application Launcher
+Comment=Run Windows (.exe) applications via Mutara WineHQ Stable Runtime
+Exec=/usr/local/bin/mutara-wine run %f
+Icon=mutara-control-center
+Terminal=false
+Categories=System;Utility;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-exe;application/x-winexe;
+NoDisplay=true
+StartupNotify=true

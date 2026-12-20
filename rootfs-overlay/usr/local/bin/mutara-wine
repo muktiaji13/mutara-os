@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# MutaraOS Lightweight Windows (.exe) Subsystem Wrapper (WineHQ Stable, 0 MB Idle Overhead)
+# Usage: mutara-wine [status | run <path.exe> [args...] | cfg | stop]
+set -euo pipefail
+
+WINE_BIN="${MUTARA_WINE_BIN:-wine}"
+WINESERVER_BIN="${MUTARA_WINESERVER_BIN:-wineserver}"
+WINECFG_BIN="${MUTARA_WINECFG_BIN:-winecfg}"
+CC_BIN="${MUTARA_CONTROL_CENTER_BIN:-mutara-control-center}"
+
+has_cmd() {
+  local target="$1"
+  if [[ "${target}" == */* ]]; then
+    [[ -x "${target}" ]]
+  else
+    command -v "${target}" >/dev/null 2>&1
+  fi
+}
+
+is_wine_running() {
+  pgrep -u "$(id -u)" -x wineserver >/dev/null 2>&1
+}
+
+guide_install_subsystem() {
+  echo "WineHQ Windows (.exe) runtime is not installed yet. Open Mutara Control Center -> Software & Updates -> Windows (.exe) to install it on demand."
+  if [[ -n "${DISPLAY:-}" ]]; then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send "Mutara Windows (.exe) Runtime" "Install WineHQ Stable from Software & Updates -> Windows (.exe) to run Windows applications." 2>/dev/null || true
+    fi
+    if has_cmd "${CC_BIN}"; then
+      nohup "${CC_BIN}" --page software-updates >/dev/null 2>&1 &
+    fi
+  fi
+}
+
+cmd="${1:-status}"
+case "${cmd}" in
+  status)
+    if is_wine_running; then
+      echo "running"
+    else
+      echo "stopped"
+    fi
+    ;;
+  run)
+    exe_path="${2:-}"
+    if [[ -z "${exe_path}" ]]; then
+      echo "Usage: mutara-wine run <path.exe> [args...]" >&2
+      exit 2
+    fi
+    shift 2 || true
+    if ! has_cmd "${WINE_BIN}"; then
+      guide_install_subsystem
+      exit 0
+    fi
+    if [[ ! -f "${exe_path}" ]]; then
+      echo "[mutara-wine] Executable file not found: ${exe_path}" >&2
+      exit 1
+    fi
+    exe_abs="$(realpath -- "${exe_path}")"
+    exe_dir="$(dirname -- "${exe_abs}")"
+    cd -- "${exe_dir}"
+    export WINEDEBUG="${WINEDEBUG:--all}"
+    exec "${WINE_BIN}" "${exe_abs}" "$@"
+    ;;
+  cfg)
+    if ! has_cmd "${WINE_BIN}" || ! has_cmd "${WINECFG_BIN}"; then
+      guide_install_subsystem
+      exit 1
+    fi
+    export WINEDEBUG="${WINEDEBUG:--all}"
+    exec "${WINECFG_BIN}"
+    ;;
+  stop|kill)
+    if has_cmd "${WINESERVER_BIN}"; then
+      "${WINESERVER_BIN}" -k >/dev/null 2>&1 || true
+    fi
+    pkill -u "$(id -u)" -x wineserver 2>/dev/null || true
+    echo "Wine processes stopped (0 MB background RAM)."
+    ;;
+  *)
+    echo "Usage: mutara-wine [status | run <path.exe> [args...] | cfg | stop]" >&2
+    exit 2
+    ;;
+esac
