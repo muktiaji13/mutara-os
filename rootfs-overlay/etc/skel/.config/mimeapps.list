@@ -10,6 +10,7 @@ application/x-msdownload=mutara-exe-launcher.desktop;
 application/vnd.microsoft.portable-executable=mutara-exe-launcher.desktop;
 application/x-exe=mutara-exe-launcher.desktop;
 application/x-winexe=mutara-exe-launcher.desktop;
+application/x-msi=mutara-exe-launcher.desktop;
 
 [Added Associations]
 inode/directory=org.mutara.FileManager.desktop;thunar.desktop;
@@ -19,3 +20,4 @@ application/x-msdownload=mutara-exe-launcher.desktop;
 application/vnd.microsoft.portable-executable=mutara-exe-launcher.desktop;
 application/x-exe=mutara-exe-launcher.desktop;
 application/x-winexe=mutara-exe-launcher.desktop;
+application/x-msi=mutara-exe-launcher.desktop;

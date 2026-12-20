@@ -63,24 +63,55 @@ grep -Fq "PWD=${PORTABLE_DIR}" "${FAKE_WINE_LOG}" || fail "Expected working dire
 grep -Fq "WINEDEBUG=-all" "${FAKE_WINE_LOG}" || fail "Expected WINEDEBUG=-all by default: $(cat "${FAKE_WINE_LOG}")"
 grep -Fq "ARGS=${PORTABLE_EXE} --portable-flag" "${FAKE_WINE_LOG}" || fail "Expected absolute .exe path and forwarded args: $(cat "${FAKE_WINE_LOG}")"
 
+# 2b. .msi installer -> routes through `wine msiexec /i <abs.msi> [args...]`
+PORTABLE_MSI="${PORTABLE_DIR}/Setup Tool.MSI"
+printf 'MSI-dummy' > "${PORTABLE_MSI}"
+: > "${FAKE_WINE_LOG}"
+(
+  cd /
+  MUTARA_WINE_BIN="${FAKE_WINE}" "${WINE_WRAPPER}" run "${PORTABLE_MSI}" /qn
+)
+grep -Fq "ARGS=msiexec /i ${PORTABLE_MSI} /qn" "${FAKE_WINE_LOG}" || fail "Expected .msi to route via msiexec /i: $(cat "${FAKE_WINE_LOG}")"
+
 # 3. Missing .exe file when Wine IS installed -> exits 1 with stderr message
 if MUTARA_WINE_BIN="${FAKE_WINE}" "${WINE_WRAPPER}" run "${SANDBOX}/missing-file.exe" 2>"${SANDBOX}/missing.err"; then
   fail "Expected non-zero exit when .exe file does not exist"
 fi
 grep -Fiq "not found" "${SANDBOX}/missing.err" || fail "Expected clear 'not found' message on stderr"
 
-# 4. mutara-wine stop AND mutara-profile apply ram-saver both invoke wineserver -k
+# 4. mutara-wine stop waits for async wineserver shutdown (and escalates if needed), and ram-saver calls wineserver -k
 FAKE_WS_LOG="${SANDBOX}/wineserver.log"
 FAKE_BIN_DIR="${SANDBOX}/bin"
 mkdir -p "${FAKE_BIN_DIR}"
+
+# Spawn a short-lived dummy process named 'wineserver' that ignores initial signal briefly for 180ms
+cat > "${FAKE_BIN_DIR}/dummy-daemon.py" <<'PY'
+import ctypes, signal, time
+libc = ctypes.CDLL("libc.so.6")
+libc.prctl(15, b"wineserver\x00", 0, 0, 0)
+def delayed_exit(signum, frame):
+    time.sleep(0.18)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, delayed_exit)
+time.sleep(3.0)
+PY
+python3 "${FAKE_BIN_DIR}/dummy-daemon.py" &
+DUMMY_WS_PID=$!
+sleep 0.08
+
 cat > "${FAKE_BIN_DIR}/wineserver" <<EOF
 #!/usr/bin/env bash
 printf 'wineserver %s\n' "\$*" >> "${FAKE_WS_LOG}"
+kill -TERM "${DUMMY_WS_PID}" 2>/dev/null || true
 EOF
 chmod +x "${FAKE_BIN_DIR}/wineserver"
 
 MUTARA_WINESERVER_BIN="${FAKE_BIN_DIR}/wineserver" "${WINE_WRAPPER}" stop >/dev/null
 grep -Fq "wineserver -k" "${FAKE_WS_LOG}" || fail "Expected mutara-wine stop to invoke wineserver -k"
+if kill -0 "${DUMMY_WS_PID}" 2>/dev/null; then
+  kill -9 "${DUMMY_WS_PID}" 2>/dev/null || true
+  fail "Expected mutara-wine stop to wait until wineserver process has completely exited"
+fi
 
 : > "${FAKE_WS_LOG}"
 PATH="${FAKE_BIN_DIR}:${PATH}" \

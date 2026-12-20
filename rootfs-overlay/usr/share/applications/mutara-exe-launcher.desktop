@@ -6,6 +6,6 @@ Exec=/usr/local/bin/mutara-wine run %f
 Icon=mutara-control-center
 Terminal=false
 Categories=Utility;
-MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-exe;application/x-winexe;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-exe;application/x-winexe;application/x-msi;
 NoDisplay=true
 StartupNotify=true

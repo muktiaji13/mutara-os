@@ -61,7 +61,11 @@ case "${cmd}" in
     exe_dir="$(dirname -- "${exe_abs}")"
     cd -- "${exe_dir}"
     export WINEDEBUG="${WINEDEBUG:--all}"
-    exec "${WINE_BIN}" "${exe_abs}" "$@"
+    if [[ "${exe_abs,,}" == *.msi ]]; then
+      exec "${WINE_BIN}" msiexec /i "${exe_abs}" "$@"
+    else
+      exec "${WINE_BIN}" "${exe_abs}" "$@"
+    fi
     ;;
   cfg)
     if ! has_cmd "${WINE_BIN}" || ! has_cmd "${WINECFG_BIN}"; then
@@ -76,6 +80,11 @@ case "${cmd}" in
       "${WINESERVER_BIN}" -k >/dev/null 2>&1 || true
     fi
     pkill -u "$(id -u)" -x wineserver 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      pgrep -u "$(id -u)" -x wineserver >/dev/null 2>&1 || break
+      sleep 0.05
+    done
+    pkill -9 -u "$(id -u)" -x wineserver 2>/dev/null || true
     echo "Wine processes stopped (0 MB background RAM)."
     ;;
   *)
