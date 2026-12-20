@@ -28,7 +28,7 @@ guide_install_subsystem() {
       notify-send "Mutara Windows (.exe) Runtime" "Install WineHQ Stable from Software & Updates -> Windows (.exe) to run Windows applications." 2>/dev/null || true
     fi
     if has_cmd "${CC_BIN}"; then
-      nohup "${CC_BIN}" --page software-updates >/dev/null 2>&1 &
+      MUTARA_SOFTWARE_TAB="windows-exe" nohup "${CC_BIN}" --page software-updates >/dev/null 2>&1 &
     fi
   fi
 }

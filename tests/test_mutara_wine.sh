@@ -26,7 +26,7 @@ FAKE_CC_LOG="${SANDBOX}/cc.log"
 FAKE_CC="${SANDBOX}/fake-cc"
 cat > "${FAKE_CC}" <<EOF
 #!/usr/bin/env bash
-printf '%s\n' "\$*" > "${FAKE_CC_LOG}"
+printf 'TAB=%s ARGS=%s\n' "\${MUTARA_SOFTWARE_TAB:-}" "\$*" > "${FAKE_CC_LOG}"
 EOF
 chmod +x "${FAKE_CC}"
 
@@ -39,7 +39,7 @@ for _ in $(seq 1 20); do
   [[ -s "${FAKE_CC_LOG}" ]] && break
   sleep 0.05
 done
-grep -Fq -- "--page software-updates" "${FAKE_CC_LOG}" || fail "Expected Control Center launch with --page software-updates when Wine is missing"
+grep -Fq -- "TAB=windows-exe ARGS=--page software-updates" "${FAKE_CC_LOG}" || fail "Expected Control Center launch with MUTARA_SOFTWARE_TAB=windows-exe --page software-updates"
 
 # 2. Installed Wine -> runs .exe inside parent directory (even with spaces), WINEDEBUG=-all, forwards args
 FAKE_WINE_LOG="${SANDBOX}/wine-call.log"
