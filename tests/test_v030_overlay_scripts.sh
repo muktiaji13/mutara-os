@@ -271,9 +271,9 @@ esac
 EOF
 chmod +x "${WD_X11_BIN}/mock-helper" "${WD_X11_BIN}/cage" "${WD_X11_BIN}/waydroid"
 
-# 4a. mutara-android launch on X11 (WAYLAND_DISPLAY unset) must block via `cage -d -- waydroid show-full-ui` without premature exit or /tmp log
+# 4a. mutara-android launch on X11 (WAYLAND_DISPLAY unset, Cage fallback) must block via `cage -d -- waydroid show-full-ui` without premature exit or /tmp log
 rm -f /tmp/mutara-waydroid-session.log
-env -u WAYLAND_DISPLAY PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
+env -u WAYLAND_DISPLAY MUTARA_ANDROID_X11_BRIDGE=cage PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
   DISPLAY=":0" MUTARA_SYSADMIN_HELPER_BIN="${WD_X11_BIN}/mock-helper" MUTARA_WAYDROID_CFG_PATH="${FAKE_WD_CFG}" \
   "${ANDROID_SCRIPT}" launch
 assert_contains "${WD_CALLS}" "BLOCKING_FULL_UI_SESSION_OK"
@@ -282,16 +282,18 @@ if grep -Fq "PREMATURE_SHOW_FULL_UI_EXIT" "${WD_CALLS}"; then
 fi
 [[ ! -e /tmp/mutara-waydroid-session.log ]] || fail "mutara-android must not write predictable /tmp/mutara-waydroid-session.log"
 
-# 4b. mutara-android install-apk on X11 (WAYLAND_DISPLAY unset, session initially STOPPED) must auto-start cage + install APK + rewrite Whisker .desktop
+# 4b. mutara-android install-apk on X11 (WAYLAND_DISPLAY unset, session initially STOPPED) must auto-start bridge + install APK + rewrite Whisker .desktop with Utility category
 printf 'STOPPED\n' > "${WD_STATE}"
 rm -f "${WD_X11_RUN}/wayland-mutara-0"
 : > "${WD_CALLS}"
-env -u WAYLAND_DISPLAY PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
+env -u WAYLAND_DISPLAY MUTARA_ANDROID_X11_BRIDGE=cage PATH="${WD_X11_BIN}:${PATH}" HOME="${WD_X11_HOME}" XDG_RUNTIME_DIR="${WD_X11_RUN}" \
   DISPLAY=":0" MUTARA_SYSADMIN_HELPER_BIN="${WD_X11_BIN}/mock-helper" MUTARA_WAYDROID_CFG_PATH="${FAKE_WD_CFG}" \
   "${ANDROID_SCRIPT}" install-apk "${SANDBOX}/sample.apk"
 assert_contains "${WD_CALLS}" "waydroid app install ${SANDBOX}/sample.apk"
 assert_contains "${WD_X11_HOME}/.local/share/applications/waydroid.com.example.demo.desktop" \
   "Exec=/usr/local/bin/mutara-android launch-app com.example.demo"
+assert_contains "${WD_X11_HOME}/.local/share/applications/waydroid.com.example.demo.desktop" \
+  "Utility;"
 
 # 4c. mutara-profile Polkit exit 126 notice + offline pre-bundled agy check + mutara-bluetooth adapters
 CAT_126="${SANDBOX}/helper-126"

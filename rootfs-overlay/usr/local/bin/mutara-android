@@ -1,15 +1,47 @@
 #!/usr/bin/env bash
-# MutaraOS Lightweight Android (.apk) Subsystem Wrapper (Waydroid + Cage X11 Kiosk Bridge)
+# MutaraOS Lightweight Android (.apk) Subsystem Wrapper (Waydroid + Weston/Cage X11 Kiosk Bridge)
 # Usage: mutara-android [status | launch | launch-app <pkg> | stop | install-apk <path.apk> | init [--gapps]]
 set -euo pipefail
 
 HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
 WAYDROID_CFG="${MUTARA_WAYDROID_CFG_PATH:-/var/lib/waydroid/waydroid.cfg}"
+WESTON_SOCK_NAME="mutara-waydroid-0"
+
+STOCK_LINEAGE_PKGS=(
+  "com.android.calculator2"
+  "com.android.contacts"
+  "com.android.deskclock"
+  "com.android.documentsui"
+  "com.android.gallery3d"
+  "org.lineageos.aperture"
+  "org.lineageos.eleven"
+  "org.lineageos.etar"
+  "org.lineageos.jelly"
+  "org.lineageos.recorder"
+)
+
+runtime_dir() {
+  local rdir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  if [[ ! -d "${rdir}" ]]; then
+    rdir="${HOME}/.cache/mutara"
+    mkdir -p -m 0700 "${rdir}" 2>/dev/null || mkdir -p "${rdir}"
+  fi
+  printf '%s' "${rdir}"
+}
 
 runtime_log_path() {
   local log_dir="${XDG_RUNTIME_DIR:-${HOME}/.cache/mutara}"
   mkdir -p -m 0700 "${log_dir}" 2>/dev/null || mkdir -p "${log_dir}"
   printf '%s/mutara-waydroid-session.log' "${log_dir}"
+}
+
+ensure_session_bus_env() {
+  local rdir
+  rdir="$(runtime_dir)"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-${rdir}}"
+  if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "${rdir}/bus" ]]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${rdir}/bus"
+  fi
 }
 
 run_helper() {
@@ -37,7 +69,12 @@ find_active_wayland_socket() {
     printf '%s' "${WAYLAND_DISPLAY}"
     return 0
   fi
-  local rdir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  local rdir
+  rdir="$(runtime_dir)"
+  if [[ -S "${rdir}/${WESTON_SOCK_NAME}" ]]; then
+    printf '%s' "${WESTON_SOCK_NAME}"
+    return 0
+  fi
   local sock
   for sock in "${rdir}"/wayland-*; do
     [[ -e "${sock}" && "${sock}" != *.lock ]] || continue
@@ -45,6 +82,24 @@ find_active_wayland_socket() {
     return 0
   done
   return 1
+}
+
+select_x11_bridge() {
+  local forced="${MUTARA_ANDROID_X11_BRIDGE:-auto}"
+  if [[ "${forced}" == "weston" ]]; then
+    printf 'weston'
+    return 0
+  elif [[ "${forced}" == "cage" ]]; then
+    printf 'cage'
+    return 0
+  fi
+  if command -v weston >/dev/null 2>&1; then
+    printf 'weston'
+  elif command -v cage >/dev/null 2>&1; then
+    printf 'cage'
+  else
+    printf 'none'
+  fi
 }
 
 guide_install_subsystem() {
@@ -77,25 +132,108 @@ ensure_initialized() {
   fi
 }
 
+start_weston_x11_window() {
+  local rdir slog wcfg
+  rdir="$(runtime_dir)"
+  slog="$(runtime_log_path)"
+  wcfg="${rdir}/mutara-weston.ini"
+
+  if [[ -S "${rdir}/${WESTON_SOCK_NAME}" ]] && pgrep -u "$(id -u)" -f "weston.*${WESTON_SOCK_NAME}" >/dev/null 2>&1; then
+    export WAYLAND_DISPLAY="${WESTON_SOCK_NAME}"
+    return 0
+  fi
+
+  rm -f "${rdir}/${WESTON_SOCK_NAME}" "${rdir}/${WESTON_SOCK_NAME}.lock"
+  cat > "${wcfg}" <<'EOF'
+[core]
+shell=kiosk-shell.so
+idle-time=0
+xwayland=false
+EOF
+
+  # Auto-stop Waydroid session cleanly whenever the user closes the Weston X11 window
+  (
+    weston \
+      --backend=x11-backend.so \
+      --config="${wcfg}" \
+      --socket="${WESTON_SOCK_NAME}" \
+      --width=1080 \
+      --height=680 \
+      >>"${slog}" 2>&1 || true
+    WAYLAND_DISPLAY="${WESTON_SOCK_NAME}" waydroid session stop >/dev/null 2>&1 || true
+    rm -f "${rdir}/${WESTON_SOCK_NAME}" "${rdir}/${WESTON_SOCK_NAME}.lock"
+  ) </dev/null >/dev/null 2>&1 &
+
+  for _ in $(seq 1 30); do
+    if [[ -S "${rdir}/${WESTON_SOCK_NAME}" ]]; then
+      export WAYLAND_DISPLAY="${WESTON_SOCK_NAME}"
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "[mutara-android] Error: Weston X11 Wayland bridge failed to create socket '${rdir}/${WESTON_SOCK_NAME}'." >&2
+  return 1
+}
+
+wait_android_platform_ready() {
+  for _ in $(seq 1 60); do
+    if is_session_running; then
+      local list_out
+      list_out="$(waydroid app list 2>&1 || true)"
+      if ! printf '%s' "${list_out}" | grep -Eqi "session is stopped|Failed to access IPlatform|container is not listening"; then
+        return 0
+      fi
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
 ensure_session_running() {
+  ensure_session_bus_env
   if ! is_container_active; then
     run_helper android start
   fi
-  if ! is_session_running; then
-    local slog
-    slog="$(runtime_log_path)"
-    if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && command -v cage >/dev/null 2>&1; then
-      nohup cage -d -- waydroid show-full-ui >"${slog}" 2>&1 </dev/null &
+
+  local bridge
+  bridge="native-wayland"
+  if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]]; then
+    bridge="$(select_x11_bridge)"
+  fi
+
+  if [[ "${bridge}" == "weston" ]]; then
+    start_weston_x11_window
+    if ! is_session_running; then
+      local slog
+      slog="$(runtime_log_path)"
+      nohup env WAYLAND_DISPLAY="${WESTON_SOCK_NAME}" waydroid show-full-ui >>"${slog}" 2>&1 </dev/null &
+    fi
+  elif [[ "${bridge}" == "cage" ]]; then
+    local existing_sock
+    existing_sock="$(find_active_wayland_socket || true)"
+    if [[ -n "${existing_sock}" ]] && is_session_running; then
+      export WAYLAND_DISPLAY="${existing_sock}"
     else
+      local slog
+      slog="$(runtime_log_path)"
+      waydroid session stop >/dev/null 2>&1 || true
+      nohup cage -d -- waydroid show-full-ui >"${slog}" 2>&1 </dev/null &
+    fi
+  else
+    if ! is_session_running; then
+      local slog
+      slog="$(runtime_log_path)"
       nohup waydroid session start >"${slog}" 2>&1 </dev/null &
     fi
-    for _ in $(seq 1 30); do
-      if is_session_running; then
-        break
-      fi
-      sleep 0.5
-    done
   fi
+
+  for _ in $(seq 1 40); do
+    if is_session_running; then
+      break
+    fi
+    sleep 0.5
+  done
+
   if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
     local detected
     detected="$(find_active_wayland_socket || true)"
@@ -103,16 +241,47 @@ ensure_session_running() {
       export WAYLAND_DISPLAY="${detected}"
     fi
   fi
+
+  wait_android_platform_ready || {
+    echo "[mutara-android] Error: Waydroid Android session failed to become ready." >&2
+    return 1
+  }
 }
 
 rewrite_waydroid_desktop_launchers() {
   local app_dir="${HOME}/.local/share/applications"
   [[ -d "${app_dir}" ]] || return 0
-  local dfile
+  local dfile base pkg is_stock
   for dfile in "${app_dir}"/waydroid.*.desktop; do
     [[ -f "${dfile}" ]] || continue
     sed -i 's|^Exec=waydroid app launch |Exec=/usr/local/bin/mutara-android launch-app |' "${dfile}" 2>/dev/null || true
+    if grep -Fq "Categories=X-WayDroid-App;" "${dfile}" && ! grep -Fq "Utility;" "${dfile}"; then
+      sed -i 's|^Categories=X-WayDroid-App;.*|Categories=X-WayDroid-App;Utility;|' "${dfile}" 2>/dev/null || true
+    elif ! grep -Fq "^Categories=" "${dfile}"; then
+      printf '\nCategories=X-WayDroid-App;Utility;\n' >> "${dfile}"
+    fi
+
+    base="$(basename "${dfile}")"
+    pkg="${base#waydroid.}"
+    pkg="${pkg%.desktop}"
+    is_stock=0
+    for sp in "${STOCK_LINEAGE_PKGS[@]}"; do
+      if [[ "${pkg}" == "${sp}" ]]; then
+        is_stock=1
+        break
+      fi
+    done
+    if [[ "${is_stock}" -eq 1 ]]; then
+      if ! grep -Fq "^NoDisplay=" "${dfile}"; then
+        sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "${dfile}" 2>/dev/null || true
+      fi
+    else
+      sed -i '/^NoDisplay=true/d' "${dfile}" 2>/dev/null || true
+    fi
   done
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "${app_dir}" >/dev/null 2>&1 || true
+  fi
 }
 
 cmd="${1:-status}"
@@ -137,21 +306,30 @@ case "${cmd}" in
       exit 1
     fi
     ensure_initialized
+    ensure_session_bus_env
     if ! is_container_active; then
       run_helper android start
     fi
-    if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && command -v cage >/dev/null 2>&1; then
-      existing_sock="$(find_active_wayland_socket || true)"
-      if [[ -n "${existing_sock}" ]] && is_session_running; then
-        WAYLAND_DISPLAY="${existing_sock}" waydroid show-full-ui
-        command -v wmctrl >/dev/null 2>&1 && wmctrl -x -a cage 2>/dev/null || true
+    if [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]]; then
+      bridge="$(select_x11_bridge)"
+      if [[ "${bridge}" == "weston" ]]; then
+        ensure_session_running
+        WAYLAND_DISPLAY="${WESTON_SOCK_NAME}" waydroid show-full-ui
+        rewrite_waydroid_desktop_launchers
+        command -v wmctrl >/dev/null 2>&1 && wmctrl -a "Weston" 2>/dev/null || true
         exit 0
+      elif [[ "${bridge}" == "cage" ]]; then
+        existing_sock="$(find_active_wayland_socket || true)"
+        if [[ -n "${existing_sock}" ]] && is_session_running; then
+          WAYLAND_DISPLAY="${existing_sock}" waydroid show-full-ui
+          command -v wmctrl >/dev/null 2>&1 && wmctrl -x -a cage 2>/dev/null || true
+          exit 0
+        fi
+        waydroid session stop >/dev/null 2>&1 || true
+        exec cage -d -- waydroid show-full-ui
       fi
-      waydroid session stop >/dev/null 2>&1 || true
-      exec cage -d -- waydroid show-full-ui
-    else
-      exec waydroid show-full-ui
     fi
+    exec waydroid show-full-ui
     ;;
   launch-app)
     pkg_name="${2:-}"
@@ -165,13 +343,18 @@ case "${cmd}" in
     fi
     ensure_initialized
     ensure_session_running
+    rewrite_waydroid_desktop_launchers
     exec waydroid app launch "${pkg_name}"
     ;;
   stop)
+    ensure_session_bus_env
     if command -v waydroid >/dev/null 2>&1; then
       waydroid session stop >/dev/null 2>&1 || true
     fi
+    pkill -u "$(id -u)" -f "weston.*${WESTON_SOCK_NAME}" 2>/dev/null || true
     pkill -u "$(id -u)" -x cage 2>/dev/null || true
+    rdir="$(runtime_dir)"
+    rm -f "${rdir}/${WESTON_SOCK_NAME}" "${rdir}/${WESTON_SOCK_NAME}.lock"
     run_helper android stop
     ;;
   install-apk)
@@ -190,10 +373,21 @@ case "${cmd}" in
     fi
     ensure_initialized
     ensure_session_running
-    waydroid app install "${apk_path}"
+    set +e
+    install_out="$(waydroid app install "${apk_path}" 2>&1)"
+    install_rc=$?
+    set -e
+    if [[ -n "${install_out}" ]]; then
+      printf '%s\n' "${install_out}"
+    fi
+    if [[ "${install_rc}" -ne 0 ]] || printf '%s' "${install_out}" | grep -Eqi "session is stopped|Failed to access IPlatform|container is not listening"; then
+      echo "[mutara-android] Failed to install $(basename "${apk_path}") into Waydroid." >&2
+      exit 1
+    fi
+    sleep 1
     rewrite_waydroid_desktop_launchers
     if [[ -n "${DISPLAY:-}" ]] && command -v notify-send >/dev/null 2>&1; then
-      notify-send "Mutara Android" "Installed $(basename "${apk_path}") into Waydroid." 2>/dev/null || true
+      notify-send "Mutara Android" "Installed $(basename "${apk_path}") — ready in Waydroid & Whisker Menu." 2>/dev/null || true
     fi
     ;;
   *)
