@@ -1,6 +1,6 @@
-# BANYUX File Manager: Release Verification Checklist
+# Mutara Files: Release Verification Checklist
 
-- [x] **Identity & Metadata**: Application name `BANYUX File Manager`, executable `banyux-files`, desktop ID `org.banyux.FileManager`, license `GPL-3.0-or-later`.
+- [x] **Identity & Metadata**: Application name `Mutara Files`, executable `mutara-files`, desktop ID `org.mutara.FileManager`, license `GPL-3.0-or-later`.
 - [x] **Non-Root Enforcement**: Startup guard rejects `geteuid() == 0` with non-zero exit status.
 - [x] **Code Hygiene**:
   - [x] `cargo fmt --all -- --check` passes cleanly.
@@ -18,7 +18,7 @@
 - [x] **Measured Performance Report**:
   - [x] Real startup, idle PSS/VmRSS, 1,000-file and 10,000-file listing + virtualized `ListStore` population, thumbnail generation, and recursive search benchmarks recorded in `docs/PERFORMANCE.md`.
 - [x] **Desktop Packaging & Screenshots**:
-  - [x] `org.banyux.FileManager.desktop` passes `desktop-file-validate` with zero warnings or hints.
+  - [x] `org.mutara.FileManager.desktop` passes `desktop-file-validate` with zero warnings or hints.
   - [x] Scalable SVG + `16x16..512x512` PNG icons generated.
   - [x] Clean staged `scripts/install.sh` and `scripts/uninstall.sh` round-trip verified.
   - [x] Live application screenshots captured under `docs/screenshots/`.

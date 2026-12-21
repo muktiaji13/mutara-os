@@ -205,7 +205,11 @@ where
     })
 }
 
-fn extract_hash_from_sum_file(sum_file: &Path, target_name: &str, hex_len: usize) -> Option<String> {
+fn extract_hash_from_sum_file(
+    sum_file: &Path,
+    target_name: &str,
+    hex_len: usize,
+) -> Option<String> {
     let raw = fs::read_to_string(sum_file).ok()?;
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -222,9 +226,7 @@ fn extract_hash_from_sum_file(sum_file: &Path, target_name: &str, hex_len: usize
                 None => return Some(digest),
                 Some(name_part) => {
                     let clean_name = name_part.trim_start_matches('*');
-                    if Path::new(clean_name)
-                        .file_name()
-                        .and_then(|n| n.to_str())
+                    if Path::new(clean_name).file_name().and_then(|n| n.to_str())
                         == Some(target_name)
                     {
                         return Some(digest);

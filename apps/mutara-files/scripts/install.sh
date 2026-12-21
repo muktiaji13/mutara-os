@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Installs BANYUX File Manager (banyux-files) into ~/.local (default) or a custom --prefix.
+# Installs Mutara Files (mutara-files) into ~/.local (default) or a custom --prefix.
 
 set -euo pipefail
 
@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 PREFIX="${HOME}/.local"
-BIN_SOURCE="${REPO_ROOT}/target/release/banyux-files"
+BIN_SOURCE="${REPO_ROOT}/target/release/mutara-files"
 SKIP_CACHE=0
 
 while [[ $# -gt 0 ]]; do
@@ -38,29 +38,29 @@ done
 
 if [[ ! -x "${BIN_SOURCE}" ]]; then
   echo "Release binary not found at '${BIN_SOURCE}'. Building release target..."
-  (cd "${REPO_ROOT}" && CARGO_BUILD_JOBS=2 cargo build --release -p banyux-files)
+  (cd "${REPO_ROOT}" && CARGO_BUILD_JOBS=2 cargo build --release --locked -p mutara-files)
 fi
 
-install -Dm755 "${BIN_SOURCE}" "${PREFIX}/bin/banyux-files"
+install -Dm755 "${BIN_SOURCE}" "${PREFIX}/bin/mutara-files"
 install -Dm644 \
-  "${REPO_ROOT}/packaging/desktop/org.banyux.FileManager.desktop" \
-  "${PREFIX}/share/applications/org.banyux.FileManager.desktop"
+  "${REPO_ROOT}/packaging/desktop/org.mutara.FileManager.desktop" \
+  "${PREFIX}/share/applications/org.mutara.FileManager.desktop"
 if [[ "${PREFIX}" != "/usr" && "${PREFIX}" != */usr ]]; then
-  sed -i "s|^Exec=banyux-files|Exec=${PREFIX}/bin/banyux-files|g" \
-    "${PREFIX}/share/applications/org.banyux.FileManager.desktop"
-  sed -i "s|^TryExec=banyux-files|TryExec=${PREFIX}/bin/banyux-files|g" \
-    "${PREFIX}/share/applications/org.banyux.FileManager.desktop"
+  sed -i "s|^Exec=mutara-files|Exec=${PREFIX}/bin/mutara-files|g" \
+    "${PREFIX}/share/applications/org.mutara.FileManager.desktop"
+  sed -i "s|^TryExec=mutara-files|TryExec=${PREFIX}/bin/mutara-files|g" \
+    "${PREFIX}/share/applications/org.mutara.FileManager.desktop"
 fi
 
 install -Dm644 \
-  "${REPO_ROOT}/resources/icons/hicolor/scalable/apps/org.banyux.FileManager.svg" \
-  "${PREFIX}/share/icons/hicolor/scalable/apps/org.banyux.FileManager.svg"
+  "${REPO_ROOT}/resources/icons/hicolor/scalable/apps/org.mutara.FileManager.svg" \
+  "${PREFIX}/share/icons/hicolor/scalable/apps/org.mutara.FileManager.svg"
 
 for sz in 16 24 32 48 64 128 256 512; do
-  PNG_PATH="${REPO_ROOT}/resources/icons/hicolor/${sz}x${sz}/apps/org.banyux.FileManager.png"
+  PNG_PATH="${REPO_ROOT}/resources/icons/hicolor/${sz}x${sz}/apps/org.mutara.FileManager.png"
   if [[ -f "${PNG_PATH}" ]]; then
     install -Dm644 "${PNG_PATH}" \
-      "${PREFIX}/share/icons/hicolor/${sz}x${sz}/apps/org.banyux.FileManager.png"
+      "${PREFIX}/share/icons/hicolor/${sz}x${sz}/apps/org.mutara.FileManager.png"
   fi
 done
 
@@ -73,6 +73,6 @@ if [[ "${SKIP_CACHE}" -eq 0 ]]; then
   fi
 fi
 
-echo "Installed BANYUX File Manager to ${PREFIX}"
-echo "  Executable : ${PREFIX}/bin/banyux-files"
-echo "  Desktop ID : ${PREFIX}/share/applications/org.banyux.FileManager.desktop"
+echo "Installed Mutara Files to ${PREFIX}"
+echo "  Executable : ${PREFIX}/bin/mutara-files"
+echo "  Desktop ID : ${PREFIX}/share/applications/org.mutara.FileManager.desktop"

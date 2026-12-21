@@ -1,18 +1,18 @@
-# BANYUX File Manager: Initial Repository & Environment Audit
+# Mutara Files: Initial Repository & Environment Audit
 
-**Application Name:** BANYUX File Manager  
-**Executable:** `banyux-files`  
-**Application ID:** `org.banyux.FileManager`  
+**Application Name:** Mutara Files  
+**Executable:** `mutara-files`  
+**Application ID:** `org.mutara.FileManager`  
 **Audit Date:** 2026-12-09  
-**Repository Path:** `/home/mukti/Projects/SO/banyux-file-manager`
+**Repository Path:** `./mutara-files`
 
 ---
 
 ## 1. Repository & Ecosystem Findings
 
 1. **Workspace Context:**
-   - Companion BANYUX OS desktop applications reside under `/home/mukti/Projects/SO/` (`banyux-control-center`, `banyux-quick-action`, `banyux-desktop-remote`, `banyux-app-hub`, and `banyux-browser`), while `MukutistSh` resides under `/home/mukti/Projects/MukutistSh/`.
-   - No prior `banyux-file-manager` or `banyux-files` repository existed on disk. A fresh, standalone Rust workspace has been initialized at `/home/mukti/Projects/SO/banyux-file-manager` so no existing project is disturbed.
+   - Companion BANYUX OS desktop applications reside under `../` (`banyux-control-center`, `banyux-quick-action`, `banyux-desktop-remote`, `banyux-app-hub`, and `banyux-browser`), while `MukutistSh` resides under `../MukutistSh/`.
+   - No prior `banyux-file-manager` or `mutara-files` repository existed on disk. A fresh, standalone Rust workspace has been initialized at `./mutara-files` so no existing project is disturbed.
 2. **Ecosystem Conventions to Preserve:**
    - **License:** `GPL-3.0-or-later`.
    - **Visual Design Language:** Three-layer **BANYUX Executive Cobalt & Graphite Slate** token system (`#2563EB` / `#3B82F6` / `#60A5FA` accents on `#131720` / `#171C26` / `#1B212E` / `#202736` dark slate surfaces, with full light-theme support `#F8FAFC` / `#FFFFFF` / `#1D4ED8`).
@@ -20,7 +20,7 @@
    - **Typography & Punctuation Hygiene:** Zero em-dash characters anywhere in source code, UI strings, comments, or documentation.
 3. **Reference Workflow Audit (`dolphin-master.zip`):**
    - Inspected KDE Dolphin's upstream module layout (`DolphinMainWindow`, `DolphinTabPage` hosting primary + optional secondary `DolphinViewContainer` for `F3` split view, `KFileItemModel` virtualized item views, `FilterBar` / `Search::Bar`, `PlacesPanel`, `InformationPanel`, and `DolphinStatusBar` with free-space gauge).
-   - BANYUX File Manager adopts Dolphin's dual-pane, multi-tab, hybrid breadcrumb/path-entry, and panel-toggle workflow using a native Rust + GTK4 architecture and the BANYUX Executive Blue visual identity.
+   - Mutara Files adopts Dolphin's dual-pane, multi-tab, hybrid breadcrumb/path-entry, and panel-toggle workflow using a native Rust + GTK4 architecture and the BANYUX Executive Blue visual identity.
 
 ---
 
@@ -28,7 +28,7 @@
 
 Verified directly on the Arch Linux development host:
 
-| Component | Detected Version | Role in BANYUX File Manager |
+| Component | Detected Version | Role in Mutara Files |
 |---|---|---|
 | `rustc` / `cargo` | `1.99.1` (Edition 2021) | Primary language & workspace build system |
 | `gtk4` | `4.24.2` (`gtk4` crate `0.9.7`) | Native Linux UI & virtualized `ColumnView` / `GridView` |
@@ -66,7 +66,7 @@ banyux-file-manager/
 │                        # views (Icons/Compact/Details), Places sidebar, F3 Split View, tabs,
 │                        # search bar, preview/info panel, context menus, transfer drawer, settings
 ├── apps/
-│   └── banyux-files/    # Non-root guard, fast CLI (--doctor, --status-json), GTK4 app launcher
+│   └── mutara-files/    # Non-root guard, fast CLI (--doctor, --status-json), GTK4 app launcher
 ├── resources/icons/     # Scalable SVG + 16x16..512x512 hicolor PNG icons
 ├── packaging/           # Freedesktop .desktop entry, Arch PKGBUILD, Debian package metadata
 └── scripts/             # install.sh, uninstall.sh, build-deb.sh

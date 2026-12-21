@@ -7,13 +7,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
-rust-version = "1.78"
+rust-version = "1.75"
 license = "GPL-3.0-or-later"
 authors = ["Mukti <theyogapratama87@gmail.com>"]
-homepage = "https://github.com/muktiaji13"
-repository = "https://github.com/muktiaji13"
+homepage = "https://github.com/muktiaji13/mutara-files"
+repository = "https://github.com/muktiaji13/mutara-files"
 
 [workspace.dependencies]
 gtk4 = { version = "0.9", features = ["v4_6"] }

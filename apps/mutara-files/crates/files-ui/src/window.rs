@@ -56,8 +56,8 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
     Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, DropDown, DropTarget,
-    Entry, EventControllerKey, GestureClick, Image, Label, Orientation, Paned,
-    PolicyType, Popover, ProgressBar, PropagationPhase, ScrolledWindow, Separator, Stack,
+    Entry, EventControllerKey, GestureClick, Image, Label, Orientation, Paned, PolicyType, Popover,
+    ProgressBar, PropagationPhase, ScrolledWindow, Separator, Stack,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -3961,12 +3961,9 @@ impl BanyuxFilesWindow {
                                 } else {
                                     TransferOpKind::Copy
                                 };
-                                if let Some(job_id) = win.enqueue_transfer(
-                                    kind,
-                                    paths,
-                                    Some(dest_dir.clone()),
-                                    false,
-                                ) {
+                                if let Some(job_id) =
+                                    win.enqueue_transfer(kind, paths, Some(dest_dir.clone()), false)
+                                {
                                     win.inner
                                         .pending_paste_jobs
                                         .borrow_mut()
@@ -4091,11 +4088,7 @@ impl BanyuxFilesWindow {
                     );
                 }
                 Err(e) => {
-                    show_message_dialog(
-                        &win.inner.window,
-                        "Paste Clipboard Image",
-                        &e.to_string(),
-                    );
+                    show_message_dialog(&win.inner.window, "Paste Clipboard Image", &e.to_string());
                 }
             }
         });
@@ -4231,8 +4224,7 @@ impl BanyuxFilesWindow {
                                 if snap.status == files_core::transfer::TransferStatus::Completed
                                     && !snap.created_paths.is_empty()
                                 {
-                                    completed_pastes
-                                        .push((dest_dir.clone(), snap.created_paths));
+                                    completed_pastes.push((dest_dir.clone(), snap.created_paths));
                                 }
                             }
                         } else {

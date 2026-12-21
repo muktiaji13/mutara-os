@@ -1,9 +1,9 @@
-# BANYUX File Manager: Security Architecture & Filesystem Safety
+# Mutara Files: Security Architecture & Filesystem Safety
 
-BANYUX File Manager handles untrusted filenames, symbolic links, removable media, and externally downloaded archives. Every operation in `files-core` and `files-ui` enforces defense-in-depth filesystem safety.
+Mutara Files handles untrusted filenames, symbolic links, removable media, and externally downloaded archives. Every operation in `files-core` and `files-ui` enforces defense-in-depth filesystem safety.
 
 ## 1. Non-Root Execution Policy
-- `apps/banyux-files/src/main.rs` checks `geteuid() == 0` before initializing GTK4 or touching user directories and immediately exits with code `1` if invoked as `root`.
+- `apps/mutara-files/src/main.rs` checks `geteuid() == 0` before initializing GTK4 or touching user directories and immediately exits with code `1` if invoked as `root`.
 
 ## 2. Zero Shell Command String Assembly
 - Neither **Open in Terminal** nor user-defined **Custom Actions** ever invoke `/bin/sh -c` or interpolate filenames into shell strings.

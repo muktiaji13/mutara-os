@@ -1,6 +1,6 @@
-# BANYUX File Manager: Measured Performance & Resource Report
+# Mutara Files: Measured Performance & Resource Report
 
-All benchmarks below were executed directly on the development and low-end target machine using the optimized `--release` build (`rustc 1.99.1`, `opt-level = 3`, `lto = "thin"`, `strip = "symbols"`) via `crates/files-ui/examples/real_benchmark.rs` and `target/release/banyux-files`. No numbers are estimated or extrapolated.
+All benchmarks below were executed directly on the development and low-end target machine using the optimized `--release` build (`rustc 1.99.1`, `opt-level = 3`, `lto = "thin"`, `strip = "symbols"`) via `crates/files-ui/examples/real_benchmark.rs` and `target/release/mutara-files`. No numbers are estimated or extrapolated.
 
 ---
 
@@ -10,7 +10,7 @@ All benchmarks below were executed directly on the development and low-end targe
 - **System Memory**: `7,941,560 KiB` (`7.57 GiB` usable / 8 GB physical RAM)
 - **Operating System**: Arch Linux (`x86_64`)
 - **UI Stack**: `gtk4 4.24.2`, `gio-2.0 2.90.2`, `gdk-pixbuf-2.0 2.44.8`, `sqlite3 3.54.1` (WAL journal mode)
-- **Release Binary Footprint**: `4.1 MiB` (`target/release/banyux-files`, stripped native ELF binary)
+- **Release Binary Footprint**: `4.1 MiB` (`target/release/mutara-files`, stripped native ELF binary)
 
 ---
 
@@ -18,7 +18,7 @@ All benchmarks below were executed directly on the development and low-end targe
 
 | Metric / Workload | Measured Result (Cairo Renderer) | Measured Result (Default Mesa Software GL / Xvfb) | Notes |
 | :--- | :---: | :---: | :--- |
-| **CLI Self-Check (`banyux-files --doctor`)** | `161.95 ms` | `161.95 ms` | Cold process launch, XDG init, SQLite WAL verification, GIO places scan |
+| **CLI Self-Check (`mutara-files --doctor`)** | `161.95 ms` | `161.95 ms` | Cold process launch, XDG init, SQLite WAL verification, GIO places scan |
 | **GTK4 Main Window Cold Startup** | `1,040.81 ms` | `2,157.68 ms` | Includes cold `dbus-run-session` + GVFS volume monitor service activation on Celeron N4020 |
 | **Idle Process Memory (`Pss` from `smaps_rollup`)** | `68.31 MiB` | `138.11 MiB` | Default Xvfb run includes Mesa `llvmpipe` software shader buffers (~70 MiB) |
 | **Idle Process Memory (`VmRSS`)** | `114.82 MiB` | `185.91 MiB` | Includes shared GTK4, GLib, Pango, Cairo, and Fontconfig pages |

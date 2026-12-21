@@ -24,11 +24,11 @@ use gtk4::gio;
 use gtk4::glib::{self, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, ColumnView, ColumnViewColumn, CustomSorter,
-    DragSource, DropTarget, Entry, EventControllerKey, EventControllerScroll,
-    EventControllerScrollFlags, GestureClick, GridView, IconLookupFlags, IconTheme, Image, Label,
-    ListItem, MultiSelection, Orientation, Picture, PolicyType, Popover, PropagationPhase,
-    ScrolledWindow, Separator, SignalListItemFactory, SortType, Stack, TextDirection, Widget,
+    Align, Box as GtkBox, Button, ColumnView, ColumnViewColumn, CustomSorter, DragSource,
+    DropTarget, Entry, EventControllerKey, EventControllerScroll, EventControllerScrollFlags,
+    GestureClick, GridView, IconLookupFlags, IconTheme, Image, Label, ListItem, MultiSelection,
+    Orientation, Picture, PolicyType, Popover, PropagationPhase, ScrolledWindow, Separator,
+    SignalListItemFactory, SortType, Stack, TextDirection, Widget,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -692,7 +692,10 @@ impl FilePaneView {
             all.iter()
                 .filter(|e| {
                     e.name.to_ascii_lowercase().contains(&needle)
-                        || e.category.type_label().to_ascii_lowercase().contains(&needle)
+                        || e.category
+                            .type_label()
+                            .to_ascii_lowercase()
+                            .contains(&needle)
                 })
                 .map(|e| FileEntryObject::new_with_cut(e.clone(), cut_set.contains(&e.path)))
                 .collect()

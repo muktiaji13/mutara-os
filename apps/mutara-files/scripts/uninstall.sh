@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Cleanly removes BANYUX File Manager (banyux-files) from ~/.local (default) or --prefix.
+# Cleanly removes Mutara Files (mutara-files) from ~/.local (default) or --prefix.
 
 set -euo pipefail
 
@@ -33,18 +33,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-rm -f "${PREFIX}/bin/banyux-files"
-rm -f "${PREFIX}/share/applications/org.banyux.FileManager.desktop"
-rm -f "${PREFIX}/share/icons/hicolor/scalable/apps/org.banyux.FileManager.svg"
+rm -f "${PREFIX}/bin/mutara-files"
+rm -f "${PREFIX}/share/applications/org.mutara.FileManager.desktop"
+rm -f "${PREFIX}/share/icons/hicolor/scalable/apps/org.mutara.FileManager.svg"
 
 for sz in 16 24 32 48 64 128 256 512; do
-  rm -f "${PREFIX}/share/icons/hicolor/${sz}x${sz}/apps/org.banyux.FileManager.png"
+  rm -f "${PREFIX}/share/icons/hicolor/${sz}x${sz}/apps/org.mutara.FileManager.png"
 done
 
 if [[ "${PURGE_USER_DATA}" -eq 1 ]]; then
-  CFG_BASE="${XDG_CONFIG_HOME:-${HOME}/.config}/banyux-files"
-  DATA_BASE="${XDG_DATA_HOME:-${HOME}/.local/share}/banyux-files"
-  CACHE_BASE="${XDG_CACHE_HOME:-${HOME}/.cache}/banyux-files"
+  CFG_BASE="${XDG_CONFIG_HOME:-${HOME}/.config}/mutara-files"
+  DATA_BASE="${XDG_DATA_HOME:-${HOME}/.local/share}/mutara-files"
+  CACHE_BASE="${XDG_CACHE_HOME:-${HOME}/.cache}/mutara-files"
   rm -rf "${CFG_BASE}" "${DATA_BASE}" "${CACHE_BASE}"
   echo "Purged user configuration, SQLite database, and thumbnail cache."
 fi
@@ -58,4 +58,4 @@ if [[ "${SKIP_CACHE}" -eq 0 ]]; then
   fi
 fi
 
-echo "Uninstalled BANYUX File Manager from ${PREFIX}"
+echo "Uninstalled Mutara Files from ${PREFIX}"

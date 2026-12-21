@@ -380,7 +380,7 @@ impl TransferQueue {
             if !file_name.is_empty() {
                 job.snapshot.current_item = file_name.to_string();
             }
-                    // Only report transfer speed & ETA once >= 500ms of real measurement exists
+            // Only report transfer speed & ETA once >= 500ms of real measurement exists
             if elapsed >= 0.5 && job.snapshot.bytes_done > 0 {
                 let bps = (job.snapshot.bytes_done as f64 / elapsed) as u64;
                 if bps > 0 {
@@ -432,8 +432,14 @@ mod tests {
         assert_eq!(snap.status, TransferStatus::Completed);
         assert_eq!(snap.created_paths.len(), 1);
         let created = &snap.created_paths[0];
-        assert_ne!(created, &src, "created_paths must record the auto-renamed copy, not original source");
-        assert!(created.is_file(), "recorded created path must exist on disk");
+        assert_ne!(
+            created, &src,
+            "created_paths must record the auto-renamed copy, not original source"
+        );
+        assert!(
+            created.is_file(),
+            "recorded created path must exist on disk"
+        );
     }
 
     #[test]

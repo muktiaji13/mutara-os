@@ -1,4 +1,4 @@
-# BANYUX File Manager: Packaging, Installation & Uninstallation Guide
+# Mutara Files: Packaging, Installation & Uninstallation Guide
 
 ## 1. Runtime & Build Dependencies
 
@@ -24,8 +24,8 @@
 
 ```bash
 cd banyux-file-manager
-cargo build --release -p banyux-files
-./target/release/banyux-files --doctor
+cargo build --release -p mutara-files
+./target/release/mutara-files --doctor
 ```
 
 ---
@@ -37,9 +37,9 @@ cargo build --release -p banyux-files
 ```
 
 This installs:
-- Executable: `~/.local/bin/banyux-files`
-- Desktop Launcher: `~/.local/share/applications/org.banyux.FileManager.desktop`
-- Icons: `~/.local/share/icons/hicolor/{scalable,16x16..512x512}/apps/org.banyux.FileManager.{svg,png}`
+- Executable: `~/.local/bin/mutara-files`
+- Desktop Launcher: `~/.local/share/applications/org.mutara.FileManager.desktop`
+- Icons: `~/.local/share/icons/hicolor/{scalable,16x16..512x512}/apps/org.mutara.FileManager.{svg,png}`
 
 For a system-wide prefix (e.g. `/usr` or `/usr/local` during distro packaging):
 
@@ -57,7 +57,7 @@ Remove the binary, desktop entry, and icons from `~/.local`:
 ./scripts/uninstall.sh
 ```
 
-To also remove user configuration (`~/.config/banyux-files`), SQLite session/bookmark database (`~/.local/share/banyux-files`), and cached thumbnails (`~/.cache/banyux-files`):
+To also remove user configuration (`~/.config/mutara-files`), SQLite session/bookmark database (`~/.local/share/mutara-files`), and cached thumbnails (`~/.cache/mutara-files`):
 
 ```bash
 ./scripts/uninstall.sh --purge-user-data
@@ -74,10 +74,10 @@ Run:
 ./scripts/build-deb.sh
 ```
 
-On hosts with `dpkg-deb` installed, this produces `target/banyux-files_0.1.2_amd64.deb`, installable via:
+On hosts with `dpkg-deb` installed, this produces `target/mutara-files_0.1.2_amd64.deb`, installable via:
 
 ```bash
-sudo apt install ./target/banyux-files_0.1.2_amd64.deb
+sudo apt install ./target/mutara-files_0.1.2_amd64.deb
 ```
 
 ### Arch Linux (`PKGBUILD`)

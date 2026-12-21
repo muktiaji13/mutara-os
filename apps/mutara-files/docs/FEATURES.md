@@ -1,4 +1,4 @@
-# BANYUX File Manager: Feature Reference
+# Mutara Files: Feature Reference
 
 ## 1. Dual-Pane Workspace & Virtualized Views
 - **Three Virtualized View Modes** (1-click segmented switcher `[Icons | Compact | Details]`):
@@ -34,7 +34,7 @@
 - **Hardened Multi-Format Archives**: Create, inspect, and extract `.zip`, `.tar`, `.tar.gz`, `.tar.zst` (Zstandard), `.tar.xz`, and `.7z` asynchronously via the background Transfer Queue with strict Zip-Slip/Tar-Slip traversal protection.
 
 ## 5. Cross-App Drag & Drop, System Clipboard & Productivity Utilities
-- **Real Cross-Application File Drag & Drop (`GdkFileList` + `GFile` + `text/uri-list`)**: Drag files and folders directly from BANYUX File Manager into browsers (file upload dialogs), chat apps, code editors, media players, and external file managers across both Wayland/XDG Portal and X11, plus drop files onto any subfolder card, Places row, Bookmarked folder, or Trash in the sidebar.
+- **Real Cross-Application File Drag & Drop (`GdkFileList` + `GFile` + `text/uri-list`)**: Drag files and folders directly from Mutara Files into browsers (file upload dialogs), chat apps, code editors, media players, and external file managers across both Wayland/XDG Portal and X11, plus drop files onto any subfolder card, Places row, Bookmarked folder, or Trash in the sidebar.
 - **System File & Screenshot Clipboard (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`)**: Copies and pastes genuine `GdkFileList` / `x-special/gnome-copied-files` / `text/uri-list` items across desktop file managers, and saves copied clipboard images or screenshots directly as `Clipboard_<timestamp>.png`.
 - **Instant Live Quick Filter (`Ctrl+I` or `/`)**: Zero-disk-I/O in-memory filename and type filtering per pane with live match counter (`X / Y`) and `Escape` reset.
 - **Streaming SHA-256 & MD5 Checksum Verifier**: Computes SHA-256 and MD5 in bounded chunks with progress bar, 1-click copy buttons, and automatic sidecar `.sha256` / `.md5` / `SHA256SUMS` comparison, accessible from the file context menu and Properties dialog.

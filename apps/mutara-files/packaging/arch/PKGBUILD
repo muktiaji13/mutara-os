@@ -1,10 +1,10 @@
 # Maintainer: Mukti <theyogapratama87@gmail.com>
-pkgname=banyux-files
-pkgver=0.1.4
+pkgname=mutara-files
+pkgver=0.3.0
 pkgrel=1
-pkgdesc="Native Rust + GTK4 desktop file manager for BANYUX OS and Linux"
+pkgdesc="Native Rust + GTK4 desktop file manager for MutaraOS and Linux"
 arch=('x86_64' 'aarch64')
-url="https://github.com/muktiaji13/banyux-file-manager"
+url="https://github.com/muktiaji13/mutara-files"
 license=('GPL-3.0-or-later')
 depends=('gtk4' 'glib2' 'gdk-pixbuf2' 'sqlite' 'hicolor-icon-theme')
 optdepends=(
@@ -18,7 +18,7 @@ sha256sums=()
 
 build() {
   cd "${startdir}/../.."
-  CARGO_TARGET_DIR=target cargo build --release --locked -p banyux-files
+  CARGO_TARGET_DIR=target cargo build --release --locked -p mutara-files
 }
 
 check() {

@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "files-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "gdk-pixbuf",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "files-ui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "files-core",
  "gdk-pixbuf",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "mutara-files"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "files-core",
  "files-ui",

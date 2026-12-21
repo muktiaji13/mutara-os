@@ -1,91 +1,77 @@
-# BANYUX File Manager (`banyux-files`)
+# Mutara Files (`mutara-files` / `org.mutara.FileManager`)
 
-**BANYUX File Manager** (`org.banyux.FileManager`) is a native Linux desktop file manager written in **Rust** and **GTK4**, inspired by KDE Dolphin's dual-pane workflow and styled with the **BANYUX Executive Cobalt & Graphite Slate** theme.
-
-Built for **BANYUX OS**, **Ubuntu 24.04+**, **Arch Linux**, and compatible Linux distributions, it provides responsive dual-pane file management, virtualized directory views, safe background transfers, Freedesktop Trash integration, asynchronous search, and hardened archive operations while staying lightweight on low-end hardware (including Intel Celeron N4020 / 8 GB RAM laptops).
+**Mutara Files** (`v0.3.0`) adalah file manager desktop native **Rust + GTK 4** untuk **MutaraOS** yang dirancang oleh **Mukti**, terinspirasi dari alur kerja dual-pane KDE Dolphin dengan sistem desain terpusat **Mutara Slate Dark** yang ringan di perangkat hemat daya (termasuk laptop Intel Celeron N4020 4-8 GB RAM).
 
 ---
 
-## Key Capabilities
+## Arsitektur CSS & Integrasi MutaraOS
 
-- **Virtualized Views (`Icons`, `Compact`, `Details`)**: Defaults to a spacious full-color **Icon Grid** (`64 px` icons/thumbnails + file type + live folder item counts `3 items` / byte sizes) with a 1-click segmented `[Icons | Compact | Details]` switcher and center-docked tabs directly above the file canvas.
-- **Dolphin-Inspired Dual-Pane Split View (`F3`)**: Independent paths, selections, and back/forward stacks per pane, `Tab` focus switching, cross-pane drag-and-drop, and 1-key **Copy -> Split (`F5`)** / **Move -> Split (`F6`)**.
-- **Complete Media, Document & Metadata Backends**:
-  - **PDF First-Page Visual Renderer (`pdftoppm`)** and **Video Frame Extractor (`ffmpeg`)** cached in the bounded SQLite LRU thumbnail store.
-  - **Audio/Video Stream Probe (`ffprobe`)** reporting real codecs, pixel resolution, and duration.
-  - **Linux Extended Attributes (`xattr`) + WAL SQLite Metadata**: Interactive **5-Star Rating** (`user.baloo.rating`), **Tags** (`user.xdg.tags`), and **Comment** (`user.xdg.comment`) compatible with KDE Dolphin and Freedesktop desktops.
-- **Multi-Backend Asynchronous Search (`Ctrl+F`)**: Supports live filesystem walk, on-demand **SQLite Search Index cache** (zero background daemon), optional external **`plocate`/`locate`**, **File Content Grep (`Contains text...`)**, and **Tag / Star Rating** filters.
-- **Hardened Multi-Format Archives**: Create, preview, and extract `.zip`, `.tar`, `.tar.gz`, `.tar.zst` (Zstandard), `.tar.xz`, and `.7z` asynchronously via the background Transfer Queue, protected against Zip-Slip and symlink traversal.
-- **Storage Partitions, GVFS Remote Network & Freedesktop Recent Files**: Displays system/removable partitions (`root`, `boot`, `efi`, USB/NVMe) with live Cobalt disk capacity meters, mounts `sftp://` / `smb://` / `ftp://` / `davs://` shares via GVFS, parses `~/.local/share/recently-used.xbel`, and launches **Open in Terminal (`F4`)** directly via `execve`.
+> [!IMPORTANT]
+> **DIRANCANG UNTUK EKOSISTEM MUTARA OS (`MutaraOS 0.3.0+ LTS Slate` berbasis Ubuntu 22.04 Jammy HWE).**
+>
+> - **Token Warna Terpusat (`tokens.css` + Embedded Fallback):** Secara default, `mutara-files` memuat token warna langsung dari `/usr/share/mutara/design-system/tokens.css` (atau override `$MUTARA_TOKENS_CSS`). Binary Rust juga menyertakan *compile-time fallback* (`FALLBACK_MUTARA_TOKENS_CSS` di `crates/files-ui/src/theme.rs`) sehingga tampilan **Mutara Slate Dark** tetap utuh dan konsisten meskipun dijalankan secara mandiri di distro Linux lain yang memiliki GTK 4 (`>= 4.6`).
+> - **Integrasi Desktop MutaraOS:** Terhubung penuh dengan asosiasi MIME MutaraOS (termasuk peluncuran langsung aplikasi `.exe` / `.msi` lewat `mutara-wine` dan pembukaan terminal `kitty` lewat `F4`).
 
 ---
 
-## Screenshots
+## Fitur Utama
 
-| Main Dual-Pane Split Workspace | Icon Grid & Preview Panel |
-| :---: | :---: |
-| ![Split Workspace](docs/screenshots/banyux-files-split-details.png) | ![Icons & Preview](docs/screenshots/banyux-files-icons-preview.png) |
+- **Tampilan Ter-virtualisasi (`Icons`, `Compact`, `Details`):** Grid ikon penuh warna (`64 px` ikon/thumbnail + jumlah isi folder + ukuran byte), pemisah seleksi item yang bersih (tidak saling menempel), pembeda visual transparan untuk *hidden files* (`Ctrl+H`) dan item berstatus *Cut* (`Ctrl+X`), serta *auto-select highlight* otomatis pada item yang baru di-*paste*.
+- **Dual-Pane Split View (`F3`):** Dua panel independen lengkap dengan riwayat *Back/Forward* masing-masing, perpindahan fokus `Tab`, *drag-and-drop* lintas panel, serta pintasan cepat **Copy ke Split (`F5`)** dan **Move ke Split (`F6`)**.
+- **Thumbnail, Media & Metadata Freedesktop:**
+  - Pratinjau halaman pertama PDF (`pdftoppm`) dan frame video (`ffmpeg`) dengan cache SQLite LRU terbatas.
+  - Inspeksi codec, resolusi, dan durasi audio/video (`ffprobe`).
+  - Dukungan atribut `xattr` + SQLite WAL untuk **5-Star Rating** (`user.baloo.rating`), **Tags** (`user.xdg.tags`), dan **Comment** (`user.xdg.comment`).
+- **Pencarian Asinkron Multi-Backend (`Ctrl+F`):** Pemindaian direktori non-blocking, indeks SQLite *on-demand* (tanpa daemon latar belakang), integrasi `plocate`/`locate` opsional, pencarian isi teks (*grep*), serta filter Tag/Rating.
+- **Arsip Multi-Format Aman:** Buat, pratinjau, dan ekstrak `.zip`, `.tar`, `.tar.gz`, `.tar.zst`, `.tar.xz`, dan `.7z` di background lengkap dengan proteksi anti *Zip-Slip* dan anti *symlink traversal* (`O_NOFOLLOW`).
+- **Partisi Penyimpanan & Jaringan GVFS:** Menampilkan partisi sistem/eksternal dengan indikator kapasitas, mendukung mount `sftp://`, `smb://`, `ftp://`, dan `davs://` lewat GVFS, serta integrasi Freedesktop Trash dengan fitur *Restore*.
 
 ---
 
-## Requirements
+## Persyaratan Sistem
 
-### Runtime Requirements
-- Linux desktop session (Wayland or X11) running as a regular non-root user
-- **GTK4** (`>= 4.12`), **GLib/GIO** (`>= 2.76`), **GDK-Pixbuf** (`>= 2.42`), **SQLite3** (`>= 3.40`)
-- Optional backends: `bsdtar` (`libarchive` for `.tar.xz`), `7z` (`.7z` extraction), `xdg-open`
+- Sesi desktop Linux (X11 atau Wayland) sebagai user non-root
+- **GTK 4** (`>= 4.6`), **GLib/GIO** (`>= 2.72`), **GDK-Pixbuf** (`>= 2.42`), **SQLite 3**
+- Backend opsional: `libarchive-tools` (`bsdtar`), `7zip` / `p7zip-full`, `ffmpeg`, `poppler-utils` (`pdftoppm`), `xdg-utils`
 
-**Ubuntu 24.04+ / BANYUX OS:**
+### Instalasi Dependensi Build (MutaraOS / Ubuntu 22.04+):
+
 ```bash
-sudo apt install libgtk-4-1 libglib2.0-0t64 libgdk-pixbuf-2.0-0 libsqlite3-0 libarchive-tools xdg-utils
-```
-
-**Arch Linux:**
-```bash
-sudo pacman -S gtk4 glib2 gdk-pixbuf2 sqlite libarchive xdg-utils hicolor-icon-theme
+sudo apt update
+sudo apt install -y build-essential pkg-config libgtk-4-dev librsvg2-common dpkg-dev libarchive-tools xdg-utils cargo rustc
 ```
 
 ---
 
-## Build, Install & Uninstall
+## Cara Build, Pasang & Hapus
 
-### 1. Build Release Binary
+### 1. Build Binary Release
 ```bash
-cargo build --release -p banyux-files
-./target/release/banyux-files --doctor
+git clone git@github.com:muktiaji13/mutara-files.git
+cd mutara-files
+nice -n 10 env CARGO_BUILD_JOBS=2 cargo build --release --locked -p mutara-files
+./target/release/mutara-files --doctor
 ```
 
-### 2. Install for Current User (`~/.local`)
+### 2. Pasang ke User (`~/.local`) atau Sistem (`/usr`)
 ```bash
+# Pasang untuk user saat ini (~/.local):
 ./scripts/install.sh
-```
-Launch from your desktop application launcher (**BANYUX File Manager**) or run:
-```bash
-~/.local/bin/banyux-files
+
+# Atau bangun & pasang paket .deb sistem:
+./scripts/build-deb.sh
+sudo apt install -y ./dist/mutara-files_0.3.0_amd64.deb
 ```
 
 ### 3. Uninstall
 ```bash
 ./scripts/uninstall.sh
-# Optional: also delete ~/.config/banyux-files, ~/.local/share/banyux-files, and ~/.cache/banyux-files
+# Opsional: hapus juga konfigurasi, database metadata, dan cache thumbnail user
 ./scripts/uninstall.sh --purge-user-data
 ```
 
 ---
 
-## Documentation Index
+## Lisensi
 
-- [Project Audit & Milestone Plan](docs/PROJECT_AUDIT.md)
-- [System Architecture](docs/ARCHITECTURE.md)
-- [Feature Reference](docs/FEATURES.md)
-- [Keyboard Shortcuts](docs/SHORTCUTS.md)
-- [Security & Filesystem Hardening](docs/SECURITY.md)
-- [Measured Performance Benchmarks](docs/PERFORMANCE.md)
-- [Packaging Guide (`.deb`, `PKGBUILD`, XDG)](docs/PACKAGING.md)
-- [Release Checklist](docs/RELEASE_CHECKLIST.md)
-
----
-
-## License
-
-Original source code is licensed under **GPL-3.0-or-later** (`LICENSE`).
+Kode sumber dilisensikan di bawah **GPL-3.0-or-later** (`LICENSE`).

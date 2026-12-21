@@ -1,4 +1,4 @@
-# BANYUX File Manager: Keyboard Shortcuts
+# Mutara Files: Keyboard Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -14,7 +14,7 @@
 | `Ctrl+Shift+T` | Reopen Recently Closed Tab |
 | `Ctrl+Tab` / `Ctrl+PageDown` | Switch to Next Tab |
 | `Ctrl+Shift+Tab` / `Ctrl+PageUp` | Switch to Previous Tab |
-| `Ctrl+N` | Open New BANYUX File Manager Window |
+| `Ctrl+N` | Open New Mutara Files Window |
 | `F3` | Toggle Dual-Pane Split View |
 | `Tab` (when Split View is active) | Switch keyboard focus between Primary and Secondary split panes |
 | `F5` | Copy selected items to opposite Split Pane (or Reload when Split View is off) |
@@ -40,4 +40,4 @@
 | `Ctrl+3` | Switch to Detailed List View |
 | `Alt+Return` | Open Properties & Unix Permissions dialog for selected item |
 
-Default shortcut bindings can also be customized in `~/.config/banyux-files/config.toml` under `[shortcuts]`.
+Default shortcut bindings can also be customized in `~/.config/mutara-files/config.toml` under `[shortcuts]`.

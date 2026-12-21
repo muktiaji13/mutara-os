@@ -1,8 +1,8 @@
-# BANYUX File Manager: System Architecture
+# Mutara Files: System Architecture
 
 ## 1. Architectural Overview
 
-BANYUX File Manager (`banyux-files`, application ID `org.banyux.FileManager`) is a modular native Linux desktop file manager written in Rust (Edition 2021) using GTK4, GIO/GVFS, and WAL-mode SQLite.
+Mutara Files (`mutara-files`, application ID `org.mutara.FileManager`) is a modular native Linux desktop file manager written in Rust (Edition 2021) using GTK4, GIO/GVFS, and WAL-mode SQLite.
 
 The workspace separates filesystem/business logic from GTK4 widget presentation so that core operations remain deterministic, unit-testable without an X11/Wayland server, and non-blocking on low-end hardware.
 
@@ -10,7 +10,7 @@ The workspace separates filesystem/business logic from GTK4 widget presentation 
 banyux-file-manager/
 ├── Cargo.toml
 ├── apps/
-│   └── banyux-files/            # Binary entrypoint, non-root guard, CLI doctor/status-json, GApplication
+│   └── mutara-files/            # Binary entrypoint, non-root guard, CLI doctor/status-json, GApplication
 ├── crates/
 │   ├── files-core/              # Headless engine: config, SQLite WAL, listing, ops, trash, transfer, search, archives, preview, desktop
 │   └── files-ui/                # GTK4 presentation: 3-layer design tokens, virtualized panes, dialogs, split-pane main window
@@ -24,7 +24,7 @@ banyux-file-manager/
 
 ## 2. Core Crate (`crates/files-core`)
 
-- `config.rs`: XDG Base Directory resolution (`~/.config/banyux-files/config.toml`, `~/.local/share/banyux-files/files.db`, `~/.cache/banyux-files/thumbnails`). Uses atomic write-temp-fsync-rename persistence with symlink refusal (`O_NOFOLLOW` check) and automatic `.toml.corrupt` self-healing recovery on malformed edits.
+- `config.rs`: XDG Base Directory resolution (`~/.config/mutara-files/config.toml`, `~/.local/share/mutara-files/files.db`, `~/.cache/mutara-files/thumbnails`). Uses atomic write-temp-fsync-rename persistence with symlink refusal (`O_NOFOLLOW` check) and automatic `.toml.corrupt` self-healing recovery on malformed edits.
 - `db.rs`: WAL-mode SQLite persistence with `schema_migrations` tracking for user bookmarks, tab/split session restoration, recently closed tabs (`Ctrl+Shift+T`), recent locations (`recent://`), transfer history, and bounded LRU thumbnail cache accounting.
 - `fs_listing.rs`: Non-following `symlink_metadata` (`lstat`) inspection with broken symlink detection, special device/FIFO/socket classification, thread-safe POSIX `getpwuid_r`/`getgrgid_r` owner/group resolution, `statvfs` disk space reporting, and natural sorting.
 - `navigation.rs`: `VirtualLocation` (`Filesystem`, `Trash`, `Recent`), URI/tilde/relative path parser, breadcrumb builder, independent `PaneNavState` back/forward stacks, `TabModel` dual-pane split state, and `WorkspaceTabs` session manager.

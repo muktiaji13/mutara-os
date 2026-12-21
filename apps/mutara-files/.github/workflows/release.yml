@@ -1,9 +1,9 @@
-name: Release BANYUX File Manager
+name: Release Mutara Files
 
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]+.[0-9]+.[0-9]*"
   workflow_dispatch:
 
 permissions:
@@ -14,33 +14,59 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install GTK4 build dependencies
+      - name: Install stable Rust toolchain
         run: |
-          sudo apt-get update || sudo apt-get update --allow-releaseinfo-change || true
-          sudo apt-get install -y --no-install-recommends --fix-missing build-essential pkg-config libgtk-4-dev dpkg-dev
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+      - name: Install GTK4 & test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev librsvg2-common dpkg-dev \
+            xvfb xauth dbus-daemon dbus-x11 xdg-utils libarchive-tools \
+            zstd p7zip-full poppler-utils ffmpeg
+      - name: Check formatting & run tests
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked -p files-core
+          dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 1280x800x24" cargo test --locked -p files-ui
       - name: Build release binary & packages
         run: |
           VER="${GITHUB_REF_NAME#v}"
           if [[ -z "${VER}" || "${VER}" == "${GITHUB_REF_NAME}" ]]; then
-            VER="0.1.4"
+            VER="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
           fi
-          cargo build --release
+          CARGO_HOME_DIR="${CARGO_HOME:-${HOME}/.cargo}"
+          RUSTUP_HOME_DIR="${RUSTUP_HOME:-${HOME}/.rustup}"
+          RUSTFLAGS="--remap-path-prefix=${HOME}=~ --remap-path-prefix=${CARGO_HOME_DIR}=~/.cargo --remap-path-prefix=${RUSTUP_HOME_DIR}=~/.rustup --remap-path-prefix=${GITHUB_WORKSPACE}=." \
+            cargo build --release --locked -p mutara-files
           chmod +x scripts/*.sh
+          mkdir -p dist
           PKG_VERSION="${VER}" ./scripts/build-deb.sh
 
-          STAGE_TAR="$(mktemp -d)/banyux-files-${VER}-linux-x86_64"
+          STAGE_TAR="$(mktemp -d)/mutara-files-${VER}-linux-x86_64"
           mkdir -p "${STAGE_TAR}/target/release"
-          cp target/release/banyux-files "${STAGE_TAR}/target/release/"
+          cp target/release/mutara-files "${STAGE_TAR}/target/release/"
           cp -r scripts packaging resources README.md LICENSE "${STAGE_TAR}/" 2>/dev/null || true
-          tar -czf "dist/banyux-files-${VER}-linux-x86_64.tar.gz" -C "$(dirname "${STAGE_TAR}")" "$(basename "${STAGE_TAR}")"
-          (cd dist && sha256sum * > SHA256SUMS)
+          tar --owner=0 --group=0 -czf "dist/mutara-files-${VER}-linux-x86_64.tar.gz" -C "$(dirname "${STAGE_TAR}")" "$(basename "${STAGE_TAR}")"
+          (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS)
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            dist/*.deb
-            dist/*.tar.gz
-            dist/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" dist/*.deb dist/*.tar.gz dist/SHA256SUMS --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${TAG_NAME}" dist/*.deb dist/*.tar.gz dist/SHA256SUMS \
+              --repo "${GITHUB_REPOSITORY}" \
+              --verify-tag \
+              --title "Mutara Files ${TAG_NAME}" \
+              --generate-notes
+          fi

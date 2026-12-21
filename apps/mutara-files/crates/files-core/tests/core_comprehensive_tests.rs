@@ -574,9 +574,14 @@ fn extended_backends_pdf_video_xattr_index_7z_zstd_and_xbel() {
         assert!(out_dir.join("design_spec.md").is_file());
     }
 
-    // 4. PDF First-Page Visual Renderer Backend (`pdftoppm`)
-    let pdf_path = ws.join("sample_one_page.pdf");
-    let minimal_pdf = b"%PDF-1.4\n\
+    // 4. PDF First-Page Visual Renderer Backend (`pdftoppm`, optional runtime backend)
+    if std::process::Command::new("pdftoppm")
+        .arg("-v")
+        .output()
+        .is_ok()
+    {
+        let pdf_path = ws.join("sample_one_page.pdf");
+        let minimal_pdf = b"%PDF-1.4\n\
 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
 2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >> endobj\n\
@@ -594,54 +599,67 @@ trailer << /Size 5 /Root 1 0 R >>\n\
 startxref\n\
 296\n\
 %%EOF\n";
-    fs::write(&pdf_path, minimal_pdf).expect("write pdf");
-    let pdf_thumb = core
-        .thumbnails
-        .get_or_generate_for_category(&pdf_path, EntryCategory::Pdf, 128, 32, 128)
-        .expect("render PDF page 1 via pdftoppm");
-    assert!(pdf_thumb.is_file());
+        fs::write(&pdf_path, minimal_pdf).expect("write pdf");
+        let pdf_thumb = core
+            .thumbnails
+            .get_or_generate_for_category(&pdf_path, EntryCategory::Pdf, 128, 32, 128)
+            .expect("render PDF page 1 via pdftoppm");
+        assert!(pdf_thumb.is_file());
+    }
 
-    // 5. Video Frame Thumbnail (`ffmpeg`) + `ffprobe` Media Metadata Backend
-    let vid_path = ws.join("clip_test.mp4");
-    let ff_status = std::process::Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=blue:s=160x120:d=1",
-            "-pix_fmt",
-            "yuv420p",
-        ])
-        .arg(&vid_path)
-        .status()
-        .expect("spawn ffmpeg synthetic clip");
-    assert!(ff_status.success());
+    // 5. Video Frame Thumbnail (`ffmpeg`) + `ffprobe` Media Metadata Backend (optional runtime backend)
+    if std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok()
+        && std::process::Command::new("ffprobe")
+            .arg("-version")
+            .output()
+            .is_ok()
+    {
+        let vid_path = ws.join("clip_test.mp4");
+        let ff_status = std::process::Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=160x120:d=1",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&vid_path)
+            .status()
+            .expect("spawn ffmpeg synthetic clip");
+        assert!(ff_status.success());
 
-    let vid_info = files_core::preview::build_selection_information(
-        &vid_path,
-        true,
-        true,
-        64,
-        32,
-        128,
-        Some(&core.thumbnails),
-    )
-    .expect("build video preview");
-    match vid_info.preview {
-        Some(PreviewPayload::Media {
-            resolution,
-            thumbnail_path,
-            ..
-        }) => {
-            assert_eq!(resolution, Some((160, 120)));
-            assert!(thumbnail_path.is_some_and(|p| p.is_file()));
+        let vid_info = files_core::preview::build_selection_information(
+            &vid_path,
+            true,
+            true,
+            64,
+            32,
+            128,
+            Some(&core.thumbnails),
+        )
+        .expect("build video preview");
+        match vid_info.preview {
+            Some(PreviewPayload::Media {
+                resolution,
+                thumbnail_path,
+                ..
+            }) => {
+                assert_eq!(resolution, Some((160, 120)));
+                assert!(thumbnail_path.is_some_and(|p| p.is_file()));
+            }
+            other => {
+                panic!("expected Media preview with ffprobe resolution & frame, got {other:?}")
+            }
         }
-        other => panic!("expected Media preview with ffprobe resolution & frame, got {other:?}"),
     }
 
     // 6. Freedesktop `recently-used.xbel` & `/proc/mounts` Partitions Backend
@@ -744,10 +762,7 @@ fn test_checksum_digests_sidecar_templates_and_executable_toggle() {
     // RFC 1321 MD5 + SHA-256 test vectors
     let mut empty_md5 = files_core::checksum::Md5Hasher::new();
     empty_md5.update(b"");
-    assert_eq!(
-        empty_md5.finalize_hex(),
-        "d41d8cd98f00b204e9800998ecf8427e"
-    );
+    assert_eq!(empty_md5.finalize_hex(), "d41d8cd98f00b204e9800998ecf8427e");
 
     let fox_path = root.join("fox.txt");
     fs::write(&fox_path, b"The quick brown fox jumps over the lazy dog").expect("write fox");
@@ -784,7 +799,10 @@ fn test_checksum_digests_sidecar_templates_and_executable_toggle() {
     );
     let sh_body = fs::read_to_string(&sh_path).expect("read script");
     assert!(sh_body.starts_with("#!/usr/bin/env bash"));
-    assert_ne!(fs::metadata(&sh_path).unwrap().permissions().mode() & 0o111, 0);
+    assert_ne!(
+        fs::metadata(&sh_path).unwrap().permissions().mode() & 0o111,
+        0
+    );
 
     let cleared = files_core::ops::toggle_executable_bit(&sh_path, false).expect("-x");
     assert_eq!(cleared & 0o111, 0);

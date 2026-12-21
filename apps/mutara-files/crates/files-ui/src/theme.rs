@@ -10,8 +10,6 @@ use std::fs;
 use std::path::Path;
 
 const SYSTEM_TOKENS_CSS_PATH: &str = "/usr/share/mutara/design-system/tokens.css";
-const BUILD_TOKENS_CSS_PATH: &str =
-    "/mnt/hdd/home/mukti/.cache/mutara-build/design-out/usr/share/mutara/design-system/tokens.css";
 
 // Compile-time fallback synchronized with `design-system/tokens.json` (used only before OS install).
 const FALLBACK_MUTARA_TOKENS_CSS: &str = r#"
@@ -711,11 +709,9 @@ fn load_centralized_tokens_css() -> String {
             return txt;
         }
     }
-    for candidate in [SYSTEM_TOKENS_CSS_PATH, BUILD_TOKENS_CSS_PATH] {
-        if Path::new(candidate).is_file() {
-            if let Ok(txt) = fs::read_to_string(candidate) {
-                return txt;
-            }
+    if Path::new(SYSTEM_TOKENS_CSS_PATH).is_file() {
+        if let Ok(txt) = fs::read_to_string(SYSTEM_TOKENS_CSS_PATH) {
+            return txt;
         }
     }
     FALLBACK_MUTARA_TOKENS_CSS.to_string()

@@ -688,7 +688,8 @@ fn run_mutara_design_system_geometry_suite(base_tmp: &Path, workspace: &Path) {
     let pb = gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 1200, 300)
         .expect("alloc test pixbuf");
     pb.fill(0x2563_EBFF);
-    pb.savev(&wide_png, "png", &[]).expect("save wide banner png");
+    pb.savev(&wide_png, "png", &[])
+        .expect("save wide banner png");
 
     let app = Application::builder()
         .application_id("org.mutara.FileManager.DesignSystemQa")
@@ -732,8 +733,8 @@ fn run_mutara_design_system_geometry_suite(base_tmp: &Path, workspace: &Path) {
         );
 
         // 3. Compact status-bar zoom buttons (<= 24px height, SVG icon buttons, not giant text)
-        let zoom_in = find_button_by_tooltip(gtk_win, "Increase Icon Size")
-            .expect("zoom-in status button");
+        let zoom_in =
+            find_button_by_tooltip(gtk_win, "Increase Icon Size").expect("zoom-in status button");
         assert!(
             zoom_in.has_css_class("mutara-zoom-btn"),
             "Status bar zoom buttons must carry .mutara-zoom-btn compact styling"
@@ -746,14 +747,17 @@ fn run_mutara_design_system_geometry_suite(base_tmp: &Path, workspace: &Path) {
         // 4. Right inspector panel must contain a ScrolledWindow ancestor above Save Metadata
         win.select_first_item();
         pump_events_for(100);
-        let info_panel = find_widget_with_css(gtk_win, "bx-info-panel")
-            .expect("Inspector panel widget");
+        let info_panel =
+            find_widget_with_css(gtk_win, "bx-info-panel").expect("Inspector panel widget");
         let mut inner = Vec::new();
         collect_widgets(&info_panel, &mut inner);
         let has_scrolled = inner
             .iter()
             .any(|w| w.downcast_ref::<gtk4::ScrolledWindow>().is_some());
-        assert!(has_scrolled, "Inspector must wrap content in gtk4::ScrolledWindow");
+        assert!(
+            has_scrolled,
+            "Inspector must wrap content in gtk4::ScrolledWindow"
+        );
 
         // 5. All icon grid frames must clamp within 64x64 logical icon frame
         let mut all_w = Vec::new();
@@ -768,8 +772,16 @@ fn run_mutara_design_system_geometry_suite(base_tmp: &Path, workspace: &Path) {
         );
         for f in frames {
             assert_eq!(f.width_request(), 64, "Icon frame width_request must be 64");
-            assert_eq!(f.height_request(), 64, "Icon frame height_request must be 64");
-            assert_eq!(f.width(), 64, "Allocated icon frame width must stay 64 even for wide banners");
+            assert_eq!(
+                f.height_request(),
+                64,
+                "Icon frame height_request must be 64"
+            );
+            assert_eq!(
+                f.width(),
+                64,
+                "Allocated icon frame width must stay 64 even for wide banners"
+            );
             assert_eq!(f.height(), 64, "Allocated icon frame height must stay 64");
         }
 
@@ -778,7 +790,10 @@ fn run_mutara_design_system_geometry_suite(base_tmp: &Path, workspace: &Path) {
     });
 
     app.run_with_args::<&str>(&[]);
-    assert!(passed.get(), "Mutara Design System geometry suite did not complete");
+    assert!(
+        passed.get(),
+        "Mutara Design System geometry suite did not complete"
+    );
 }
 
 fn main() {
@@ -1073,8 +1088,10 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
                 2,
                 "Selection of 2 adjacent items must survive background FileMonitor directory refresh"
             );
-            let shot_dir = Path::new("/mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots");
-            let _ = fs::create_dir_all(shot_dir);
+            let shot_dir = std::env::var_os("MUTARA_QA_SCREENSHOT_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::env::temp_dir().join("mutara-files-qa"));
+            let _ = fs::create_dir_all(&shot_dir);
             let shot_path = shot_dir.join("v020-files-ux.png");
             let _ = fs::remove_file(&shot_path);
             let paintable = gtk4::WidgetPaintable::new(Some(&app_win));
@@ -1205,5 +1222,8 @@ fn run_v020_scroll_preservation_suite(base: &Path) {
     });
 
     app.run_with_args::<&str>(&[]);
-    assert!(passed.get(), "v0.2.0 scroll preservation suite did not complete");
+    assert!(
+        passed.get(),
+        "v0.2.0 scroll preservation suite did not complete"
+    );
 }

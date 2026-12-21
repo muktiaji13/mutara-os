@@ -33,7 +33,12 @@ fn is_raster_image_extension(path: &std::path::Path) -> Option<String> {
     path.extension()
         .and_then(|s| s.to_str())
         .map(|s| s.to_ascii_lowercase())
-        .filter(|ext| matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "ico"))
+        .filter(|ext| {
+            matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "ico"
+            )
+        })
 }
 
 fn encode_single_image_png_bytes(path: &std::path::Path) -> Option<glib::Bytes> {
@@ -240,7 +245,10 @@ pub fn clipboard_has_pasteable_content(has_internal: bool) -> bool {
         || formats.contain_mime_type("image/png")
 }
 
-pub fn save_texture_to_png_file(texture: &gdk::Texture, dest_dir: &Path) -> Result<PathBuf, String> {
+pub fn save_texture_to_png_file(
+    texture: &gdk::Texture,
+    dest_dir: &Path,
+) -> Result<PathBuf, String> {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -279,11 +287,7 @@ mod tests {
         fs::create_dir_all(&child).expect("mkdir");
         fs::write(&other, b"hi").expect("write");
 
-        let filtered = filter_valid_drop_sources(
-            vec![parent.clone(), other.clone()],
-            &child,
-            true,
-        );
+        let filtered = filter_valid_drop_sources(vec![parent.clone(), other.clone()], &child, true);
         assert_eq!(filtered, vec![other]);
     }
 }

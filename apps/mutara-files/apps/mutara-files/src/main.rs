@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukti
 //
-// BANYUX File Manager (`banyux-files` / `org.banyux.FileManager`)
-// Native Linux Rust + GTK4 desktop file manager inspired by KDE Dolphin.
+// Mutara Files (`mutara-files` / `org.mutara.FileManager`)
+// Native Linux Rust + GTK4 desktop file manager for MutaraOS.
 
 use files_core::config::{AppPaths, ViewMode};
 use files_core::desktop::{discover_standard_places, resolve_terminal_executable};
