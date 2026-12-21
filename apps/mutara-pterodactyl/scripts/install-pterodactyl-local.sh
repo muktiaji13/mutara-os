@@ -38,10 +38,24 @@ cat > /etc/apt/sources.list.d/docker-jammy.list <<'EOF'
 deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu jammy stable
 EOF
 
+cat > /etc/apt/preferences.d/99-mutara-multiarch-ppa-guard <<'EOF'
+Package: libgd3 libgd3:i386
+Pin: release o=Ubuntu
+Pin-Priority: 1001
+
+Package: *
+Pin: release o=LP-PPA-ondrej-php
+Pin-Priority: 100
+
+Package: php*
+Pin: release o=LP-PPA-ondrej-php
+Pin-Priority: 500
+EOF
+
 echo "=== [2/7] Installing PHP 8.3, MariaDB, Redis, Nginx & Docker CE ==="
 apt-get update
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
-  php8.3 php8.3-common php8.3-cli php8.3-gd php8.3-mysql php8.3-mbstring \
+  php8.3 php8.3-common php8.3-cli php8.3-mysql php8.3-mbstring \
   php8.3-bcmath php8.3-xml php8.3-fpm php8.3-curl php8.3-zip php8.3-intl \
   mariadb-server redis-server nginx cron \
   docker-ce docker-ce-cli containerd.io
