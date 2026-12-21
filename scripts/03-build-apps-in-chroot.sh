@@ -45,6 +45,7 @@ cleanup_task7() {
     "${SQUASHFS_ROOT}/mnt/src-greeter" \
     "${SQUASHFS_ROOT}/mnt/src-files" \
     "${SQUASHFS_ROOT}/mnt/src-control-center" \
+    "${SQUASHFS_ROOT}/mnt/src-remote" \
     "${SQUASHFS_ROOT}/mnt/src-rustgravity" 2>/dev/null || true
 }
 trap cleanup_task7 EXIT INT TERM
@@ -59,6 +60,7 @@ mkdir -p \
   "${SQUASHFS_ROOT}/mnt/src-greeter" \
   "${SQUASHFS_ROOT}/mnt/src-files" \
   "${SQUASHFS_ROOT}/mnt/src-control-center" \
+  "${SQUASHFS_ROOT}/mnt/src-remote" \
   "${SQUASHFS_ROOT}/mnt/src-rustgravity"
 
 mount --bind -o ro "${HOST_RUSTUP_TOOLCHAIN}" "${SQUASHFS_ROOT}/mnt/rust-toolchain"
@@ -67,6 +69,7 @@ mount --bind "${JAMMY_CARGO_TARGET}" "${SQUASHFS_ROOT}/mnt/cargo-target"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-greeter" "${SQUASHFS_ROOT}/mnt/src-greeter"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-files" "${SQUASHFS_ROOT}/mnt/src-files"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-control-center" "${SQUASHFS_ROOT}/mnt/src-control-center"
+mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-remote" "${SQUASHFS_ROOT}/mnt/src-remote"
 mount --bind -o ro "${RUSTGRAVITY_SRC}" "${SQUASHFS_ROOT}/mnt/src-rustgravity"
 
 log_info "1/3 Installing temporary -dev headers & compiling native Jammy (glibc 2.35) binaries (thermal-safe -j 1)..."
@@ -104,10 +107,24 @@ if [[ -f /usr/share/applications/blueman-adapters.desktop ]]; then
   sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth adapters|' /usr/share/applications/blueman-adapters.desktop || true
 fi
 
+# Ensure Mutara Remote runtime libraries exist before snapshot & -dev cleanup
+MISSING_REMOTE_RUNTIME=()
+for rt_pkg in libopenh264-6 libturbojpeg libzstd1 libsecret-1-0 libsecret-tools libx11-6 libxext6 libxdamage1 libxfixes3 libxrandr2 libxtst6; do
+  if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
+    MISSING_REMOTE_RUNTIME+=("${rt_pkg}")
+  fi
+done
+if (( ${#MISSING_REMOTE_RUNTIME[@]} > 0 )); then
+  apt-get update
+  apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_REMOTE_RUNTIME[@]}"
+fi
+
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
   libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libsoup-3.0-0 librsvg2-2 librsvg2-common \
+  libopenh264-6 libturbojpeg libzstd1 libsecret-1-0 libsecret-tools \
+  libx11-6 libxext6 libxdamage1 libxfixes3 libxrandr2 libxtst6 \
   bluez blueman rfkill \
   build-essential pkg-config >/dev/null
 
@@ -117,7 +134,9 @@ dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-before-dev
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   libgtk-3-dev libgtk-4-dev liblightdm-gobject-1-dev \
   libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev \
-  librsvg2-dev libssl-dev
+  librsvg2-dev libssl-dev \
+  libopenh264-dev libturbojpeg0-dev libzstd-dev libsecret-1-dev \
+  libx11-dev libxext-dev libxdamage-dev libxfixes-dev libxrandr-dev libxtst-dev
 
 rustc --version
 cargo --version
@@ -182,6 +201,28 @@ StartupNotify=true
 Categories=Development;Utility;
 DESK_EOF
 chmod 0644 /usr/share/applications/rustgravity.desktop
+
+# 5. Compile Mutara Remote v0.3.0 (Host service + CLI + Pure-Rust GTK 4.6 client)
+nice -n 10 cargo build -j 1 --offline --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-host --bins || \
+  nice -n 10 cargo build -j 1 --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-host --bins
+nice -n 10 cargo build -j 1 --offline --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-client --bins --features gtk-ui || \
+  nice -n 10 cargo build -j 1 --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-client --bins --features gtk-ui
+
+strip --strip-unneeded \
+  /mnt/cargo-target/release/mutara-remote-host \
+  /mnt/cargo-target/release/mutara-remote \
+  /mnt/cargo-target/release/mutara-remote-gtk || true
+
+install -D -m 0755 /mnt/cargo-target/release/mutara-remote-host /usr/bin/mutara-remote-host
+install -D -m 0755 /mnt/cargo-target/release/mutara-remote /usr/bin/mutara-remote
+install -D -m 0755 /mnt/cargo-target/release/mutara-remote-gtk /usr/bin/mutara-remote-gtk
+install -D -m 0644 /mnt/src-remote/packaging/systemd/mutara-remote-host.service /usr/lib/systemd/user/mutara-remote-host.service
+install -D -m 0644 /mnt/src-remote/apps/desktop-client/resources/org.mutara.Remote.desktop /usr/share/applications/org.mutara.Remote.desktop
+sed -i \
+  -e 's|^Exec=.*|Exec=/usr/bin/mutara-remote-gtk|' \
+  -e 's|^TryExec=.*|TryExec=/usr/bin/mutara-remote-gtk|' \
+  /usr/share/applications/org.mutara.Remote.desktop
+cp -a --no-preserve=ownership /mnt/src-remote/apps/desktop-client/resources/icons/hicolor/. /usr/share/icons/hicolor/
 
 # Purge temporary -dev header packages added in this step
 dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-after-dev

@@ -1,0 +1,14 @@
+[Unit]
+Description=Mutara Remote Host Service (User Session)
+Documentation=https://github.com/muktiaji13/mutara-os
+After=network-online.target graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/mutara-remote-host serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

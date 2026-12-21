@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Mutara Remote
+GenericName=Remote Shell & Desktop Access
+Comment=Lightweight TLS 1.3 mutual-authenticated remote shell, desktop viewer, and file transfer
+Exec=mutara-remote-gtk
+TryExec=mutara-remote-gtk
+Icon=org.mutara.Remote
+Terminal=false
+Categories=Network;RemoteAccess;System;GTK;
+Keywords=remote;desktop;shell;terminal;ssh;vpn;wireguard;tailscale;mutara;
+StartupNotify=true
+StartupWMClass=org.mutara.Remote

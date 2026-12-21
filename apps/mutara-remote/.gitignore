@@ -1,0 +1,12 @@
+/target/
+*.deb
+*.tar.gz
+*.pkg.tar.*
+*.part.*
+.superpowers/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/app/src/main/jniLibs/
+/dist/
