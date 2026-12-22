@@ -1,5 +1,5 @@
 [Default Applications]
-inode/directory=org.mutara.FileManager.desktop;
+inode/directory=org.kde.dolphin.desktop;
 text/html=firefox.desktop;
 x-scheme-handler/http=firefox.desktop;
 x-scheme-handler/https=firefox.desktop;
@@ -13,7 +13,7 @@ application/x-winexe=mutara-exe-launcher.desktop;
 application/x-msi=mutara-exe-launcher.desktop;
 
 [Added Associations]
-inode/directory=org.mutara.FileManager.desktop;thunar.desktop;
+inode/directory=org.kde.dolphin.desktop;
 application/vnd.android.package-archive=mutara-apk-installer.desktop;
 application/x-ms-dos-executable=mutara-exe-launcher.desktop;
 application/x-msdownload=mutara-exe-launcher.desktop;

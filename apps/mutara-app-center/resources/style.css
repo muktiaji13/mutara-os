@@ -1,0 +1,347 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Mutara App Center (org.mutara.AppCenter) - Centralized Mutara Slate Design System */
+
+window.mutara-appcenter-window {
+    background-color: @bg_primary;
+    color: @fg_primary;
+    font-size: 13px;
+}
+
+.mc-sidebar {
+    background-color: @bg_primary;
+    color: @fg_primary;
+    border-right: 1px solid @border_subtle;
+    padding: 12px 10px;
+}
+
+.mc-workspace {
+    background-color: @bg_surface;
+    color: @fg_primary;
+}
+
+.mc-topbar {
+    background-color: @bg_surface;
+    border-bottom: 1px solid @border_subtle;
+    padding: 8px 16px;
+    min-height: 48px;
+}
+
+.mc-brand-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: @fg_primary;
+}
+
+.mc-brand-sub {
+    font-size: 11px;
+    font-weight: 600;
+    color: @accent_secondary;
+}
+
+.mc-page-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: @fg_primary;
+}
+
+.mc-section-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: @fg_primary;
+}
+
+.mc-card-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: @fg_primary;
+}
+
+.mc-muted {
+    font-size: 12px;
+    color: @fg_secondary;
+}
+
+.mc-meta {
+    font-size: 11px;
+    color: @fg_disabled;
+}
+
+/* Sidebar Navigation Buttons (strict uniform 34px height, zero border bleed) */
+button.mc-nav-btn {
+    background-image: none;
+    background-color: transparent;
+    color: @fg_secondary;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+button.mc-nav-btn:hover {
+    background-color: @bg_hover;
+    border-color: @border_subtle;
+    color: @fg_primary;
+}
+
+button.mc-nav-btn.active-nav {
+    background-color: @bg_elevated;
+    color: @fg_primary;
+    border: 1px solid @border_control;
+    border-left: 3px solid @accent_primary;
+    font-weight: 600;
+}
+
+.mc-nav-pill {
+    background-color: alpha(@accent_primary, 0.22);
+    color: @accent_secondary;
+    border: 1px solid alpha(@accent_secondary, 0.35);
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+/* Cards */
+.mc-card {
+    background-color: @bg_elevated;
+    border: 1px solid @border_subtle;
+    border-radius: 8px;
+    padding: 12px 14px;
+}
+
+.mc-monogram-tile {
+    background-color: @bg_surface;
+    border: 1px solid @border_control;
+    border-radius: 8px;
+}
+
+.mc-monogram-letter {
+    font-size: 16px;
+    font-weight: 700;
+    color: @accent_secondary;
+}
+
+/* Category Chip Buttons (uniform 32px height) */
+button.mc-chip-btn {
+    background-image: none;
+    background-color: @bg_elevated;
+    color: @fg_secondary;
+    border: 1px solid @border_subtle;
+    border-radius: 8px;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+button.mc-chip-btn:hover {
+    background-color: @bg_hover;
+    border-color: @border_control;
+    color: @fg_primary;
+}
+
+button.mc-chip-btn.active-chip {
+    background-color: @accent_subtle;
+    border-color: @accent_primary;
+    color: @fg_primary;
+    font-weight: 600;
+}
+
+/* Standard 32px Action Buttons */
+button.mc-btn {
+    background-image: none;
+    background-color: @bg_hover;
+    color: @fg_primary;
+    border: 1px solid @border_control;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.mc-btn:hover {
+    background-color: @bg_active;
+    border-color: @fg_secondary;
+}
+
+button.mc-btn-primary {
+    background-image: none;
+    background-color: @accent_primary;
+    color: @fg_on_accent;
+    border: 1px solid @accent_primary_hover;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.mc-btn-primary:hover {
+    background-color: @accent_primary_hover;
+}
+
+button.mc-btn-primary:disabled {
+    background-color: @bg_hover;
+    border-color: @border_subtle;
+    color: @fg_disabled;
+}
+
+button.mc-btn-danger {
+    background-image: none;
+    background-color: @danger_color;
+    color: @fg_on_accent;
+    border: 1px solid @danger_hover;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.mc-btn-danger:hover {
+    background-color: @danger_hover;
+}
+
+button.mc-btn-ghost {
+    background-image: none;
+    background-color: transparent;
+    color: @fg_secondary;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+button.mc-btn-ghost:hover {
+    background-color: @bg_hover;
+    color: @fg_primary;
+}
+
+button.mc-queue-pill {
+    background-image: none;
+    background-color: alpha(@accent_primary, 0.16);
+    color: @accent_secondary;
+    border: 1px solid @accent_primary;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.mc-queue-pill:hover {
+    background-color: alpha(@accent_primary, 0.28);
+}
+
+/* Search & Text Inputs (uniform 32px height) */
+entry.mc-entry,
+searchentry.mc-search {
+    background-image: none;
+    background-color: @bg_primary;
+    color: @fg_primary;
+    border: 1px solid @border_control;
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 10px;
+    box-shadow: none;
+}
+
+entry.mc-entry:focus-within,
+searchentry.mc-search:focus-within {
+    border-color: @border_focus;
+}
+
+/* Badges */
+.mc-badge {
+    background-color: @bg_primary;
+    color: @fg_secondary;
+    border: 1px solid @border_control;
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.mc-badge-accent {
+    background-color: alpha(@accent_primary, 0.20);
+    color: @accent_secondary;
+    border: 1px solid alpha(@accent_primary, 0.50);
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.mc-badge-success {
+    background-color: alpha(@success_color, 0.16);
+    color: #34D399;
+    border: 1px solid alpha(@success_color, 0.45);
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.mc-badge-warn {
+    background-color: alpha(@warning_color, 0.18);
+    color: #FBBF24;
+    border: 1px solid alpha(@warning_color, 0.50);
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.mc-banner {
+    background-color: alpha(@accent_primary, 0.12);
+    border: 1px solid alpha(@accent_primary, 0.42);
+    border-radius: 8px;
+    padding: 10px 14px;
+}
+
+.mc-toast-bar {
+    background-color: @bg_elevated;
+    border-bottom: 1px solid @border_control;
+    padding: 6px 16px;
+}
+
+.mc-empty-card {
+    background-color: @bg_elevated;
+    border: 1px solid @border_subtle;
+    border-radius: 8px;
+    padding: 28px 20px;
+}
+
+progressbar trough {
+    background-color: @bg_primary;
+    border-radius: 4px;
+    min-height: 8px;
+}
+
+progressbar progress {
+    background-color: @accent_primary;
+    border-radius: 4px;
+    min-height: 8px;
+}
+
+scrollbar slider {
+    background-color: @border_control;
+    border-radius: 4px;
+    min-width: 6px;
+    min-height: 24px;
+}
+
+scrollbar slider:hover {
+    background-color: @fg_disabled;
+}

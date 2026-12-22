@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Mutara App Center
+GenericName=Application Store
+Comment=Browse, search, install, and update applications for MutaraOS
+Exec=/usr/bin/mutara-app-center %f
+TryExec=/usr/bin/mutara-app-center
+Icon=org.mutara.AppCenter
+Terminal=false
+Categories=System;PackageManager;GTK;
+MimeType=application/vnd.debian.binary-package;application/x-deb;
+Keywords=mutara;store;apps;software;packages;apt;deb;flatpak;install;update;
+StartupNotify=true
+StartupWMClass=org.mutara.AppCenter

@@ -23,12 +23,13 @@ for bad_pkg in snapd gnome-shell gdm3 ubuntu-desktop libreoffice-core; do
   fi
 done
 
-# 2. Required XFCE, LightDM, GTK4, WebKit, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
+# 2. Required XFCE, LightDM, GTK4, Dolphin, qt5ct, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
 REQ_PKGS=(
   casper user-setup
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
-  thunar thunar-volman gvfs-backends lightdm calamares firefox zsh zram-tools
-  openssh-server libgtk-4-1 libwebkit2gtk-4.1-0
+  dolphin kio-extras ark breeze-icon-theme qt5ct libqt5svg5
+  gvfs-backends lightdm calamares firefox zsh zram-tools
+  openssh-server libgtk-4-1
   bluez blueman rfkill iwd
 )
 for req in "${REQ_PKGS[@]}"; do
@@ -37,6 +38,10 @@ for req in "${REQ_PKGS[@]}"; do
     exit 1
   fi
 done
+if pkg_installed "baloo-kf5"; then
+  log_err "FAIL: baloo-kf5 background indexer should be purged!"
+  exit 1
+fi
 
 if grep -q "/snap/bin/firefox" "${ROOT}/usr/bin/firefox" 2>/dev/null; then
   log_err "FAIL: /usr/bin/firefox is still Ubuntu's Snap wrapper stub!"
@@ -72,15 +77,15 @@ for p in Path(sys.argv[1]).rglob("*"):
 PY
 fi
 
-# 6. Native Jammy (glibc <= 2.35) application binaries & linkage check
+# 6. Native Jammy (glibc <= 2.35) application binaries & linkage check (minimal pre-installed base)
 for bin_rel in \
   /usr/sbin/mutara-greeter \
-  /usr/bin/mutara-files \
   /usr/bin/mutara-control-center \
   /usr/bin/mutara-tuner \
   /usr/libexec/mutara-tuner-helper \
   /usr/libexec/mutara-sysadmin-helper \
-  /usr/bin/rustgravity; do
+  /usr/bin/mutara-app-center \
+  /usr/libexec/mutara-appcenter-helper; do
   if [[ ! -x "${ROOT}${bin_rel}" ]]; then
     log_err "FAIL: ${bin_rel} missing or not executable in rootfs!"
     exit 1
@@ -103,12 +108,19 @@ PY
   fi
 done
 
+for opt_bin in /usr/bin/mutara-files /usr/bin/rustgravity /usr/bin/mutara-remote-gtk; do
+  [[ ! -e "${ROOT}${opt_bin}" ]] || { log_err "FAIL: Optional app ${opt_bin} must NOT be pre-bundled in minimal base ISO!"; exit 1; }
+done
+
 [[ -f "${ROOT}/usr/share/xgreeters/mutara-greeter.desktop" ]] || { log_err "FAIL: mutara-greeter.desktop missing"; exit 1; }
-[[ -f "${ROOT}/usr/share/applications/org.mutara.FileManager.desktop" ]] || { log_err "FAIL: org.mutara.FileManager.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" ]] || { log_err "FAIL: org.mutara.ControlCenter.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy" ]] || { log_err "FAIL: org.mutara.SystemTuner.policy missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SysAdmin.policy" ]] || { log_err "FAIL: org.mutara.SysAdmin.policy missing"; exit 1; }
-[[ -f "${ROOT}/usr/share/applications/rustgravity.desktop" ]] || { log_err "FAIL: rustgravity.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/org.mutara.AppCenter.desktop" ]] || { log_err "FAIL: org.mutara.AppCenter.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.AppCenter.policy" ]] || { log_err "FAIL: org.mutara.AppCenter.policy missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/keyrings/mutara-archive-keyring.gpg" ]] || { log_err "FAIL: mutara-archive-keyring.gpg missing"; exit 1; }
+[[ -f "${ROOT}/etc/apt/sources.list.d/mutara.list" ]] || { log_err "FAIL: mutara.list APT source missing"; exit 1; }
+[[ -f "${ROOT}/etc/xdg/kdeglobals" ]] || { log_err "FAIL: /etc/xdg/kdeglobals missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/mutara-apk-installer.desktop" ]] || { log_err "FAIL: mutara-apk-installer.desktop missing"; exit 1; }
 [[ -x "${ROOT}/usr/local/bin/mutara-bluetooth" ]] || { log_err "FAIL: mutara-bluetooth missing"; exit 1; }
 [[ -x "${ROOT}/usr/local/bin/mutara-android" ]] || { log_err "FAIL: mutara-android missing"; exit 1; }
@@ -167,6 +179,14 @@ if grep -iq "banyux" \
   log_err "FAIL: Legacy banyux string found in ControlCenter.desktop or SystemTuner.policy!"
   exit 1
 fi
+grep -q "org.kde.dolphin.desktop" "${ROOT}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" || {
+  log_err "FAIL: whiskermenu-1.rc favorites missing org.kde.dolphin.desktop!"
+  exit 1
+}
+grep -q "org.mutara.AppCenter.desktop" "${ROOT}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" || {
+  log_err "FAIL: whiskermenu-1.rc favorites missing org.mutara.AppCenter.desktop!"
+  exit 1
+}
 grep -q "org.mutara.ControlCenter.desktop" "${ROOT}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" || {
   log_err "FAIL: whiskermenu-1.rc favorites missing org.mutara.ControlCenter.desktop!"
   exit 1

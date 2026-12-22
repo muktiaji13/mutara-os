@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Compiles mutara-greeter, mutara-files, mutara-control-center (+ mutara-tuner & mutara-tuner-helper),
-# and unmodified RustGravity v0.1.3 natively inside the Jammy (glibc 2.35) chroot.
+# Compiles mutara-greeter, mutara-control-center (+ mutara-tuner, mutara-tuner-helper, mutara-sysadmin-helper),
+# and mutara-app-center (+ mutara-appcenter-helper) natively inside the Jammy (glibc 2.35) chroot.
+# Optional apps (mutara-files, mutara-remote, mutara-pterodactyl, rust-gravity) are delivered on demand via Mutara App Center / APT repo.
 # Thermal-safe single-core mode (CARGO_BUILD_JOBS=1, nice -n 10) for Celeron N4020.
 # Usage: sudo bash scripts/03-build-apps-in-chroot.sh [--with-agy]
 set -euo pipefail
@@ -26,14 +27,13 @@ done
 
 SQUASHFS_ROOT="${MUTARA_BUILD_ROOT}/squashfs-root"
 JAMMY_CARGO_TARGET="${MUTARA_BUILD_ROOT}/cargo-target-jammy"
-RUSTGRAVITY_SRC="/mnt/hdd/home/mukti/Projects/RustGravity"
 HOST_RUSTUP_TOOLCHAIN="/home/mukti/.rustup/toolchains/stable-x86_64-unknown-linux-gnu"
 HOST_AGY_BIN="/home/mukti/.gemini/bin/agy"
 
 assert_on_hdd "${SQUASHFS_ROOT}"
 mkdir -p "${JAMMY_CARGO_TARGET}"
 
-[[ -d "${RUSTGRAVITY_SRC}/dist" ]] || { log_err "Missing prebuilt RustGravity dist/ at ${RUSTGRAVITY_SRC}/dist"; exit 1; }
+[[ -d "${MUTARA_REPO_ROOT}/apps/mutara-app-center" ]] || { log_err "Missing mutara-app-center source at ${MUTARA_REPO_ROOT}/apps/mutara-app-center"; exit 1; }
 [[ -d "${HOST_RUSTUP_TOOLCHAIN}/bin" ]] || { log_err "Missing host rustup toolchain at ${HOST_RUSTUP_TOOLCHAIN}"; exit 1; }
 
 cleanup_task7() {
@@ -43,10 +43,8 @@ cleanup_task7() {
     "${SQUASHFS_ROOT}/mnt/cargo-home" \
     "${SQUASHFS_ROOT}/mnt/cargo-target" \
     "${SQUASHFS_ROOT}/mnt/src-greeter" \
-    "${SQUASHFS_ROOT}/mnt/src-files" \
-    "${SQUASHFS_ROOT}/mnt/src-control-center" \
-    "${SQUASHFS_ROOT}/mnt/src-remote" \
-    "${SQUASHFS_ROOT}/mnt/src-rustgravity" 2>/dev/null || true
+    "${SQUASHFS_ROOT}/mnt/src-app-center" \
+    "${SQUASHFS_ROOT}/mnt/src-control-center" 2>/dev/null || true
 }
 trap cleanup_task7 EXIT INT TERM
 
@@ -58,19 +56,15 @@ mkdir -p \
   "${SQUASHFS_ROOT}/mnt/cargo-home" \
   "${SQUASHFS_ROOT}/mnt/cargo-target" \
   "${SQUASHFS_ROOT}/mnt/src-greeter" \
-  "${SQUASHFS_ROOT}/mnt/src-files" \
-  "${SQUASHFS_ROOT}/mnt/src-control-center" \
-  "${SQUASHFS_ROOT}/mnt/src-remote" \
-  "${SQUASHFS_ROOT}/mnt/src-rustgravity"
+  "${SQUASHFS_ROOT}/mnt/src-app-center" \
+  "${SQUASHFS_ROOT}/mnt/src-control-center"
 
 mount --bind -o ro "${HOST_RUSTUP_TOOLCHAIN}" "${SQUASHFS_ROOT}/mnt/rust-toolchain"
 mount --bind "${CARGO_HOME}" "${SQUASHFS_ROOT}/mnt/cargo-home"
 mount --bind "${JAMMY_CARGO_TARGET}" "${SQUASHFS_ROOT}/mnt/cargo-target"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-greeter" "${SQUASHFS_ROOT}/mnt/src-greeter"
-mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-files" "${SQUASHFS_ROOT}/mnt/src-files"
+mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-app-center" "${SQUASHFS_ROOT}/mnt/src-app-center"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-control-center" "${SQUASHFS_ROOT}/mnt/src-control-center"
-mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-remote" "${SQUASHFS_ROOT}/mnt/src-remote"
-mount --bind -o ro "${RUSTGRAVITY_SRC}" "${SQUASHFS_ROOT}/mnt/src-rustgravity"
 
 log_info "1/3 Installing temporary -dev headers & compiling native Jammy (glibc 2.35) binaries (thermal-safe -j 1)..."
 chroot "${SQUASHFS_ROOT}" /bin/bash -euxo pipefail <<'CHROOT_BUILD_EOF'
@@ -107,24 +101,10 @@ if [[ -f /usr/share/applications/blueman-adapters.desktop ]]; then
   sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth adapters|' /usr/share/applications/blueman-adapters.desktop || true
 fi
 
-# Ensure Mutara Remote runtime libraries exist before snapshot & -dev cleanup
-MISSING_REMOTE_RUNTIME=()
-for rt_pkg in libopenh264-6 libturbojpeg libzstd1 libsecret-1-0 libsecret-tools libx11-6 libxext6 libxdamage1 libxfixes3 libxrandr2 libxtst6; do
-  if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
-    MISSING_REMOTE_RUNTIME+=("${rt_pkg}")
-  fi
-done
-if (( ${#MISSING_REMOTE_RUNTIME[@]} > 0 )); then
-  apt-get update
-  apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_REMOTE_RUNTIME[@]}"
-fi
-
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
-  libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libsoup-3.0-0 librsvg2-2 librsvg2-common \
-  libopenh264-6 libturbojpeg libzstd1 libsecret-1-0 libsecret-tools \
-  libx11-6 libxext6 libxdamage1 libxfixes3 libxrandr2 libxtst6 \
+  librsvg2-2 librsvg2-common \
   bluez blueman rfkill \
   build-essential pkg-config >/dev/null
 
@@ -133,10 +113,7 @@ dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-before-dev
 
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   libgtk-3-dev libgtk-4-dev liblightdm-gobject-1-dev \
-  libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev \
-  librsvg2-dev libssl-dev \
-  libopenh264-dev libturbojpeg0-dev libzstd-dev libsecret-1-dev \
-  libx11-dev libxext-dev libxdamage-dev libxfixes-dev libxrandr-dev libxtst-dev
+  librsvg2-dev libssl-dev
 
 rustc --version
 cargo --version
@@ -149,12 +126,20 @@ install -D -m 0755 /tmp/greeter-out/mutara-greeter /usr/sbin/mutara-greeter
 install -D -m 0644 /mnt/src-greeter/mutara-greeter.desktop /usr/share/xgreeters/mutara-greeter.desktop
 rm -rf /tmp/greeter-out
 
-# 2. Compile mutara-files v0.2.0 (Rust + GTK 4.6)
-nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files || \
-  nice -n 10 cargo build -j 1 --release --manifest-path /mnt/src-files/Cargo.toml --bin mutara-files
-strip /mnt/cargo-target/release/mutara-files || true
-install -D -m 0755 /mnt/cargo-target/release/mutara-files /usr/bin/mutara-files
-install -D -m 0644 /mnt/src-files/packaging/org.mutara.FileManager.desktop /usr/share/applications/org.mutara.FileManager.desktop
+# 2. Compile mutara-app-center v0.3.0 + mutara-appcenter-helper (Pure Rust + GTK 4.6)
+nice -n 10 cargo build -j 1 --offline --release --no-default-features --locked --manifest-path /mnt/src-app-center/Cargo.toml --bins || \
+  nice -n 10 cargo build -j 1 --release --no-default-features --locked --manifest-path /mnt/src-app-center/Cargo.toml --bins
+strip --strip-unneeded \
+  /mnt/cargo-target/release/mutara-app-center \
+  /mnt/cargo-target/release/mutara-appcenter-helper || true
+install -D -m 0755 /mnt/cargo-target/release/mutara-app-center /usr/bin/mutara-app-center
+install -D -m 0755 /mnt/cargo-target/release/mutara-appcenter-helper /usr/libexec/mutara-appcenter-helper
+install -D -m 0644 /mnt/src-app-center/catalog/apps.json /usr/share/mutara-app-center/catalog/apps.json
+install -D -m 0644 /mnt/src-app-center/packaging/polkit/org.mutara.AppCenter.policy \
+  /usr/share/polkit-1/actions/org.mutara.AppCenter.policy
+install -D -m 0644 /mnt/src-app-center/data/org.mutara.AppCenter.desktop \
+  /usr/share/applications/org.mutara.AppCenter.desktop
+cp -a --no-preserve=ownership /mnt/src-app-center/data/icons/hicolor/. /usr/share/icons/hicolor/
 
 # 3. Compile mutara-control-center v0.3.0 + mutara-tuner + mutara-tuner-helper + mutara-sysadmin-helper (Rust + GTK 4.6)
 nice -n 10 cargo build -j 1 --offline --release --manifest-path /mnt/src-control-center/Cargo.toml --bin mutara-control-center || \
@@ -183,46 +168,16 @@ install -D -m 0644 /mnt/src-control-center/packaging/polkit/org.mutara.SysAdmin.
   /usr/share/polkit-1/actions/org.mutara.SysAdmin.policy
 cp -a --no-preserve=ownership /mnt/src-control-center/resources/icons/hicolor/. /usr/share/icons/hicolor/
 
-# 4. Compile unmodified RustGravity v0.1.3 (Rust + Tauri v2 + custom-protocol)
-nice -n 10 cargo build -j 1 --offline --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml || \
-  nice -n 10 cargo build -j 1 --release --features custom-protocol --manifest-path /mnt/src-rustgravity/src-tauri/Cargo.toml
-install -D -m 0755 /mnt/cargo-target/release/rustgravity /usr/bin/rustgravity
-install -D -m 0644 /mnt/src-rustgravity/src-tauri/icons/icon.png /usr/share/pixmaps/rustgravity.png
-
-cat > /usr/share/applications/rustgravity.desktop <<'DESK_EOF'
-[Desktop Entry]
-Type=Application
-Name=RustGravity
-Comment=Lightweight Desktop UI for Google Antigravity CLI
-Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 /usr/bin/rustgravity
-Icon=rustgravity
-Terminal=false
-StartupNotify=true
-Categories=Development;Utility;
-DESK_EOF
-chmod 0644 /usr/share/applications/rustgravity.desktop
-
-# 5. Compile Mutara Remote v0.3.0 (Host service + CLI + Pure-Rust GTK 4.6 client)
-nice -n 10 cargo build -j 1 --offline --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-host --bins || \
-  nice -n 10 cargo build -j 1 --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-host --bins
-nice -n 10 cargo build -j 1 --offline --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-client --bins --features gtk-ui || \
-  nice -n 10 cargo build -j 1 --release --locked --manifest-path /mnt/src-remote/Cargo.toml -p mutara-remote-client --bins --features gtk-ui
-
-strip --strip-unneeded \
-  /mnt/cargo-target/release/mutara-remote-host \
-  /mnt/cargo-target/release/mutara-remote \
-  /mnt/cargo-target/release/mutara-remote-gtk || true
-
-install -D -m 0755 /mnt/cargo-target/release/mutara-remote-host /usr/bin/mutara-remote-host
-install -D -m 0755 /mnt/cargo-target/release/mutara-remote /usr/bin/mutara-remote
-install -D -m 0755 /mnt/cargo-target/release/mutara-remote-gtk /usr/bin/mutara-remote-gtk
-install -D -m 0644 /mnt/src-remote/packaging/systemd/mutara-remote-host.service /usr/lib/systemd/user/mutara-remote-host.service
-install -D -m 0644 /mnt/src-remote/apps/desktop-client/resources/org.mutara.Remote.desktop /usr/share/applications/org.mutara.Remote.desktop
-sed -i \
-  -e 's|^Exec=.*|Exec=/usr/bin/mutara-remote-gtk|' \
-  -e 's|^TryExec=.*|TryExec=/usr/bin/mutara-remote-gtk|' \
-  /usr/share/applications/org.mutara.Remote.desktop
-cp -a --no-preserve=ownership /mnt/src-remote/apps/desktop-client/resources/icons/hicolor/. /usr/share/icons/hicolor/
+# Remove any leftover optional apps that should be delivered via Mutara App Center / APT repo
+rm -f /usr/bin/mutara-files \
+      /usr/bin/rustgravity \
+      /usr/bin/mutara-remote-host \
+      /usr/bin/mutara-remote \
+      /usr/bin/mutara-remote-gtk \
+      /usr/share/applications/org.mutara.FileManager.desktop \
+      /usr/share/applications/rustgravity.desktop \
+      /usr/share/applications/org.mutara.Remote.desktop \
+      /usr/lib/systemd/user/mutara-remote-host.service
 
 # Purge temporary -dev header packages added in this step
 dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-after-dev

@@ -17,3 +17,4 @@ if [ -n "${HOME:-}" ]; then
   esac
   export PATH
 fi
+export QT_QPA_PLATFORMTHEME=qt5ct

@@ -1,0 +1,665 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.12.22",
+  "apps": [
+    {
+      "id": "org.mutara.ControlCenter",
+      "name": "Mutara Control Center",
+      "summary": "Centralized system settings, performance tuner, and hardware control for MutaraOS",
+      "description": "Native Rust + GTK4 system settings hub managing Mutara performance profiles, CPU/zram tuner, Bluetooth & Android/Windows runtimes, developer packs, security toolchains, and backup recovery.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "System Tools", "Utilities"],
+      "icon": "org.mutara.ControlCenter",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/mutara-system",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "mutara-control-center" },
+        { "backend": "mutara", "package_id": "mutara-control-center" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Official MutaraOS core application built with pure GTK 4.6 and Mutara Slate Design System."
+    },
+    {
+      "id": "org.mutara.AppCenter",
+      "name": "Mutara App Center",
+      "summary": "Native application store, local .deb installer, and package updater for MutaraOS",
+      "description": "Lightweight Rust + GTK4 application center uniting the Mutara Official APT Repository, Ubuntu APT sources, optional Flatpak remotes, and verified local .deb installation with PolicyKit isolation.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "System Tools", "Utilities"],
+      "icon": "org.mutara.AppCenter",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/mutara-app-center",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "mutara-app-center" },
+        { "backend": "mutara", "package_id": "mutara-app-center" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Official MutaraOS core application built with pure GTK 4.6 and Mutara Slate Design System."
+    },
+    {
+      "id": "org.kde.dolphin",
+      "name": "Dolphin",
+      "summary": "Default MutaraOS split-pane desktop file manager by KDE",
+      "description": "Feature-rich desktop file manager featuring split panes, multi-tab browsing, network kiosk KIO shares (SFTP/SMB/FTP), inline terminal panel, and bulk file operations.",
+      "developer": "KDE Community",
+      "categories": ["File Management", "Utilities"],
+      "icon": "system-file-manager",
+      "screenshots": [],
+      "homepage": "https://apps.kde.org/dolphin/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "dolphin" },
+        { "backend": "pacman", "package_id": "dolphin" },
+        { "backend": "flatpak", "package_id": "org.kde.dolphin", "remote": "flathub" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Pre-installed default file manager in MutaraOS configured with Mutara Slate Dark Qt palette."
+    },
+    {
+      "id": "org.mutara.Remote",
+      "name": "Mutara Remote",
+      "summary": "Encrypted desktop remote control, file transfer, and PTY terminal client",
+      "description": "Fast peer-to-peer remote desktop, pure-Rust VT/PTY terminal shell, SFTP-grade file transfer, and Android companion controller tailored for MutaraOS.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "Internet", "System Tools"],
+      "icon": "org.mutara.Remote",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/mutara-remote",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "mutara-remote" },
+        { "backend": "mutara", "package_id": "mutara-remote" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Optional MutaraOS module available on-demand from Mutara APT Repository."
+    },
+    {
+      "id": "org.mutara.FileManager",
+      "name": "Mutara Files",
+      "summary": "Lightweight dual-pane native Rust + GTK4 alternative file manager",
+      "description": "Compact Rust + GTK4 file manager offering F3 dual-pane split view, virtualized directory lists, Trash restoration, and Mutara Slate Dark integration.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "File Management", "Utilities"],
+      "icon": "org.mutara.FileManager",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/mutara-files",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "mutara-files" },
+        { "backend": "mutara", "package_id": "mutara-files" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Optional MutaraOS app installable anytime via Mutara App Center."
+    },
+    {
+      "id": "org.mutara.Pterodactyl",
+      "name": "Mutara Pterodactyl",
+      "summary": "Local Pterodactyl Panel and Wings daemon controller with native GTK4 UI",
+      "description": "One-click desktop controller to start, stop, monitor, and manage local Pterodactyl Panel services and optional Wings game server daemon.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "System Tools", "Development"],
+      "icon": "org.mutara.Pterodactyl",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/mutara-os",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "mutara-pterodactyl" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Requires signed Mutara APT Repository (Settings -> Enable Mutara APT Repo)."
+    },
+    {
+      "id": "com.rustgravity.app",
+      "name": "RustGravity",
+      "summary": "Ultra-lightweight desktop UI wrapper for Google Antigravity CLI",
+      "description": "Native Rust + Tauri desktop frontend providing quick session launch, monochrome icons, and token usage analytics for the agy CLI.",
+      "developer": "MutaraOS",
+      "categories": ["Mutara Ecosystem", "Development", "Productivity"],
+      "icon": "rustgravity",
+      "screenshots": [],
+      "homepage": "https://github.com/muktiaji13/rustgravity",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "rust-gravity" },
+        { "backend": "mutara", "package_id": "rust-gravity" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "Optional AI IDE companion package available from Mutara APT Repository."
+    },
+    {
+      "id": "org.mozilla.firefox",
+      "name": "Firefox",
+      "summary": "Fast, privacy-focused native .deb web browser",
+      "description": "Mozilla Firefox is a standards-compliant open-source web browser built with tracking protection, sandboxed multi-process isolation, and native .deb packaging in MutaraOS.",
+      "developer": "Mozilla",
+      "categories": ["Browser", "Internet"],
+      "icon": "firefox",
+      "screenshots": [],
+      "homepage": "https://www.mozilla.org/firefox/",
+      "license": "MPL-2.0",
+      "sources": [
+        { "backend": "apt", "package_id": "firefox" },
+        { "backend": "pacman", "package_id": "firefox" },
+        { "backend": "flatpak", "package_id": "org.mozilla.firefox", "remote": "flathub" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true,
+      "compatibility_notes": "MutaraOS uses Mozilla's native APT repository with snapd blocked."
+    },
+    {
+      "id": "org.xfce.terminal",
+      "name": "XFCE Terminal",
+      "summary": "Lightweight GTK terminal emulator pre-tuned for Mutara Slate Dark",
+      "description": "Fast, low-memory Xfce terminal emulator featuring tabs, drop-down quake mode, custom JetBrains Mono profile, and zero compositor bloat.",
+      "developer": "Xfce Team",
+      "categories": ["System Tools", "Development", "Utilities"],
+      "icon": "utilities-terminal",
+      "screenshots": [],
+      "homepage": "https://docs.xfce.org/apps/terminal/start",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "xfce4-terminal" },
+        { "backend": "pacman", "package_id": "xfce4-terminal" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.chromium.Chromium",
+      "name": "Chromium",
+      "summary": "Open-source web browser project",
+      "description": "Chromium is the open-source browser project providing fast modern web standards support and multi-process tab sandboxing.",
+      "developer": "The Chromium Authors",
+      "categories": ["Browser", "Internet"],
+      "icon": "chromium",
+      "screenshots": [],
+      "homepage": "https://www.chromium.org/Home/",
+      "license": "BSD-3-Clause",
+      "sources": [
+        { "backend": "apt", "package_id": "chromium-browser" },
+        { "backend": "pacman", "package_id": "chromium" },
+        { "backend": "flatpak", "package_id": "org.chromium.Chromium", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true,
+      "compatibility_notes": "Ubuntu default APT chromium-browser package is a Snap wrapper; prefer Flatpak if installed."
+    },
+    {
+      "id": "org.mozilla.Thunderbird",
+      "name": "Thunderbird",
+      "summary": "Open-source email, calendar, and contacts client",
+      "description": "Thunderbird makes email, RSS feeds, OpenPGP encryption, and CalDAV calendars fast and easy to manage across multiple accounts.",
+      "developer": "MZLA Technologies",
+      "categories": ["Communication", "Productivity"],
+      "icon": "thunderbird",
+      "screenshots": [],
+      "homepage": "https://www.thunderbird.net/",
+      "license": "MPL-2.0",
+      "sources": [
+        { "backend": "apt", "package_id": "thunderbird" },
+        { "backend": "pacman", "package_id": "thunderbird" },
+        { "backend": "flatpak", "package_id": "org.mozilla.Thunderbird", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.telegram.desktop",
+      "name": "Telegram Desktop",
+      "summary": "Fast open-source messaging desktop client",
+      "description": "Official native desktop client for Telegram supporting encrypted cloud sync, voice calls, and large file sharing.",
+      "developer": "Telegram Messenger",
+      "categories": ["Communication", "Internet"],
+      "icon": "telegram",
+      "screenshots": [],
+      "homepage": "https://desktop.telegram.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "telegram-desktop" },
+        { "backend": "pacman", "package_id": "telegram-desktop" },
+        { "backend": "flatpak", "package_id": "org.telegram.desktop", "remote": "flathub" }
+      ],
+      "featured": true,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.videolan.VLC",
+      "name": "VLC Media Player",
+      "summary": "Versatile multimedia player and streaming client",
+      "description": "VLC plays local audio and video formats, DVDs, Audio CDs, and network streams out of the box without external codec packs.",
+      "developer": "VideoLAN",
+      "categories": ["Multimedia"],
+      "icon": "vlc",
+      "screenshots": [],
+      "homepage": "https://www.videolan.org/vlc/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "vlc" },
+        { "backend": "pacman", "package_id": "vlc" },
+        { "backend": "flatpak", "package_id": "org.videolan.VLC", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "com.obsproject.Studio",
+      "name": "OBS Studio",
+      "summary": "Live streaming and screen recording studio",
+      "description": "Free and open-source software for high-performance video recording and live streaming with scene composition and audio mixing.",
+      "developer": "OBS Project",
+      "categories": ["Multimedia"],
+      "icon": "com.obsproject.Studio",
+      "screenshots": [],
+      "homepage": "https://obsproject.com/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "obs-studio" },
+        { "backend": "pacman", "package_id": "obs-studio" },
+        { "backend": "flatpak", "package_id": "com.obsproject.Studio", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.kde.kdenlive",
+      "name": "Kdenlive",
+      "summary": "Non-linear multi-track video editor",
+      "description": "Kdenlive is an open-source video editing suite built on MLT and FFmpeg supporting multi-track timelines, keyframes, and proxy editing.",
+      "developer": "KDE Community",
+      "categories": ["Multimedia"],
+      "icon": "kdenlive",
+      "screenshots": [],
+      "homepage": "https://kdenlive.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "kdenlive" },
+        { "backend": "pacman", "package_id": "kdenlive" },
+        { "backend": "flatpak", "package_id": "org.kde.kdenlive", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.audacityteam.Audacity",
+      "name": "Audacity",
+      "summary": "Multi-track audio editor and recorder",
+      "description": "Easy-to-use multi-track audio recorder and editor supporting WAV, FLAC, MP3, Ogg Vorbis, and LADSPA/LV2 effects.",
+      "developer": "Audacity Team",
+      "categories": ["Multimedia"],
+      "icon": "audacity",
+      "screenshots": [],
+      "homepage": "https://www.audacityteam.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "audacity" },
+        { "backend": "pacman", "package_id": "audacity" },
+        { "backend": "flatpak", "package_id": "org.audacityteam.Audacity", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.gimp.GIMP",
+      "name": "GIMP",
+      "summary": "GNU Image Manipulation Program",
+      "description": "Cross-platform image editor for photo retouching, raster graphic composition, and digital artwork authoring.",
+      "developer": "The GIMP Team",
+      "categories": ["Graphics"],
+      "icon": "gimp",
+      "screenshots": [],
+      "homepage": "https://www.gimp.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "gimp" },
+        { "backend": "pacman", "package_id": "gimp" },
+        { "backend": "flatpak", "package_id": "org.gimp.GIMP", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.inkscape.Inkscape",
+      "name": "Inkscape",
+      "summary": "Professional SVG vector graphics editor",
+      "description": "Create illustrations, icons, logos, diagrams, and technical vector art using standards-compliant Scalable Vector Graphics.",
+      "developer": "Inkscape Project",
+      "categories": ["Graphics"],
+      "icon": "inkscape",
+      "screenshots": [],
+      "homepage": "https://inkscape.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "inkscape" },
+        { "backend": "pacman", "package_id": "inkscape" },
+        { "backend": "flatpak", "package_id": "org.inkscape.Inkscape", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.blender.Blender",
+      "name": "Blender",
+      "summary": "3D modeling, animation, rendering, and compositing suite",
+      "description": "Free and open-source 3D creation pipeline covering modeling, rigging, animation, simulation, rendering, and video editing.",
+      "developer": "Blender Foundation",
+      "categories": ["Graphics", "Multimedia"],
+      "icon": "blender",
+      "screenshots": [],
+      "homepage": "https://www.blender.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "blender" },
+        { "backend": "pacman", "package_id": "blender" },
+        { "backend": "flatpak", "package_id": "org.blender.Blender", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.kde.krita",
+      "name": "Krita",
+      "summary": "Digital painting and 2D animation studio",
+      "description": "Professional free and open-source painting program designed for concept artists, illustrators, comic creators, and 2D animators.",
+      "developer": "Krita Foundation",
+      "categories": ["Graphics"],
+      "icon": "krita",
+      "screenshots": [],
+      "homepage": "https://krita.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "krita" },
+        { "backend": "pacman", "package_id": "krita" },
+        { "backend": "flatpak", "package_id": "org.kde.krita", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.libreoffice.LibreOffice",
+      "name": "LibreOffice",
+      "summary": "Complete office productivity suite (Writer, Calc, Impress)",
+      "description": "Full-featured document, spreadsheet, presentation, vector drawing, and math formula suite compatible with OpenDocument and Microsoft Office files.",
+      "developer": "The Document Foundation",
+      "categories": ["Office", "Productivity"],
+      "icon": "libreoffice-startcenter",
+      "screenshots": [],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0",
+      "sources": [
+        { "backend": "apt", "package_id": "libreoffice" },
+        { "backend": "pacman", "package_id": "libreoffice-fresh" },
+        { "backend": "flatpak", "package_id": "org.libreoffice.LibreOffice", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "com.github.xournalpp.xournalpp",
+      "name": "Xournal++",
+      "summary": "Handwriting note-taking and PDF annotation tool",
+      "description": "Fast C++ and GTK note-taking software with pressure-sensitive stylus support, LaTeX equations, and direct PDF markup.",
+      "developer": "Xournal++ Team",
+      "categories": ["Office", "Productivity", "Education"],
+      "icon": "com.github.xournalpp.xournalpp",
+      "screenshots": [],
+      "homepage": "https://xournalpp.github.io/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "xournalpp" },
+        { "backend": "pacman", "package_id": "xournalpp" },
+        { "backend": "flatpak", "package_id": "com.github.xournalpp.xournalpp", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.geany.Geany",
+      "name": "Geany",
+      "summary": "Lightweight, fast GTK programmer's editor and IDE",
+      "description": "Small and ultra-responsive native code editor ideal for low-memory laptops, offering syntax highlighting, code navigation, and build integration.",
+      "developer": "Geany Team",
+      "categories": ["Development"],
+      "icon": "geany",
+      "screenshots": [],
+      "homepage": "https://www.geany.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "geany" },
+        { "backend": "pacman", "package_id": "geany" },
+        { "backend": "flatpak", "package_id": "org.geany.Geany", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "io.neovim.nvim",
+      "name": "Neovim",
+      "summary": "Hyperextensible Vim-based text and code editor",
+      "description": "Modern refactor of Vim featuring built-in LSP client, Tree-sitter syntax parsing, and Lua scripting.",
+      "developer": "Neovim Contributors",
+      "categories": ["Development", "Utilities"],
+      "icon": "nvim",
+      "screenshots": [],
+      "homepage": "https://neovim.io/",
+      "license": "Apache-2.0",
+      "sources": [
+        { "backend": "apt", "package_id": "neovim" },
+        { "backend": "pacman", "package_id": "neovim" },
+        { "backend": "flatpak", "package_id": "io.neovim.nvim", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.stellarium.Stellarium",
+      "name": "Stellarium",
+      "summary": "Realistic 3D desktop planetarium",
+      "description": "Renders an accurate 3D sky in real time showing stars, constellations, planets, nebulae, and astronomical coordinates.",
+      "developer": "Stellarium Developers",
+      "categories": ["Education"],
+      "icon": "stellarium",
+      "screenshots": [],
+      "homepage": "https://stellarium.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "stellarium" },
+        { "backend": "pacman", "package_id": "stellarium" },
+        { "backend": "flatpak", "package_id": "org.stellarium.Stellarium", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "net.supertuxkart.SuperTuxKart",
+      "name": "SuperTuxKart",
+      "summary": "3D open-source arcade kart racing game",
+      "description": "Fun arcade kart racer featuring open-source mascots, story mode, local split-screen, and LAN/online multiplayer.",
+      "developer": "SuperTuxKart Team",
+      "categories": ["Games"],
+      "icon": "supertuxkart",
+      "screenshots": [],
+      "homepage": "https://supertuxkart.net/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "supertuxkart" },
+        { "backend": "pacman", "package_id": "supertuxkart" },
+        { "backend": "flatpak", "package_id": "net.supertuxkart.SuperTuxKart", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.gnome.DiskUtility",
+      "name": "GNOME Disks",
+      "summary": "Disk partition, SMART health, and image management utility",
+      "description": "Inspect block devices, check SMART drive health, benchmark disks, mount partitions, and flash bootable OS images.",
+      "developer": "GNOME Project",
+      "categories": ["System Tools", "Utilities"],
+      "icon": "org.gnome.DiskUtility",
+      "screenshots": [],
+      "homepage": "https://apps.gnome.org/DiskUtility/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "gnome-disk-utility" },
+        { "backend": "pacman", "package_id": "gnome-disk-utility" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "com.aristocratos.btop",
+      "name": "btop++",
+      "summary": "Resource monitor for CPU, memory, disks, network, and processes",
+      "description": "Fast, responsive terminal resource monitor written in C++ with live graphs, process filtering, and zero daemon overhead.",
+      "developer": "Jakob P. Liljenberg",
+      "categories": ["System Tools"],
+      "icon": "utilities-system-monitor",
+      "screenshots": [],
+      "homepage": "https://github.com/aristocratos/btop",
+      "license": "Apache-2.0",
+      "sources": [
+        { "backend": "apt", "package_id": "btop" },
+        { "backend": "pacman", "package_id": "btop" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.flameshot.Flameshot",
+      "name": "Flameshot",
+      "summary": "Powerful yet simple screenshot and annotation software",
+      "description": "Capture desktop regions and annotate screenshots in-place with arrows, highlights, blur/pixelation, and instant clipboard copy.",
+      "developer": "Flameshot Contributors",
+      "categories": ["Utilities", "Graphics"],
+      "icon": "org.flameshot.Flameshot",
+      "screenshots": [],
+      "homepage": "https://flameshot.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "flameshot" },
+        { "backend": "pacman", "package_id": "flameshot" },
+        { "backend": "flatpak", "package_id": "org.flameshot.Flameshot", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.keepassxc.KeePassXC",
+      "name": "KeePassXC",
+      "summary": "Offline encrypted password manager and passkey vault",
+      "description": "Store passwords, TOTP two-factor codes, and SSH keys locally in an AES-256 / ChaCha20 encrypted KDBX database with zero cloud lock-in.",
+      "developer": "KeePassXC Team",
+      "categories": ["Security", "Utilities"],
+      "icon": "keepassxc",
+      "screenshots": [],
+      "homepage": "https://keepassxc.org/",
+      "license": "GPL-3.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "keepassxc" },
+        { "backend": "pacman", "package_id": "keepassxc" },
+        { "backend": "flatpak", "package_id": "org.keepassxc.KeePassXC", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.qbittorrent.qBittorrent",
+      "name": "qBittorrent",
+      "summary": "Lightweight, ad-free BitTorrent client",
+      "description": "Clean native BitTorrent client built on libtorrent-rasterbar featuring sequential downloading, RSS feeds, and torrent search.",
+      "developer": "The qBittorrent Project",
+      "categories": ["Internet"],
+      "icon": "qbittorrent",
+      "screenshots": [],
+      "homepage": "https://www.qbittorrent.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "qbittorrent" },
+        { "backend": "pacman", "package_id": "qbittorrent" },
+        { "backend": "flatpak", "package_id": "org.qbittorrent.qBittorrent", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.remmina.Remmina",
+      "name": "Remmina",
+      "summary": "Remote desktop client supporting RDP, VNC, SPICE, and SSH",
+      "description": "GTK remote desktop client designed for system administrators and travelers working across Linux and Windows hosts.",
+      "developer": "Remmina Developers",
+      "categories": ["Internet", "System Tools"],
+      "icon": "org.remmina.Remmina",
+      "screenshots": [],
+      "homepage": "https://remmina.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "remmina" },
+        { "backend": "pacman", "package_id": "remmina" },
+        { "backend": "flatpak", "package_id": "org.remmina.Remmina", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": false,
+      "verified_metadata": true
+    },
+    {
+      "id": "org.filezillaproject.Filezilla",
+      "name": "FileZilla",
+      "summary": "Graphical FTP, FTPS, and SFTP file transfer client",
+      "description": "Cross-platform remote file management client with dual-pane directory comparison, transfer queues, and site manager.",
+      "developer": "FileZilla Project",
+      "categories": ["File Management", "Internet"],
+      "icon": "filezilla",
+      "screenshots": [],
+      "homepage": "https://filezilla-project.org/",
+      "license": "GPL-2.0-or-later",
+      "sources": [
+        { "backend": "apt", "package_id": "filezilla" },
+        { "backend": "pacman", "package_id": "filezilla" },
+        { "backend": "flatpak", "package_id": "org.filezillaproject.Filezilla", "remote": "flathub" }
+      ],
+      "featured": false,
+      "recommended": true,
+      "verified_metadata": true
+    }
+  ]
+}

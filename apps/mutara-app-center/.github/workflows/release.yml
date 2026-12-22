@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]*'
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-verify:
+    name: Verify, Test & Package (Ubuntu 22.04 Jammy amd64)
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      options: --user 0
+    permissions:
+      contents: read
+    steps:
+      - name: Install Ubuntu 22.04 base toolchain for checkout & Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            git \
+            build-essential \
+            pkg-config \
+            libgtk-4-dev \
+            librsvg2-common \
+            gtk-update-icon-cache \
+            hicolor-icon-theme \
+            gsettings-desktop-schemas \
+            fonts-dejavu-core \
+            desktop-file-utils \
+            dpkg-dev \
+            pkexec \
+            policykit-1 \
+            flatpak \
+            xvfb \
+            xauth \
+            dbus-x11
+
+      - uses: actions/checkout@v4
+
+      - name: Verify Git tag matches Cargo.toml version
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          CARGO_VER="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [[ "${TAG_NAME}" != "v${CARGO_VER}" && "${TAG_NAME}" != "v${CARGO_VER}-"* ]]; then
+            echo "Error: Tag ${TAG_NAME} != v${CARGO_VER}" >&2
+            exit 1
+          fi
+          echo "APP_VERSION=${CARGO_VER}" >> "${GITHUB_ENV}"
+
+      - name: Install stable Rust toolchain
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt,clippy
+          echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          "${HOME}/.cargo/bin/rustc" --version
+          "${HOME}/.cargo/bin/cargo" --version
+
+      - name: Format, Clippy & tests
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --locked --lib
+          cargo test --locked --test core_security_and_backend_tests
+          dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 1280x800x24" cargo test --locked --test gtk_ui_lifecycle_tests
+
+      - name: Build & verify Jammy release assets (.deb, .tar.gz, install.sh, SHA256SUMS)
+        run: |
+          bash scripts/build-release-assets.sh --out-dir target/release-assets --build
+          DEB_FILE="target/release-assets/mutara-app-center_${APP_VERSION}_amd64.deb"
+          (cd target/release-assets && sha256sum -c SHA256SUMS)
+          objdump -p target/release/mutara-app-center | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu
+          apt-get install -y "./${DEB_FILE}"
+          dpkg --verify mutara-app-center
+          desktop-file-validate /usr/share/applications/org.mutara.AppCenter.desktop
+          apt-get remove -y mutara-app-center
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutara-app-center-assets-amd64
+          path: |
+            target/release-assets/mutara-app-center_${{ env.APP_VERSION }}_amd64.deb
+            target/release-assets/mutara-app-center-linux-amd64.tar.gz
+            target/release-assets/install.sh
+            target/release-assets/INSTALL.md
+            target/release-assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-and-verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutara-app-center-assets-amd64
+          path: dist-assets
+      - name: Verify SHA256SUMS & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x dist-assets/install.sh
+          (cd dist-assets && sha256sum -c SHA256SUMS)
+          TAG_NAME="${GITHUB_REF_NAME}"
+          NOTES_FILE="packaging/release/RELEASE_NOTES_${TAG_NAME}.md"
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" dist-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+          elif [[ -f "${NOTES_FILE}" ]]; then
+            gh release create "${TAG_NAME}" dist-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --verify-tag \
+              --title "Mutara App Center ${TAG_NAME}" \
+              --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${TAG_NAME}" dist-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --verify-tag \
+              --title "Mutara App Center ${TAG_NAME}" \
+              --generate-notes
+          fi

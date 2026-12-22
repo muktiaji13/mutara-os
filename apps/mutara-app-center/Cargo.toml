@@ -1,0 +1,48 @@
+[package]
+name = "mutara-app-center"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.78"
+description = "Lightweight native GTK4 application store and package manager for MutaraOS"
+homepage = "https://github.com/muktiaji13/mutara-app-center"
+repository = "https://github.com/muktiaji13/mutara-app-center"
+license = "GPL-3.0-or-later"
+authors = ["MutaraOS Contributors"]
+default-run = "mutara-app-center"
+
+[lib]
+name = "mutara_app_center"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mutara-app-center"
+path = "src/main.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "mutara-appcenter-helper"
+path = "src/bin/mutara-appcenter-helper.rs"
+
+[[test]]
+name = "gtk_ui_lifecycle_tests"
+harness = false
+
+[features]
+default = ["gui"]
+gui = ["dep:gtk4"]
+
+[dependencies]
+gtk4 = { version = "0.9", features = ["v4_6"], optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+flate2 = "1.0"
+tar = "0.4"
+quick-xml = "0.37"
+sha2 = "0.10"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

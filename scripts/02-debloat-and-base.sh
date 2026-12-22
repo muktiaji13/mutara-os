@@ -117,12 +117,12 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-whiskermenu-plugin xfce4-terminal xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
   xfce4-screenshooter mousepad \
-  thunar thunar-volman thunar-archive-plugin file-roller \
+  dolphin kio-extras ark breeze-icon-theme qt5ct libqt5svg5 \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
   network-manager-gnome iwd pavucontrol brightnessctl \
   bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
-  libgtk-3-0 libgtk-4-1 libwebkit2gtk-4.1-0 librsvg2-common \
+  libgtk-3-0 libgtk-4-1 librsvg2-common \
   dconf-cli dconf-gsettings-backend gsettings-desktop-schemas xdg-desktop-portal xdg-desktop-portal-gtk \
   papirus-icon-theme adwaita-icon-theme-full fonts-inter fonts-jetbrains-mono fonts-dejavu-core \
   zsh zsh-autosuggestions zsh-syntax-highlighting \
@@ -145,7 +145,8 @@ sed -i 's|^#\?SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd || true
 sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf || true
 chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 
-# Disable background auto-upgrade CPU spikes on low-end hardware
+# Disable background auto-upgrade & KDE Baloo file indexer CPU spikes on low-end hardware
+apt-get purge -y baloo-kf5 2>/dev/null || true
 systemctl disable apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
 
 # Trim Ubuntu Live's 65 pre-seeded supported.d locales down to en_US.UTF-8 + id_ID.UTF-8 so Calamares locale-gen finishes in ~3s on Celeron N4020
@@ -173,7 +174,9 @@ chmod 0755 \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-bluetooth" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-android" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall"
-chmod 0644 "${SQUASHFS_ROOT}/etc/profile.d/mutara-perf.sh"
+chmod 0644 "${SQUASHFS_ROOT}/etc/profile.d/mutara-perf.sh" \
+  "${SQUASHFS_ROOT}/usr/share/keyrings/mutara-archive-keyring.gpg" \
+  "${SQUASHFS_ROOT}/etc/apt/sources.list.d/mutara.list"
 
 # Ensure XFCE system-wide fallback panel matches skel
 if [[ -d "${SQUASHFS_ROOT}/etc/xdg/xfce4/panel" ]]; then

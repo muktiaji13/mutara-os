@@ -11,7 +11,7 @@
 1. **Centralized Design System (`design-system/tokens.json` -> `build-tokens.py`)**
    - Single source of truth generating synchronized color (`#0B0F19` Deep Slate, `#111827` Surface, `#182235` Soft Navy, `#2563EB` Electric Blue, `#06B6D4` Cyan), spacing (`4px`/`8px` grid), corner-radius (`4px`/`6px`/`10px`/`12px`), flat hover-only `x` controls (`button.mutara-flat-close`), and typography (`Inter` + `JetBrains Mono`) stylesheets across the entire OS:
      - `Mutara-Dark` GTK3, GTK4, and XFWM4 window decorations
-     - `Mutara-Icons` pure-vector SVG icon theme inheriting `Papirus-Dark` (zero emojis or bitmap icons)
+     - `Mutara-Icons` pure-vector SVG icon theme inheriting `breeze-dark,Papirus-Dark,Adwaita,hicolor` (zero emojis or bitmap icons)
      - `mutara-grub` hybrid Legacy BIOS + UEFI boot menu theme
      - `mutara-plymouth` animated boot and shutdown splash screens (zero console noise)
      - `xfce4-terminal` palette and Calamares QSS graphical installer branding
@@ -26,9 +26,9 @@
        3. `Kali-Sec Packs`: 3 modular Ubuntu Jammy security packs (`sec-recon`, `sec-web`, `sec-audit`), strictly separated from Developer Toolchains.
        4. `Android (.apk)`: On-demand **Waydroid + Cage X11 Kiosk Bridge** (`android-waydroid`) + direct `.apk` installation from GUI or double-clicking `.apk` files in `Mutara Files` (`0 MB` idle RAM when stopped).
    - **Never-Auto-On Bluetooth (`/usr/local/bin/mutara-bluetooth`):** Pre-installed `bluez`, `blueman`, and `rfkill` with `bluetooth.service` disabled at boot, `AutoEnable=false`, `blueman-applet` autostart hidden (`0 MB` boot RAM), 1-click activation from `Software & Updates`, and automatic shutdown on `RAM Saver`.
-   - **Mutara Files `v0.2.0` (`/usr/bin/mutara-files`):** Native Rust + GTK `4.6` Dolphin-grade file manager with separated `8px` multi-select blue cards, auto-selection & reveal of newly pasted/auto-renamed items, dimmed `.dotfiles` (`0.58` opacity) and cut-pending items (`0.42` opacity), direct `.apk` installation handoff (`mutara-apk-installer.desktop`), and flat borderless hover-only `x` controls.
-   - **RustGravity `v0.1.3` (`/usr/bin/rustgravity`):** Lightweight native Rust + GTK4 Antigravity client pre-installed out of the box, preserving its upstream Antigravity 2.0 interior UI while framed by `Mutara-Dark` XFWM4 window borders.
-   - **Mutara Pterodactyl (`apps/mutara-pterodactyl`, `/usr/bin/mutara-pterodactyl`):** Optional zero-boot-overhead (`0 MB` idle) native Rust + GTK4 local Pterodactyl v1.11.x Panel (`http://localhost:8000`) & Wings/Docker (`localhost:8080`, SFTP `:2022`) controller with independent Panel vs. Wings lifecycle toggles.
+   - **KDE Dolphin Default File Manager (`dolphin` + `ark` + `kio-extras`):** Styled out of the box with Mutara Slate Dark (`qt5ct` + `kdeglobals`, `breeze-dark` icons, `baloo-kf5` purged for `0 MB` background indexing overhead).
+   - **Mutara App Center `v0.3.0` (`/usr/bin/mutara-app-center`, `/usr/libexec/mutara-appcenter-helper`):** Pure Rust + GTK `4.6` unified package store (Mutara Official APT Repo, Ubuntu APT, optional Flatpak, and verified local `.deb` installer) with anti-elongation Xfwm4 viewport geometry (`PolicyType::Never` horizontal scroll, `800x600` to `1920x1080`).
+   - **Official Signed Mutara APT Repository (`https://muktiaji13.github.io/mutara-apt-repo`):** Pre-configured GPG keyring (`/usr/share/keyrings/mutara-archive-keyring.gpg`) delivering optional Mutara ecosystem apps on demand (`mutara-remote`, `mutara-files`, `mutara-pterodactyl`, `rust-gravity`) so the base OS stays minimal (only `Mutara Control Center` and `Mutara App Center` pre-installed).
    - **Hardware Stability & System-Wide Dark Portal:** Out-of-the-box `iwd` wireless backend (`wpa_supplicant` masked), Realtek `rtw8821c` `24.11` firmware, `pcie_aspm.policy=performance` ACPI `_OSC` ownership, Jammy HWE `6.8.0-149-generic` kernel, and system-wide `prefer-dark` across `dconf`, `xdg-desktop-portal`, and X11 `xsettings`.
    - **Debloated Jammy Foundation & Secure-Boot-Safe UEFI Calamares Installer:** Complete purge of GNOME Shell, `gdm3`, `snapd` (blocked via `/etc/apt/preferences.d/nosnap.pref`), LibreOffice, Thunderbird, Tracker, PackageKit, Apport, and background auto-upgrade timers. Ships official Mozilla APT `.deb` Firefox, `zram` (`zstd`, 50% RAM), and **Calamares** graphical disk installer with post-`bootloader` UEFI ESP synchronization (`mutara-efi-postinstall`) for both Secure Boot ON and OFF.
 
@@ -45,19 +45,22 @@ MutaraOS/
 |   |-- boot_assets.py                 # GRUB 2 & Plymouth boot/shutdown theme generator
 |   `-- qa-gallery/gtk3_gallery.py     # Headless GTK3 component & alignment audit harness
 |-- apps/
+|   |-- mutara-app-center/             # Pure Rust + GTK 4.6 unified App Center + helper + catalog
 |   |-- mutara-control-center/         # Native Rust + GTK 4.6 11-module Control Center + Tuner + SysAdmin Helper
-|   |-- mutara-files/                  # Native Rust + GTK 4.6 Dolphin-grade file manager
+|   |-- mutara-files/                  # Optional lightweight Rust + GTK 4.6 file manager (in Mutara APT repo)
 |   |-- mutara-greeter/                # Native C + GTK3 LightDM greeter (<18 MB RAM)
-|   `-- mutara-pterodactyl/            # Native Rust + GTK 4.6 on-demand local Pterodactyl Panel & Wings controller
-|-- rootfs-overlay/                    # Declarative /etc, /usr/lib/os-release, touchpad, Bluetooth, Waydroid, Calamares
+|   |-- mutara-pterodactyl/            # Optional on-demand local Pterodactyl Panel & Wings controller (in Mutara APT repo)
+|   `-- mutara-remote/                 # Optional remote desktop & PTY client/host suite (in Mutara APT repo)
+|-- rootfs-overlay/                    # Declarative /etc, /usr/lib/os-release, Dolphin qt5ct, Mutara APT keyring, Calamares
 |-- scripts/
 |   |-- lib/common.sh                  # HDD-only storage guard (zero SSD '/' or RAM '/tmp' consumption)
 |   |-- lib/chroot-guard.sh            # Trap-safe bind-mount lifecycle & pre-pack mount safety check
 |   |-- 01-extract-iso.sh              # Extracts source Ubuntu 22.04.5 ISO, MBR/EFI blobs, and squashfs
-|   |-- 02-debloat-and-base.sh         # Purges GNOME/Snapd bloat; installs XFCE, LightDM, Firefox .deb, Zsh, BlueZ
-|   |-- 03-build-apps-in-chroot.sh     # Compiles greeter, files, control-center, tuner, sysadmin-helper & rustgravity
+|   |-- 02-debloat-and-base.sh         # Purges bloat; installs XFCE, Dolphin, qt5ct, LightDM, Firefox .deb, Zsh, BlueZ
+|   |-- 03-build-apps-in-chroot.sh     # Compiles greeter, control-center + helpers, and app-center + helper
 |   |-- 04-apply-design-system.sh      # Installs compiled tokens, Casper live hooks, Plymouth, and rebuilds initramfs
 |   |-- 05-pack-iso.sh                 # Compresses Zstd squashfs (-processors 1) & builds hybrid BIOS+UEFI ISO
+|   |-- apply-live-app-center-and-dolphin.sh # Live host setup for Mutara APT repo, Dolphin dark palette & App Center
 |   |-- 06-vm-visual-and-perf-qa.sh    # Live QEMU/KVM QMP screendump + SSH telemetry 16-frame QA suite
 |   `-- 07-vm-calamares-install-qa.sh  # Two-phase real-Calamares UEFI .qcow2 disk install & post-install boot QA
 `-- tests/                             # Automated unit, overlay, rootfs hygiene, design-token, and ISO tests

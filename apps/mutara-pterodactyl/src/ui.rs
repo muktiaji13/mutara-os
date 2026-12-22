@@ -64,8 +64,8 @@ fn register_icon_paths() {
         for candidate in [
             "/usr/share/icons/Mutara-Icons/scalable/actions",
             "/usr/share/icons/Mutara-Icons/scalable/apps",
-            "/home/mukti/Projects/MuktOS/mutara-pterodactyl/assets/icons/actions",
-            "/home/mukti/Projects/MuktOS/mutara-pterodactyl/assets/icons",
+            "assets/icons/actions",
+            "assets/icons",
         ] {
             let p = Path::new(candidate);
             if p.is_dir() {
