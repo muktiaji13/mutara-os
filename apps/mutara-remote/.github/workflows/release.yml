@@ -16,7 +16,7 @@ env:
 jobs:
   build-and-verify:
     name: Verify, Test & Package Linux (.deb)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -34,13 +34,17 @@ jobs:
           fi
           echo "APP_VERSION=${CARGO_VER}" >> "${GITHUB_ENV}"
 
-      - name: Install Ubuntu 22.04 Linux build, GTK4, X11, Codec & Xvfb dependencies
+      - name: Install Ubuntu 24.04 Linux build, GTK4, X11, Codec & Xvfb dependencies
         run: |
           sudo apt-get update || sudo apt-get update --allow-releaseinfo-change || true
           sudo apt-get install -y --no-install-recommends --fix-missing \
             build-essential \
             pkg-config \
             libgtk-4-dev \
+            librsvg2-common \
+            hicolor-icon-theme \
+            gsettings-desktop-schemas \
+            fonts-dejavu-core \
             libsecret-1-dev \
             libsecret-tools \
             libx11-dev \
@@ -117,7 +121,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: build-and-verify
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

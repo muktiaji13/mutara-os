@@ -65,7 +65,7 @@ Installed-Size: ${INSTALLED_KB}
 Depends: libc6, libgtk-4-1, libsecret-1-0, libsecret-tools, libx11-6, libxext6, libxdamage1, libxfixes3, libxrandr2, libxtst6, libopenh264-7 | libopenh264-6, libturbojpeg0 | libturbojpeg, libzstd1
 Recommends: tailscale, xclip | xsel
 Maintainer: Mukti
-Homepage: https://github.com/muktiaji13/mutara-os
+Homepage: https://github.com/muktiaji13/mutara-remote
 Description: Lightweight TLS 1.3 mutual-authenticated remote shell and desktop suite
  Mutara Remote provides encrypted Shell Only (PTY) and Desktop Mode
  (X11 MIT-SHM + XDamage + TurboJPEG/Zstd/OpenH264 + XTest) remote access over
@@ -151,7 +151,7 @@ if [[ -f "\${SELF_DIR}/scripts/install.sh" && -d "\${SELF_DIR}/target/release" ]
   exec bash "\${SELF_DIR}/scripts/install.sh" "\$@"
 fi
 
-REPO_SLUG="muktiaji13/mutara-os"
+REPO_SLUG="muktiaji13/mutara-remote"
 VER="${PKG_VER}"
 TAG="v\${VER}"
 DEB_NAME="mutara-remote_\${VER}_amd64.deb"

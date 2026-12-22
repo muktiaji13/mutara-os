@@ -1,6 +1,6 @@
 [Unit]
 Description=Mutara Remote Host Service (User Session)
-Documentation=https://github.com/muktiaji13/mutara-os
+Documentation=https://github.com/muktiaji13/mutara-remote
 After=network-online.target graphical-session.target
 
 [Service]

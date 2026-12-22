@@ -10,7 +10,19 @@ Kompatibel 100% di level protokol jaringan (`banyux-remote/1`, `banyux-remote-pa
 - **Pure-Rust Terminal (`VtScreen` + Cairo)**: Emulator terminal VT/ANSI murni di Rust tanpa ketergantungan `libvte-2.91-gtk4` sehingga berjalan mulus di GTK `4.6.9`.
 - **Desktop Mode Stream**: Tangkap layar X11 (`MIT-SHM` + `XDamage`), kompresi `DirtyTiles` + `Zstd` atau `OpenH264`, kontrol input `XTest`, clipboard manual, dan frame coalescing anti-antre di penerima UI.
 - **File Transfer Terenkripsi**: Upload & download dengan `O_NOFOLLOW`, pembatas share root, anti-dotdir, dan verifikasi `SHA-256` (folder terima default `~/Downloads/MutaraRemote`).
-- **Tampilan Mutara Slate Terpusat**: Mengikuti `/usr/share/mutara/design-system/tokens.css` (bisa dioverride via `MUTARA_TOKENS_CSS`) dengan fallback Slate embedded.
+- **Tampilan Mutara Slate Terpusat**: Mengikuti `/usr/share/mutara/design-system/tokens.css` (bisa dioverride via `MUTARA_TOKENS_CSS`) dengan fallback Slate embedded sehingga tampilan tetap konsisten baik di MutaraOS maupun distro Linux lain.
+
+## Download Release (`.deb` / Tarball)
+
+Paket rilis terbaru tersedia di **[GitHub Releases](https://github.com/muktiaji13/mutara-remote/releases/latest)**:
+- `mutara-remote_0.3.0_amd64.deb` untuk MutaraOS / Ubuntu / Debian
+- `mutara-remote-linux-amd64.tar.gz` dan `install.sh` untuk distro Linux `x86_64` lainnya
+- `SHA256SUMS` dan `INSTALL.md`
+
+```bash
+curl -fsSLO https://github.com/muktiaji13/mutara-remote/releases/latest/download/install.sh
+sudo bash install.sh
+```
 
 ## Kompilasi & Instalasi dari Source
 

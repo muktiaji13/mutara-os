@@ -17,7 +17,7 @@
 
 ## Reporting a Vulnerability
 
-Please report suspected security vulnerabilities privately via GitHub Security Advisories at `https://github.com/muktiaji13/mutara-os/security` with:
+Please report suspected security vulnerabilities privately via GitHub Security Advisories at `https://github.com/muktiaji13/mutara-remote/security` with:
 - Component (`remote-core`, `remote-backends`, `mutara-remote-host`, `mutara-remote`, or `mutara-remote-gtk`) and commit hash.
 - Exact reproduction steps and threat scenario.
 - Observed impact against the Mutara Remote security boundaries.
