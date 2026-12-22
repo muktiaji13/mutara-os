@@ -117,7 +117,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-whiskermenu-plugin xfce4-terminal xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
   xfce4-screenshooter mousepad \
-  dolphin kio-extras ark breeze-icon-theme qt5ct libqt5svg5 \
+  dolphin kio-extras file-roller qt5ct libqt5svg5 \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
   network-manager-gnome iwd pavucontrol brightnessctl \
   bluez blueman rfkill \
@@ -145,8 +145,13 @@ sed -i 's|^#\?SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd || true
 sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf || true
 chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 
-# Disable background auto-upgrade & KDE Baloo file indexer CPU spikes on low-end hardware
-apt-get purge -y baloo-kf5 2>/dev/null || true
+# Disable background auto-upgrade & KDE Baloo file indexer CPU spikes (keep baloo-kf5 installed for Dolphin dependency)
+if [[ -f /etc/xdg/autostart/baloo_file.desktop ]] && ! grep -q '^Hidden=true' /etc/xdg/autostart/baloo_file.desktop; then
+  printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
+fi
+if [[ -f /usr/share/applications/qt5ct.desktop ]] && ! grep -q '^NoDisplay=true' /usr/share/applications/qt5ct.desktop; then
+  printf '\nNoDisplay=true\n' >> /usr/share/applications/qt5ct.desktop
+fi
 systemctl disable apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
 
 # Trim Ubuntu Live's 65 pre-seeded supported.d locales down to en_US.UTF-8 + id_ID.UTF-8 so Calamares locale-gen finishes in ~3s on Celeron N4020

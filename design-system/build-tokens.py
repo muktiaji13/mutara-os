@@ -1010,7 +1010,7 @@ def compile_icons(icons_dir: Path) -> None:
         """[Icon Theme]
 Name=Mutara-Icons
 Comment=MutaraOS Unified Pure-Vector SVG Icon Theme
-Inherits=breeze-dark,Papirus-Dark,Adwaita,hicolor
+Inherits=Papirus-Dark,Adwaita,hicolor
 Directories=scalable/apps,scalable/places,scalable/actions,scalable/status
 
 [scalable/apps]

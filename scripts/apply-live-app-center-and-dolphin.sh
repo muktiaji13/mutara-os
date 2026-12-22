@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Installs the signed Mutara APT Repository, KDE Dolphin (Slate Dark via qt5ct),
-# and Mutara App Center onto a running MutaraOS host.
+# Installs the signed Mutara APT Repository, KDE Dolphin file manager (dark palette
+# while keeping native MutaraOS Papirus-Dark UI icons), and Mutara App Center onto
+# a running MutaraOS host.
 set -euo pipefail
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
@@ -14,34 +15,52 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OVERLAY="${REPO_ROOT}/rootfs-overlay"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
-echo "[1/5] Configuring signed Mutara Official APT Repository..."
+echo "[1/6] Configuring signed Mutara Official APT Repository..."
 install -D -m 0644 "${OVERLAY}/usr/share/keyrings/mutara-archive-keyring.gpg" \
   /usr/share/keyrings/mutara-archive-keyring.gpg
 install -D -m 0644 "${OVERLAY}/etc/apt/sources.list.d/mutara.list" \
   /etc/apt/sources.list.d/mutara.list
 
-echo "[2/5] Refreshing APT & installing Dolphin + Mutara App Center..."
+echo "[2/6] Refreshing APT, installing Dolphin + Mutara App Center, and removing KDE icon bloat..."
 apt-get update
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
-  dolphin kio-extras ark breeze-icon-theme qt5ct libqt5svg5 \
+  dolphin kio-extras file-roller qt5ct libqt5svg5 \
   mutara-app-center
-apt-get purge -y baloo-kf5 2>/dev/null || true
+apt-get purge -y breeze-icon-theme ark 2>/dev/null || true
+apt-get autoremove -y 2>/dev/null || true
 
-echo "[3/5] Applying system-wide Mutara Slate Dark Qt & icon theme defaults..."
+[[ -x /usr/bin/dolphin && -f /usr/share/applications/org.kde.dolphin.desktop ]] || {
+  echo "ERROR: Dolphin failed to stay installed at /usr/bin/dolphin!" >&2
+  exit 1
+}
+
+echo "[3/6] Restoring original MutaraOS Papirus-Dark icon inheritance and disabling Baloo..."
 if [[ -f /usr/share/icons/Mutara-Icons/index.theme ]]; then
-  sed -i 's|^Inherits=.*|Inherits=breeze-dark,Papirus-Dark,Adwaita,hicolor|' \
+  sed -i 's|^Inherits=.*|Inherits=Papirus-Dark,Adwaita,hicolor|' \
     /usr/share/icons/Mutara-Icons/index.theme
   gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons 2>/dev/null || true
 fi
 
 install -D -m 0644 "${OVERLAY}/etc/xdg/kdeglobals" /etc/xdg/kdeglobals
+install -D -m 0644 "${OVERLAY}/etc/xdg/baloofilerc" /etc/xdg/baloofilerc
 install -D -m 0644 "${OVERLAY}/usr/share/qt5ct/colors/Mutara-Slate-Dark.conf" \
   /usr/share/qt5ct/colors/Mutara-Slate-Dark.conf
+
+if [[ -f /etc/xdg/autostart/baloo_file.desktop ]] && ! grep -q '^Hidden=true' /etc/xdg/autostart/baloo_file.desktop; then
+  printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
+fi
+if [[ -f /usr/share/applications/qt5ct.desktop ]] && ! grep -q '^NoDisplay=true' /usr/share/applications/qt5ct.desktop; then
+  printf '\nNoDisplay=true\n' >> /usr/share/applications/qt5ct.desktop
+fi
 
 if ! grep -q "QT_QPA_PLATFORMTHEME=qt5ct" /etc/profile.d/mutara-perf.sh 2>/dev/null; then
   printf 'export QT_QPA_PLATFORMTHEME=qt5ct\n' >> /etc/profile.d/mutara-perf.sh
   chmod 0644 /etc/profile.d/mutara-perf.sh
 fi
+
+echo "[4/6] Removing pre-installed Mutara Files binary so Dolphin is the sole default file manager..."
+rm -f /usr/bin/mutara-files /usr/share/applications/org.mutara.FileManager.desktop
+update-desktop-database /usr/share/applications 2>/dev/null || true
 
 TARGET_USER="${SUDO_USER:-}"
 if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
@@ -49,9 +68,10 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
   USER_UID="$(id -u "${TARGET_USER}")"
   USER_GID="$(id -g "${TARGET_USER}")"
   if [[ -n "${USER_HOME}" && -d "${USER_HOME}" ]]; then
-    echo "[4/5] Applying Dolphin Slate Dark, MIME & XFCE settings for ${TARGET_USER}..."
+    echo "[5/6] Applying Dolphin Slate Dark, MIME, and live XFCE icon reload for ${TARGET_USER}..."
     install -d -o "${USER_UID}" -g "${USER_GID}" -m 0755 \
       "${USER_HOME}/.config/qt5ct" \
+      "${USER_HOME}/.config/autostart" \
       "${USER_HOME}/.config/xfce4/panel" \
       "${USER_HOME}/.local/share/xfce4/helpers"
 
@@ -60,25 +80,44 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
       .config/qt5ct/qt5ct.conf \
       .config/dolphinrc \
       .config/baloofilerc \
+      .config/autostart/baloo_file.desktop \
       .config/mimeapps.list \
       .config/xfce4/helpers.rc \
-      .config/xfce4/panel/whiskermenu-1.rc \
       .local/share/xfce4/helpers/custom-FileManager.desktop; do
       install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
         "${OVERLAY}/etc/skel/${rel}" "${USER_HOME}/${rel}"
     done
 
+    WHISKER_RC="${USER_HOME}/.config/xfce4/panel/whiskermenu-1.rc"
+    if [[ -f "${WHISKER_RC}" ]]; then
+      if grep -q '^favorites=' "${WHISKER_RC}"; then
+        sed -i 's|^favorites=.*|favorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,xfce4-terminal.desktop,firefox.desktop|' "${WHISKER_RC}"
+      else
+        printf '\nfavorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,xfce4-terminal.desktop,firefox.desktop\n' >> "${WHISKER_RC}"
+      fi
+      chown "${USER_UID}:${USER_GID}" "${WHISKER_RC}"
+    else
+      install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
+        "${OVERLAY}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" "${WHISKER_RC}"
+    fi
+
+    su - "${TARGET_USER}" -c 'balooctl disable >/dev/null 2>&1 || true'
+    pkill -u "${USER_UID}" -x baloo_file 2>/dev/null || true
     su - "${TARGET_USER}" -c 'xdg-mime default org.kde.dolphin.desktop inode/directory' 2>/dev/null || true
 
-    # Update live XFCE shortcuts when user D-Bus session is reachable
     BUS_SOCK="/run/user/${USER_UID}/bus"
     if [[ -S "${BUS_SOCK}" ]] && command -v xfconf-query >/dev/null 2>&1; then
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>e' -n -t string -s dolphin" 2>/dev/null || true
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>a' -n -t string -s mutara-app-center" 2>/dev/null || true
+      # Toggle icon theme once so live XFCE panel, Whisker Menu & GTK apps reload Papirus-Dark immediately
+      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xsettings -p '/Net/IconThemeName' -s Papirus-Dark" 2>/dev/null || true
+      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xsettings -p '/Net/IconThemeName' -s Mutara-Icons" 2>/dev/null || true
     fi
   fi
 fi
 
-echo "[5/5] Live verification summary:"
-apt-cache policy mutara-app-center mutara-remote mutara-files mutara-pterodactyl rust-gravity
-echo "Setup complete: Dolphin + Mutara App Center + Mutara APT Repository are active."
+echo "[6/6] Live verification summary:"
+which dolphin mutara-app-center
+cat /usr/share/icons/Mutara-Icons/index.theme | grep '^Inherits='
+apt-cache policy dolphin mutara-app-center mutara-remote mutara-files mutara-pterodactyl rust-gravity
+echo "Setup complete: MutaraOS Papirus-Dark UI restored, Dolphin is default file manager, and Mutara App Center is active."

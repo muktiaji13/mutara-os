@@ -63,6 +63,5 @@ shadeSortColumn=true
 Theme=Mutara-Icons
 
 [KDE]
-LookAndFeelPackage=org.kde.breezedark.desktop
 SingleClick=false
 widgetStyle=Fusion

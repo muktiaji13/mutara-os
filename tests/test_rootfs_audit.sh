@@ -27,7 +27,7 @@ done
 REQ_PKGS=(
   casper user-setup
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
-  dolphin kio-extras ark breeze-icon-theme qt5ct libqt5svg5
+  dolphin kio-extras file-roller qt5ct libqt5svg5
   gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1
   bluez blueman rfkill iwd
@@ -38,10 +38,14 @@ for req in "${REQ_PKGS[@]}"; do
     exit 1
   fi
 done
-if pkg_installed "baloo-kf5"; then
-  log_err "FAIL: baloo-kf5 background indexer should be purged!"
+if pkg_installed "breeze-icon-theme"; then
+  log_err "FAIL: breeze-icon-theme must NOT be installed (keep native Mutara/Papirus-Dark UI)!"
   exit 1
 fi
+[[ -x "${ROOT}/usr/bin/dolphin" ]] || { log_err "FAIL: /usr/bin/dolphin binary missing!"; exit 1; }
+[[ -f "${ROOT}/etc/xdg/baloofilerc" ]] || { log_err "FAIL: /etc/xdg/baloofilerc missing!"; exit 1; }
+grep -q '^Indexing-Enabled=false' "${ROOT}/etc/xdg/baloofilerc" || { log_err "FAIL: Baloo indexing not disabled!"; exit 1; }
+[[ -f "${ROOT}/etc/skel/.config/autostart/baloo_file.desktop" ]] || { log_err "FAIL: baloo_file.desktop autostart mask missing!"; exit 1; }
 
 if grep -q "/snap/bin/firefox" "${ROOT}/usr/bin/firefox" 2>/dev/null; then
   log_err "FAIL: /usr/bin/firefox is still Ubuntu's Snap wrapper stub!"

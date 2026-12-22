@@ -11,7 +11,7 @@
 1. **Centralized Design System (`design-system/tokens.json` -> `build-tokens.py`)**
    - Single source of truth generating synchronized color (`#0B0F19` Deep Slate, `#111827` Surface, `#182235` Soft Navy, `#2563EB` Electric Blue, `#06B6D4` Cyan), spacing (`4px`/`8px` grid), corner-radius (`4px`/`6px`/`10px`/`12px`), flat hover-only `x` controls (`button.mutara-flat-close`), and typography (`Inter` + `JetBrains Mono`) stylesheets across the entire OS:
      - `Mutara-Dark` GTK3, GTK4, and XFWM4 window decorations
-     - `Mutara-Icons` pure-vector SVG icon theme inheriting `breeze-dark,Papirus-Dark,Adwaita,hicolor` (zero emojis or bitmap icons)
+     - `Mutara-Icons` pure-vector SVG icon theme inheriting `Papirus-Dark,Adwaita,hicolor` (zero emojis or bitmap icons)
      - `mutara-grub` hybrid Legacy BIOS + UEFI boot menu theme
      - `mutara-plymouth` animated boot and shutdown splash screens (zero console noise)
      - `xfce4-terminal` palette and Calamares QSS graphical installer branding
@@ -26,7 +26,7 @@
        3. `Kali-Sec Packs`: 3 modular Ubuntu Jammy security packs (`sec-recon`, `sec-web`, `sec-audit`), strictly separated from Developer Toolchains.
        4. `Android (.apk)`: On-demand **Waydroid + Cage X11 Kiosk Bridge** (`android-waydroid`) + direct `.apk` installation from GUI or double-clicking `.apk` files in `Mutara Files` (`0 MB` idle RAM when stopped).
    - **Never-Auto-On Bluetooth (`/usr/local/bin/mutara-bluetooth`):** Pre-installed `bluez`, `blueman`, and `rfkill` with `bluetooth.service` disabled at boot, `AutoEnable=false`, `blueman-applet` autostart hidden (`0 MB` boot RAM), 1-click activation from `Software & Updates`, and automatic shutdown on `RAM Saver`.
-   - **KDE Dolphin Default File Manager (`dolphin` + `ark` + `kio-extras`):** Styled out of the box with Mutara Slate Dark (`qt5ct` + `kdeglobals`, `breeze-dark` icons, `baloo-kf5` purged for `0 MB` background indexing overhead).
+   - **KDE Dolphin Default File Manager (`dolphin` + `kio-extras` + `file-roller`):** Styled to match MutaraOS Slate Dark (`qt5ct` + `kdeglobals`, `Papirus-Dark` / `Mutara-Icons` icons, Baloo indexing disabled via `baloofilerc` & `Hidden=true` autostart for `0 MB` background overhead without altering desktop UI icons).
    - **Mutara App Center `v0.3.0` (`/usr/bin/mutara-app-center`, `/usr/libexec/mutara-appcenter-helper`):** Pure Rust + GTK `4.6` unified package store (Mutara Official APT Repo, Ubuntu APT, optional Flatpak, and verified local `.deb` installer) with anti-elongation Xfwm4 viewport geometry (`PolicyType::Never` horizontal scroll, `800x600` to `1920x1080`).
    - **Official Signed Mutara APT Repository (`https://muktiaji13.github.io/mutara-apt-repo`):** Pre-configured GPG keyring (`/usr/share/keyrings/mutara-archive-keyring.gpg`) delivering optional Mutara ecosystem apps on demand (`mutara-remote`, `mutara-files`, `mutara-pterodactyl`, `rust-gravity`) so the base OS stays minimal (only `Mutara Control Center` and `Mutara App Center` pre-installed).
    - **Hardware Stability & System-Wide Dark Portal:** Out-of-the-box `iwd` wireless backend (`wpa_supplicant` masked), Realtek `rtw8821c` `24.11` firmware, `pcie_aspm.policy=performance` ACPI `_OSC` ownership, Jammy HWE `6.8.0-149-generic` kernel, and system-wide `prefer-dark` across `dconf`, `xdg-desktop-portal`, and X11 `xsettings`.
