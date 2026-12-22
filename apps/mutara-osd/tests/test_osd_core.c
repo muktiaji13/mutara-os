@@ -143,6 +143,33 @@ static void test_super_tap_chord_state_machine(void) {
     /* 4. Holding Super_L longer than max_tap_us (e.g. 600ms) must NOT fire */
     mutara_super_tap_on_key_press(&st, true, 4000000);
     assert(mutara_super_tap_on_key_release(&st, true, 4600000, max_tap_us) == false);
+
+    /* 5. Swallowed Super_L release after a grabbed chord must not block the very next solo tap */
+    mutara_super_tap_on_key_press(&st, true, 5000000);
+    mutara_super_tap_on_key_press(&st, false, 5030000);
+    mutara_super_tap_on_key_press(&st, true, 5400000);
+    assert(mutara_super_tap_on_key_release(&st, true, 5480000, max_tap_us) == true);
+}
+
+static void test_frosted_glass_enhance(void) {
+    uint32_t pix[3] = {
+        0xFF0E1117U, /* Dark chat background */
+        0xFF38424EU, /* Softened dark UI border/text detail */
+        0xFFFFFFFFU  /* Pure white backdrop */
+    };
+    mutara_frosted_glass_enhance_argb32(pix, 3, 1);
+
+    for (int i = 0; i < 3; i++) {
+        assert(((pix[i] >> 24) & 0xFFU) == 0xFFU);
+    }
+    int bg_g = (int)((pix[0] >> 8) & 0xFFU);
+    int fg_g = (int)((pix[1] >> 8) & 0xFFU);
+    assert(fg_g - bg_g > 35);
+
+    int wr = (int)((pix[2] >> 16) & 0xFFU);
+    int wg = (int)((pix[2] >> 8) & 0xFFU);
+    int wb = (int)(pix[2] & 0xFFU);
+    assert(wr <= 205 && wg <= 205 && wb <= 205);
 }
 
 int main(void) {
@@ -150,6 +177,7 @@ int main(void) {
     test_backlight_discovery_and_floor();
     test_pactl_parsers_and_positions();
     test_super_tap_chord_state_machine();
+    test_frosted_glass_enhance();
     printf("ALL MUTARA-OSD CORE TESTS PASSED.\n");
     return 0;
 }

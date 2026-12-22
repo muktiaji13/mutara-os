@@ -50,6 +50,7 @@ void mutara_box_blur_argb32(
     int radius,
     int passes
 );
+void mutara_frosted_glass_enhance_argb32(uint32_t *buf, int width, int height);
 
 bool mutara_discover_backlight(const char *sysfs_base, char *out_dir, size_t out_cap);
 bool mutara_read_backlight(const char *dir, int *out_raw, int *out_max, int *out_pct);

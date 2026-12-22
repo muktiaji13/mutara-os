@@ -142,6 +142,24 @@ void mutara_box_blur_argb32(
     }
 }
 
+void mutara_frosted_glass_enhance_argb32(uint32_t *buf, int width, int height) {
+    if (!buf || width <= 0 || height <= 0) {
+        return;
+    }
+    size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t px = buf[i];
+        int r = (int)((px >> 16) & 0xFFU);
+        int g = (int)((px >> 8) & 0xFFU);
+        int b = (int)(px & 0xFFU);
+
+        int nr = clamp_int(((r - 12) * 3) / 2 + 10, 0, 205);
+        int ng = clamp_int(((g - 12) * 3) / 2 + 15, 0, 205);
+        int nb = clamp_int(((b - 12) * 3) / 2 + 24, 0, 205);
+        buf[i] = 0xFF000000U | ((uint32_t)nr << 16) | ((uint32_t)ng << 8) | (uint32_t)nb;
+    }
+}
+
 bool mutara_discover_backlight(const char *sysfs_base, char *out_dir, size_t out_cap) {
     if (!out_dir || out_cap == 0) {
         return false;
@@ -403,13 +421,10 @@ void mutara_super_tap_on_key_press(
         return;
     }
     if (is_super_l) {
-        if (!st->super_down) {
-            st->super_down = true;
-            st->chorded = false;
-            st->press_time_us = now_us;
-        } else {
-            st->chorded = true;
-        }
+        /* Any non-repeat Super_L press starts a fresh tap even if an active grab swallowed a prior release. */
+        st->super_down = true;
+        st->chorded = false;
+        st->press_time_us = now_us;
     } else if (st->super_down) {
         st->chorded = true;
     }

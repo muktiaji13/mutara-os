@@ -31,8 +31,14 @@
 #endif
 
 #define MUTARA_OSD_HIDE_MS 1600
-#define MUTARA_BLUR_RADIUS 12
-#define MUTARA_BLUR_PASSES 3
+#define MUTARA_GLASS_PAD 6
+#define MUTARA_BLUR_RADIUS 5
+#define MUTARA_BLUR_PASSES 2
+
+#define OSD_WIN_W (MUTARA_OSD_WIDTH + MUTARA_GLASS_PAD * 2)
+#define OSD_WIN_H (MUTARA_OSD_HEIGHT + MUTARA_GLASS_PAD * 2)
+#define POPUP_WIN_W (MUTARA_POPUP_WIDTH + MUTARA_GLASS_PAD * 2)
+#define POPUP_WIN_H (MUTARA_POPUP_HEIGHT + MUTARA_GLASS_PAD * 2)
 
 #define OSD_TRACK_X 46.0
 #define OSD_TRACK_W 148.0
@@ -56,9 +62,13 @@ typedef struct {
     int pa_stdout_fd;
     guint pa_io_source;
     guint pa_debounce_id;
+    guint pa_reconnect_id;
     int last_vol_pct;
     bool last_vol_muted;
     bool has_vol_cache;
+    bool force_vol_osd;
+
+    cairo_pattern_t *frost_grain_pat;
 
     /* Bottom-center compact frosted-glass OSD pill */
     GtkWidget *osd_win;
@@ -81,10 +91,13 @@ typedef struct {
     int popup_pct;
     bool popup_dragging;
 
-    /* XInput2 chord-safe Super_L tap detector */
+    /* XInput2 chord-safe Super_L tap detector + XF86Audio key watcher */
     Display *xi_dpy;
     int xi_opcode;
     KeyCode super_l_kc;
+    KeyCode audio_up_kc;
+    KeyCode audio_down_kc;
+    KeyCode audio_mute_kc;
     MutaraSuperTapState super_tap;
 
     /* Preview helper flags */
@@ -250,6 +263,9 @@ static void capture_frosted_backdrop(
             MUTARA_BLUR_RADIUS,
             MUTARA_BLUR_PASSES
         );
+        mutara_frosted_glass_enhance_argb32(
+            (uint32_t *)cairo_image_surface_get_data(blur), w, h
+        );
     } else {
         fill_slate_fallback(blur, w, h);
     }
@@ -260,18 +276,54 @@ static void capture_frosted_backdrop(
     *out_blur = blur;
 }
 
+static cairo_pattern_t *ensure_frost_grain_pattern(MutaraOsdApp *app) {
+    if (app && app->frost_grain_pat) {
+        return app->frost_grain_pat;
+    }
+    const int n = 64;
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, n, n);
+    cairo_surface_flush(surf);
+    uint32_t *pix = (uint32_t *)cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf) / 4;
+    uint32_t rng = 0x517CC1B7U;
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; x < n; x++) {
+            rng = rng * 1664525U + 1013904223U;
+            uint32_t a = (rng >> 28) % 10U; /* 0..9 premultiplied frost micro-grain (~1.8% avg) */
+            pix[y * stride + x] = (a << 24) | (a << 16) | (a << 8) | a;
+        }
+    }
+    cairo_surface_mark_dirty(surf);
+    cairo_pattern_t *pat = cairo_pattern_create_for_surface(surf);
+    cairo_pattern_set_extend(pat, CAIRO_EXTEND_REPEAT);
+    cairo_surface_destroy(surf);
+    if (app) {
+        app->frost_grain_pat = pat;
+    }
+    return pat;
+}
+
 static void paint_frosted_glass_card(
+    MutaraOsdApp *app,
     GtkWidget *widget,
     cairo_t *cr,
-    int w,
-    int h,
+    int card_w,
+    int card_h,
     double radius,
     cairo_surface_t *raw_bg,
-    cairo_surface_t *blur_bg
+    cairo_surface_t *blur_bg,
+    double active_ratio,
+    bool accent_glow
 ) {
     GdkScreen *screen = gtk_widget_get_screen(widget);
     bool composited = screen && gdk_screen_is_composited(screen) &&
                       gdk_screen_get_rgba_visual(screen) != NULL;
+
+    double pad = (double)MUTARA_GLASS_PAD;
+    double cx = pad + 0.5;
+    double cy = pad + 0.5;
+    double cw = (double)card_w - 1.0;
+    double ch = (double)card_h - 1.0;
 
     cairo_save(cr);
     if (composited) {
@@ -289,41 +341,107 @@ static void paint_frosted_glass_card(
     }
     cairo_restore(cr);
 
+    /* Soft feathered 6px outer floating drop shadow */
     cairo_save(cr);
-    add_rounded_rect_path(cr, 0.5, 0.5, (double)w - 1.0, (double)h - 1.0, radius);
+    for (int i = 0; i < 4; i++) {
+        double expand = 4.5 - (double)i * 1.1;
+        double oy = 2.2 - (double)i * 0.4;
+        add_rounded_rect_path(
+            cr,
+            pad - expand,
+            pad - expand + oy,
+            (double)card_w + expand * 2.0,
+            (double)card_h + expand * 2.0,
+            radius + expand
+        );
+        cairo_set_source_rgba(cr, 2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 0.07);
+        cairo_fill(cr);
+    }
+    cairo_restore(cr);
+
+    /* Clipped frosted acrylic glass body */
+    cairo_save(cr);
+    add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
     cairo_clip(cr);
 
     if (blur_bg) {
         cairo_set_source_surface(cr, blur_bg, 0.0, 0.0);
-        cairo_paint_with_alpha(cr, composited ? 0.90 : 1.0);
+        cairo_paint_with_alpha(cr, composited ? 0.92 : 1.0);
     }
 
-    /* Translucent Mutara Slate glass tint */
-    cairo_pattern_t *tint = cairo_pattern_create_linear(0.0, 0.0, 0.0, (double)h);
-    cairo_pattern_add_color_stop_rgba(tint, 0.0, 17.0 / 255.0, 24.0 / 255.0, 39.0 / 255.0, 0.66);
-    cairo_pattern_add_color_stop_rgba(tint, 1.0, 11.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0, 0.76);
+    /* Light translucent icy Slate acrylic tint (lets blurred text/borders show cleanly) */
+    cairo_pattern_t *tint = cairo_pattern_create_linear(0.0, pad, 0.0, pad + (double)card_h);
+    cairo_pattern_add_color_stop_rgba(tint, 0.0, 18.0 / 255.0, 28.0 / 255.0, 48.0 / 255.0, 0.24);
+    cairo_pattern_add_color_stop_rgba(tint, 1.0, 11.0 / 255.0, 17.0 / 255.0, 30.0 / 255.0, 0.36);
     cairo_set_source(cr, tint);
     cairo_paint(cr);
     cairo_pattern_destroy(tint);
 
-    /* Subtle top inner frost specular sheen */
-    cairo_pattern_t *sheen = cairo_pattern_create_linear(0.0, 0.0, 0.0, (double)h * 0.45);
-    cairo_pattern_add_color_stop_rgba(sheen, 0.0, 241.0 / 255.0, 245.0 / 255.0, 249.0 / 255.0, 0.14);
-    cairo_pattern_add_color_stop_rgba(sheen, 1.0, 241.0 / 255.0, 245.0 / 255.0, 249.0 / 255.0, 0.0);
-    cairo_set_source(cr, sheen);
+    /* Internal ambient slider refraction glow inside the glass */
+    if (accent_glow) {
+        double clamped_r = active_ratio < 0.0 ? 0.0 : (active_ratio > 1.0 ? 1.0 : active_ratio);
+        double span_x = pad + 44.0 + 148.0 * clamped_r;
+        double rad = fmax(74.0, (double)card_h * 1.15 + 64.0 * clamped_r);
+        cairo_pattern_t *glow = cairo_pattern_create_radial(
+            span_x * 0.65 + pad * 0.35 + 14.0,
+            pad + (double)card_h * 0.52,
+            4.0,
+            span_x * 0.65 + pad * 0.35 + 14.0,
+            pad + (double)card_h * 0.52,
+            rad
+        );
+        cairo_pattern_add_color_stop_rgba(glow, 0.0, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0, 0.20);
+        cairo_pattern_add_color_stop_rgba(glow, 0.45, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.14);
+        cairo_pattern_add_color_stop_rgba(glow, 1.0, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.0);
+        cairo_set_source(cr, glow);
+        cairo_paint(cr);
+        cairo_pattern_destroy(glow);
+    }
+
+    /* Angled diagonal specular glass reflection band */
+    cairo_pattern_t *diag = cairo_pattern_create_linear(
+        pad, pad, pad + (double)card_w * 0.65, pad + (double)card_h
+    );
+    cairo_pattern_add_color_stop_rgba(diag, 0.0, 1.0, 1.0, 1.0, 0.15);
+    cairo_pattern_add_color_stop_rgba(diag, 0.36, 1.0, 1.0, 1.0, 0.05);
+    cairo_pattern_add_color_stop_rgba(diag, 0.56, 1.0, 1.0, 1.0, 0.0);
+    cairo_pattern_add_color_stop_rgba(diag, 1.0, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.06);
+    cairo_set_source(cr, diag);
     cairo_paint(cr);
-    cairo_pattern_destroy(sheen);
+    cairo_pattern_destroy(diag);
+
+    /* Procedural acrylic micro-grain texture */
+    cairo_pattern_t *grain = ensure_frost_grain_pattern(app);
+    if (grain) {
+        cairo_set_source(cr, grain);
+        cairo_paint(cr);
+        if (!app) {
+            cairo_pattern_destroy(grain);
+        }
+    }
     cairo_restore(cr);
 
-    /* Crisp 1px frosted border */
-    cairo_pattern_t *border = cairo_pattern_create_linear(0.0, 0.0, 0.0, (double)h);
-    cairo_pattern_add_color_stop_rgba(border, 0.0, 241.0 / 255.0, 245.0 / 255.0, 249.0 / 255.0, 0.25);
-    cairo_pattern_add_color_stop_rgba(border, 1.0, 148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.15);
-    add_rounded_rect_path(cr, 0.5, 0.5, (double)w - 1.0, (double)h - 1.0, radius);
+    /* Dual-layer specular glass rim bevel */
+    cairo_pattern_t *rim = cairo_pattern_create_linear(
+        pad, pad, pad + (double)card_w, pad + (double)card_h
+    );
+    cairo_pattern_add_color_stop_rgba(rim, 0.0, 1.0, 1.0, 1.0, 0.42);
+    cairo_pattern_add_color_stop_rgba(rim, 0.45, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.25);
+    cairo_pattern_add_color_stop_rgba(rim, 1.0, 148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.18);
+    add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
     cairo_set_line_width(cr, 1.0);
-    cairo_set_source(cr, border);
+    cairo_set_source(cr, rim);
     cairo_stroke(cr);
-    cairo_pattern_destroy(border);
+    cairo_pattern_destroy(rim);
+
+    cairo_pattern_t *inner_rim = cairo_pattern_create_linear(pad, pad, pad, pad + (double)card_h * 0.55);
+    cairo_pattern_add_color_stop_rgba(inner_rim, 0.0, 1.0, 1.0, 1.0, 0.12);
+    cairo_pattern_add_color_stop_rgba(inner_rim, 1.0, 1.0, 1.0, 1.0, 0.0);
+    add_rounded_rect_path(cr, cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, radius - 1.0);
+    cairo_set_line_width(cr, 1.0);
+    cairo_set_source(cr, inner_rim);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(inner_rim);
 }
 
 static void draw_sun_vector_icon(cairo_t *cr, double cx, double cy, double r, double red, double grn, double blu) {
@@ -488,6 +606,9 @@ static void draw_pango_text(
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
     double draw_y = y - (double)th * 0.5;
+    cairo_move_to(cr, x, draw_y + 0.7);
+    cairo_set_source_rgba(cr, 4.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.65);
+    pango_cairo_show_layout(cr, layout);
     cairo_move_to(cr, x, draw_y);
     cairo_set_source_rgb(cr, red, grn, blu);
     pango_cairo_show_layout(cr, layout);
@@ -526,6 +647,23 @@ static void get_active_monitor_geometry(GdkRectangle *out_geom) {
     }
 }
 
+static gchar **build_child_envp(void) {
+    gchar **envp = g_get_environ();
+    envp = g_environ_setenv(envp, "LC_ALL", "C", TRUE);
+    const gchar *cur_path = g_environ_getenv(envp, "PATH");
+    if (!cur_path || cur_path[0] == '\0') {
+        envp = g_environ_setenv(envp, "PATH", "/usr/local/bin:/usr/bin:/bin", TRUE);
+    }
+    if (!g_environ_getenv(envp, "XDG_RUNTIME_DIR")) {
+        char rt_dir[64];
+        snprintf(rt_dir, sizeof(rt_dir), "/run/user/%lu", (unsigned long)getuid());
+        if (access(rt_dir, R_OK | X_OK) == 0) {
+            envp = g_environ_setenv(envp, "XDG_RUNTIME_DIR", rt_dir, TRUE);
+        }
+    }
+    return envp;
+}
+
 static void on_child_reap(GPid pid, gint status, gpointer user_data) {
     (void)status;
     (void)user_data;
@@ -535,10 +673,11 @@ static void on_child_reap(GPid pid, gint status, gpointer user_data) {
 static void run_detached_cmd(const char *const argv[]) {
     GPid pid = 0;
     GError *err = NULL;
+    gchar **envp = build_child_envp();
     if (g_spawn_async(
             NULL,
             (gchar **)argv,
-            NULL,
+            envp,
             G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL |
                 G_SPAWN_STDERR_TO_DEV_NULL,
             NULL,
@@ -550,19 +689,20 @@ static void run_detached_cmd(const char *const argv[]) {
     } else if (err) {
         g_error_free(err);
     }
+    g_strfreev(envp);
 }
 
 static bool query_pactl_state(int *out_pct, bool *out_muted) {
     gchar *vol_out = NULL;
     gchar *mute_out = NULL;
     gint status = 0;
-    const gchar *envp[] = {"LC_ALL=C", "PATH=/usr/local/bin:/usr/bin:/bin", NULL};
+    gchar **envp = build_child_envp();
 
     gchar *vol_argv[] = {"pactl", "get-sink-volume", "@DEFAULT_SINK@", NULL};
     if (!g_spawn_sync(
             NULL,
             vol_argv,
-            (gchar **)envp,
+            envp,
             G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
             NULL,
             NULL,
@@ -573,6 +713,7 @@ static bool query_pactl_state(int *out_pct, bool *out_muted) {
         ) ||
         status != 0) {
         g_free(vol_out);
+        g_strfreev(envp);
         return false;
     }
 
@@ -580,6 +721,7 @@ static bool query_pactl_state(int *out_pct, bool *out_muted) {
     bool ok_vol = mutara_parse_pactl_volume(vol_out, &pct);
     g_free(vol_out);
     if (!ok_vol) {
+        g_strfreev(envp);
         return false;
     }
 
@@ -588,7 +730,7 @@ static bool query_pactl_state(int *out_pct, bool *out_muted) {
     if (g_spawn_sync(
             NULL,
             mute_argv,
-            (gchar **)envp,
+            envp,
             G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
             NULL,
             NULL,
@@ -601,6 +743,7 @@ static bool query_pactl_state(int *out_pct, bool *out_muted) {
         (void)mutara_parse_pactl_mute(mute_out, &muted);
     }
     g_free(mute_out);
+    g_strfreev(envp);
 
     *out_pct = pct;
     *out_muted = muted;
@@ -640,24 +783,26 @@ static void show_osd_pill(MutaraOsdApp *app, OsdKind kind, int pct, bool muted) 
     mutara_compute_osd_position(mon.x, mon.y, mon.width, mon.height, &x, &y);
 
     bool already_visible = gtk_widget_get_visible(app->osd_win);
+    int win_x = x - MUTARA_GLASS_PAD;
+    int win_y = y - MUTARA_GLASS_PAD;
     if (!already_visible) {
         capture_frosted_backdrop(
             gdk_display_get_default(),
-            x,
-            y,
-            MUTARA_OSD_WIDTH,
-            MUTARA_OSD_HEIGHT,
+            win_x,
+            win_y,
+            OSD_WIN_W,
+            OSD_WIN_H,
             &app->osd_raw_bg,
             &app->osd_blur_bg
         );
-        gtk_window_move(GTK_WINDOW(app->osd_win), x, y);
+        gtk_window_move(GTK_WINDOW(app->osd_win), win_x, win_y);
         gtk_widget_show_all(app->osd_win);
         if (gtk_widget_get_window(app->osd_win)) {
-            gdk_window_move(gtk_widget_get_window(app->osd_win), x, y);
+            gdk_window_move(gtk_widget_get_window(app->osd_win), win_x, win_y);
             gdk_window_raise(gtk_widget_get_window(app->osd_win));
         }
     } else {
-        gtk_window_move(GTK_WINDOW(app->osd_win), x, y);
+        gtk_window_move(GTK_WINDOW(app->osd_win), win_x, win_y);
         gtk_widget_queue_draw(app->osd_win);
     }
 
@@ -666,15 +811,22 @@ static void show_osd_pill(MutaraOsdApp *app, OsdKind kind, int pct, bool muted) 
 
 static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    int display_pct = app->osd_muted ? 0 : (app->osd_pct > 100 ? 100 : app->osd_pct);
     paint_frosted_glass_card(
+        app,
         widget,
         cr,
         MUTARA_OSD_WIDTH,
         MUTARA_OSD_HEIGHT,
         MUTARA_OSD_RADIUS,
         app->osd_raw_bg,
-        app->osd_blur_bg
+        app->osd_blur_bg,
+        (double)display_pct / 100.0,
+        !app->osd_muted
     );
+
+    cairo_save(cr);
+    cairo_translate(cr, (double)MUTARA_GLASS_PAD, (double)MUTARA_GLASS_PAD);
 
     if (app->osd_kind == OSD_KIND_BRIGHTNESS) {
         draw_sun_vector_icon(cr, 25.0, 24.0, 9.0, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0);
@@ -682,7 +834,6 @@ static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_d
         draw_speaker_vector_icon(cr, 25.0, 24.0, app->osd_pct, app->osd_muted);
     }
 
-    int display_pct = app->osd_muted ? 0 : (app->osd_pct > 100 ? 100 : app->osd_pct);
     draw_gradient_slider(
         cr,
         OSD_TRACK_X,
@@ -712,6 +863,7 @@ static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_d
         app->osd_muted ? 184.0 / 255.0 : 249.0 / 255.0
     );
 
+    cairo_restore(cr);
     return TRUE;
 }
 
@@ -756,14 +908,15 @@ static gboolean on_osd_button_press(GtkWidget *w, GdkEventButton *ev, gpointer u
     (void)w;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     if (ev->button == 1) {
-        if (ev->x < 42.0 && app->osd_kind == OSD_KIND_VOLUME) {
+        double lx = ev->x - (double)MUTARA_GLASS_PAD;
+        if (lx < 42.0 && app->osd_kind == OSD_KIND_VOLUME) {
             const char *mute_argv[] = {"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", NULL};
             run_detached_cmd(mute_argv);
             reset_osd_hide_timer(app);
             return TRUE;
         }
         app->osd_dragging = true;
-        apply_osd_slider_pointer(app, ev->x);
+        apply_osd_slider_pointer(app, lx);
     }
     return TRUE;
 }
@@ -782,7 +935,7 @@ static gboolean on_osd_motion(GtkWidget *w, GdkEventMotion *ev, gpointer user_da
     (void)w;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     if (app->osd_dragging) {
-        apply_osd_slider_pointer(app, ev->x);
+        apply_osd_slider_pointer(app, ev->x - (double)MUTARA_GLASS_PAD);
     }
     return TRUE;
 }
@@ -807,14 +960,20 @@ static gboolean on_osd_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer user_d
 static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     paint_frosted_glass_card(
+        app,
         widget,
         cr,
         MUTARA_POPUP_WIDTH,
         MUTARA_POPUP_HEIGHT,
         MUTARA_POPUP_RADIUS,
         app->popup_raw_bg,
-        app->popup_blur_bg
+        app->popup_blur_bg,
+        (double)app->popup_pct / 100.0,
+        true
     );
+
+    cairo_save(cr);
+    cairo_translate(cr, (double)MUTARA_GLASS_PAD, (double)MUTARA_GLASS_PAD);
 
     draw_pango_text(
         cr,
@@ -855,6 +1014,7 @@ static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer us
         false
     );
 
+    cairo_restore(cr);
     return TRUE;
 }
 
@@ -881,9 +1041,11 @@ static void apply_popup_slider_pointer(MutaraOsdApp *app, double px) {
 static gboolean on_popup_button_press(GtkWidget *w, GdkEventButton *ev, gpointer user_data) {
     (void)w;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
-    if (ev->button == 1 && ev->y >= 26.0) {
+    double lx = ev->x - (double)MUTARA_GLASS_PAD;
+    double ly = ev->y - (double)MUTARA_GLASS_PAD;
+    if (ev->button == 1 && ly >= 26.0) {
         app->popup_dragging = true;
-        apply_popup_slider_pointer(app, ev->x);
+        apply_popup_slider_pointer(app, lx);
     }
     return TRUE;
 }
@@ -901,7 +1063,7 @@ static gboolean on_popup_motion(GtkWidget *w, GdkEventMotion *ev, gpointer user_
     (void)w;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     if (app->popup_dragging) {
-        apply_popup_slider_pointer(app, ev->x);
+        apply_popup_slider_pointer(app, ev->x - (double)MUTARA_GLASS_PAD);
     }
     return TRUE;
 }
@@ -997,19 +1159,21 @@ static void show_popup_slider(MutaraOsdApp *app, bool toggle_if_visible) {
         &py
     );
 
+    int win_px = px - MUTARA_GLASS_PAD;
+    int win_py = py - MUTARA_GLASS_PAD;
     capture_frosted_backdrop(
         gdk_display_get_default(),
-        px,
-        py,
-        MUTARA_POPUP_WIDTH,
-        MUTARA_POPUP_HEIGHT,
+        win_px,
+        win_py,
+        POPUP_WIN_W,
+        POPUP_WIN_H,
         &app->popup_raw_bg,
         &app->popup_blur_bg
     );
-    gtk_window_move(GTK_WINDOW(app->popup_win), px, py);
+    gtk_window_move(GTK_WINDOW(app->popup_win), win_px, win_py);
     gtk_widget_show_all(app->popup_win);
     if (gtk_widget_get_window(app->popup_win)) {
-        gdk_window_move(gtk_widget_get_window(app->popup_win), px, py);
+        gdk_window_move(gtk_widget_get_window(app->popup_win), win_px, win_py);
     }
     gtk_window_present(GTK_WINDOW(app->popup_win));
 }
@@ -1079,9 +1243,22 @@ static gboolean on_backlight_inotify(gint fd, GIOCondition cond, gpointer user_d
     return G_SOURCE_CONTINUE;
 }
 
+static void start_pulse_watch(MutaraOsdApp *app);
+
+static gboolean on_pa_reconnect_timer(gpointer user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    app->pa_reconnect_id = 0;
+    if (app->pa_io_source == 0 && app->pa_stdout_fd < 0) {
+        start_pulse_watch(app);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean on_pa_debounce_timer(gpointer user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     app->pa_debounce_id = 0;
+    bool force = app->force_vol_osd;
+    app->force_vol_osd = false;
 
     int pct = 0;
     bool muted = false;
@@ -1092,9 +1269,12 @@ static gboolean on_pa_debounce_timer(gpointer user_data) {
         app->has_vol_cache = true;
         app->last_vol_pct = pct;
         app->last_vol_muted = muted;
+        if (force) {
+            show_osd_pill(app, OSD_KIND_VOLUME, pct, muted);
+        }
         return G_SOURCE_REMOVE;
     }
-    if (pct != app->last_vol_pct || muted != app->last_vol_muted) {
+    if (force || pct != app->last_vol_pct || muted != app->last_vol_muted) {
         app->last_vol_pct = pct;
         app->last_vol_muted = muted;
         show_osd_pill(app, OSD_KIND_VOLUME, pct, muted);
@@ -1130,6 +1310,9 @@ static gboolean on_pa_subscribe_io(gint fd, GIOCondition cond, gpointer user_dat
         app->pa_io_source = 0;
         close(fd);
         app->pa_stdout_fd = -1;
+        if (app->pa_reconnect_id == 0 && !app->preview_mode) {
+            app->pa_reconnect_id = g_timeout_add_seconds(2, on_pa_reconnect_timer, app);
+        }
         return G_SOURCE_REMOVE;
     }
     return G_SOURCE_CONTINUE;
@@ -1175,14 +1358,14 @@ static void start_pulse_watch(MutaraOsdApp *app) {
     }
 
     gchar *argv[] = {"pactl", "subscribe", NULL};
-    const gchar *envp[] = {"LC_ALL=C", "PATH=/usr/local/bin:/usr/bin:/bin", NULL};
+    gchar **envp = build_child_envp();
     GPid child_pid = 0;
     gint out_fd = -1;
     GError *err = NULL;
     if (g_spawn_async_with_pipes(
             NULL,
             argv,
-            (gchar **)envp,
+            envp,
             G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDERR_TO_DEV_NULL,
             NULL,
             NULL,
@@ -1199,9 +1382,15 @@ static void start_pulse_watch(MutaraOsdApp *app) {
         }
         app->pa_stdout_fd = out_fd;
         app->pa_io_source = g_unix_fd_add(out_fd, G_IO_IN | G_IO_HUP | G_IO_ERR, on_pa_subscribe_io, app);
-    } else if (err) {
-        g_error_free(err);
+    } else {
+        if (err) {
+            g_error_free(err);
+        }
+        if (app->pa_reconnect_id == 0 && !app->preview_mode) {
+            app->pa_reconnect_id = g_timeout_add_seconds(2, on_pa_reconnect_timer, app);
+        }
     }
+    g_strfreev(envp);
 }
 
 static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
@@ -1219,10 +1408,25 @@ static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
             const XIRawEvent *raw = (const XIRawEvent *)ev.xcookie.data;
             if (raw) {
                 int evtype = ev.xcookie.evtype;
-                bool is_super = (KeyCode)raw->detail == app->super_l_kc;
+                KeyCode detail_kc = (KeyCode)raw->detail;
+                bool is_super = detail_kc == app->super_l_kc;
                 int64_t now_us = (int64_t)g_get_monotonic_time();
                 if (evtype == XI_RawKeyPress) {
-                    mutara_super_tap_on_key_press(&app->super_tap, is_super, now_us);
+                    bool is_repeat = (raw->flags & XIKeyRepeat) != 0;
+                    if (is_super && is_repeat) {
+                        mutara_super_tap_on_button_press(&app->super_tap);
+                    } else {
+                        mutara_super_tap_on_key_press(&app->super_tap, is_super, now_us);
+                    }
+                    if ((app->audio_up_kc && detail_kc == app->audio_up_kc) ||
+                        (app->audio_down_kc && detail_kc == app->audio_down_kc) ||
+                        (app->audio_mute_kc && detail_kc == app->audio_mute_kc)) {
+                        app->force_vol_osd = true;
+                        if (app->pa_debounce_id != 0) {
+                            g_source_remove(app->pa_debounce_id);
+                        }
+                        app->pa_debounce_id = g_timeout_add(35, on_pa_debounce_timer, app);
+                    }
                 } else if (evtype == XI_RawButtonPress) {
                     mutara_super_tap_on_button_press(&app->super_tap);
                 } else if (evtype == XI_RawKeyRelease) {
@@ -1278,6 +1482,12 @@ static void start_super_tap_watch(MutaraOsdApp *app) {
     app->xi_dpy = xdpy;
     app->xi_opcode = xi_opcode;
     app->super_l_kc = super_kc;
+    KeySym ks_up = XStringToKeysym("XF86AudioRaiseVolume");
+    KeySym ks_dn = XStringToKeysym("XF86AudioLowerVolume");
+    KeySym ks_mt = XStringToKeysym("XF86AudioMute");
+    app->audio_up_kc = ks_up ? XKeysymToKeycode(xdpy, ks_up) : 0;
+    app->audio_down_kc = ks_dn ? XKeysymToKeycode(xdpy, ks_dn) : 0;
+    app->audio_mute_kc = ks_mt ? XKeysymToKeycode(xdpy, ks_mt) : 0;
     memset(&app->super_tap, 0, sizeof(app->super_tap));
     g_unix_fd_add(ConnectionNumber(xdpy), G_IO_IN | G_IO_HUP | G_IO_ERR, on_xi_io_ready, app);
 }
@@ -1319,8 +1529,8 @@ static void init_osd_windows(MutaraOsdApp *app) {
     app->osd_win = create_frosted_window(
         GTK_WINDOW_POPUP,
         GDK_WINDOW_TYPE_HINT_NOTIFICATION,
-        MUTARA_OSD_WIDTH,
-        MUTARA_OSD_HEIGHT,
+        OSD_WIN_W,
+        OSD_WIN_H,
         false
     );
     g_signal_connect(app->osd_win, "draw", G_CALLBACK(on_draw_osd_pill), app);
@@ -1333,8 +1543,8 @@ static void init_osd_windows(MutaraOsdApp *app) {
     app->popup_win = create_frosted_window(
         GTK_WINDOW_TOPLEVEL,
         GDK_WINDOW_TYPE_HINT_UTILITY,
-        MUTARA_POPUP_WIDTH,
-        MUTARA_POPUP_HEIGHT,
+        POPUP_WIN_W,
+        POPUP_WIN_H,
         true
     );
     g_signal_connect(app->popup_win, "draw", G_CALLBACK(on_draw_popup_slider), app);
@@ -1443,8 +1653,45 @@ static int cmd_brightness_adjust(int mode, int set_pct) {
     return ok ? 0 : 1;
 }
 
+static int cmd_volume_adjust(const char *action) {
+    gchar **envp = build_child_envp();
+    gint status = 1;
+    if (strcmp(action, "mute") == 0) {
+        gchar *argv[] = {"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", NULL};
+        g_spawn_sync(
+            NULL,
+            argv,
+            envp,
+            G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+            &status,
+            NULL
+        );
+    } else {
+        gchar *argv[] = {"pactl", "set-sink-volume", "@DEFAULT_SINK@", (gchar *)action, NULL};
+        g_spawn_sync(
+            NULL,
+            argv,
+            envp,
+            G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+            &status,
+            NULL
+        );
+    }
+    g_strfreev(envp);
+    return status == 0 ? 0 : 1;
+}
+
 static void paint_preview_backdrop_window(int width, int height) {
-    /* Paint a high-contrast Slate + Electric Blue + Cyan test window behind OSD areas so real XGetImage blur is unmistakable */
+    /* Realistic Dark-Mode Chat UI (#0E1117 + #30363D border + grey text) behind left/center
+     * PLUS colorful Slate/Blue/Cyan cards behind right half + popup so frosted diffusion shows on both. */
     GtkWidget *bg = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_decorated(GTK_WINDOW(bg), FALSE);
     gtk_window_set_default_size(GTK_WINDOW(bg), width, height);
@@ -1454,26 +1701,52 @@ static void paint_preview_backdrop_window(int width, int height) {
     cairo_surface_t *canvas = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, height);
     cairo_t *cr = cairo_create(canvas);
 
-    cairo_pattern_t *grad = cairo_pattern_create_linear(0.0, 0.0, (double)width, (double)height);
-    cairo_pattern_add_color_stop_rgb(grad, 0.0, 11.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0);
-    cairo_pattern_add_color_stop_rgb(grad, 0.55, 17.0 / 255.0, 24.0 / 255.0, 39.0 / 255.0);
-    cairo_pattern_add_color_stop_rgb(grad, 1.0, 24.0 / 255.0, 34.0 / 255.0, 53.0 / 255.0);
-    cairo_set_source(cr, grad);
+    cairo_set_source_rgb(cr, 14.0 / 255.0, 17.0 / 255.0, 23.0 / 255.0);
     cairo_paint(cr);
-    cairo_pattern_destroy(grad);
 
-    /* Colorful bands crossing both bottom-center OSD area and top-right popup area */
+    /* Colorful bands crossing right edge of bottom pill & top-right popup */
     cairo_set_source_rgba(cr, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.85);
-    cairo_rectangle(cr, (double)width * 0.5 - 48.0, (double)height - 160.0, 96.0, 150.0);
+    cairo_rectangle(cr, (double)width * 0.5 + 16.0, (double)height - 165.0, 74.0, 155.0);
     cairo_fill(cr);
 
     cairo_set_source_rgba(cr, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0, 0.85);
-    cairo_rectangle(cr, (double)width * 0.5 + 32.0, (double)height - 150.0, 48.0, 140.0);
+    cairo_rectangle(cr, (double)width * 0.5 + 78.0, (double)height - 155.0, 44.0, 145.0);
     cairo_fill(cr);
 
-    cairo_set_source_rgba(cr, 241.0 / 255.0, 245.0 / 255.0, 249.0 / 255.0, 0.90);
-    cairo_rectangle(cr, (double)width * 0.5 - 92.0, (double)height - 135.0, 24.0, 120.0);
-    cairo_fill(cr);
+    /* Dark Antigravity-style chat box crossing behind bottom-center pill */
+    double box_x = (double)width * 0.5 - 240.0;
+    double box_y = (double)height - 140.0;
+    add_rounded_rect_path(cr, box_x, box_y, 330.0, 96.0, 12.0);
+    cairo_set_source_rgb(cr, 20.0 / 255.0, 24.0 / 255.0, 33.0 / 255.0);
+    cairo_fill_preserve(cr);
+    cairo_set_line_width(cr, 1.5);
+    cairo_set_source_rgb(cr, 56.0 / 255.0, 66.0 / 255.0, 82.0 / 255.0);
+    cairo_stroke(cr);
+
+    draw_pango_text(
+        cr,
+        "Inter 10",
+        "Ask anything, @ to mention, / for workflows...",
+        box_x + 18.0,
+        box_y + 38.0,
+        290.0,
+        PANGO_ALIGN_LEFT,
+        148.0 / 255.0,
+        163.0 / 255.0,
+        184.0 / 255.0
+    );
+    draw_pango_text(
+        cr,
+        "Inter 9",
+        "Orchestrator Gemini Carbon High",
+        box_x + 18.0,
+        box_y + 68.0,
+        290.0,
+        PANGO_ALIGN_LEFT,
+        180.0 / 255.0,
+        192.0 / 255.0,
+        208.0 / 255.0
+    );
 
     cairo_set_source_rgba(cr, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.78);
     cairo_rectangle(cr, (double)width - 210.0, 20.0, 90.0, 110.0);
@@ -1544,19 +1817,21 @@ static int run_preview_screenshot(
             &px,
             &py
         );
+        int win_px = px - MUTARA_GLASS_PAD;
+        int win_py = py - MUTARA_GLASS_PAD;
         capture_frosted_backdrop(
             gdk_display_get_default(),
-            px,
-            py,
-            MUTARA_POPUP_WIDTH,
-            MUTARA_POPUP_HEIGHT,
+            win_px,
+            win_py,
+            POPUP_WIN_W,
+            POPUP_WIN_H,
             &app.popup_raw_bg,
             &app.popup_blur_bg
         );
-        gtk_window_move(GTK_WINDOW(app.popup_win), px, py);
+        gtk_window_move(GTK_WINDOW(app.popup_win), win_px, win_py);
         gtk_widget_show_all(app.popup_win);
         if (gtk_widget_get_window(app.popup_win)) {
-            gdk_window_move(gtk_widget_get_window(app.popup_win), px, py);
+            gdk_window_move(gtk_widget_get_window(app.popup_win), win_px, win_py);
         }
         show_osd_pill(&app, OSD_KIND_BRIGHTNESS, pct, false);
     }
@@ -1606,6 +1881,15 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[1], "--brightness-set") == 0 && argc >= 3) {
             return cmd_brightness_adjust(0, atoi(argv[2]));
+        }
+        if (strcmp(argv[1], "--volume-up") == 0) {
+            return cmd_volume_adjust("+5%");
+        }
+        if (strcmp(argv[1], "--volume-down") == 0) {
+            return cmd_volume_adjust("-5%");
+        }
+        if (strcmp(argv[1], "--volume-mute") == 0) {
+            return cmd_volume_adjust("mute");
         }
     }
 
