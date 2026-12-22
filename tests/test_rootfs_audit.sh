@@ -27,7 +27,7 @@ done
 REQ_PKGS=(
   casper user-setup
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
-  dolphin kio-extras file-roller qt5ct libqt5svg5
+  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart
   gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1
   bluez blueman rfkill iwd
@@ -43,7 +43,10 @@ if pkg_installed "breeze-icon-theme"; then
   exit 1
 fi
 [[ -x "${ROOT}/usr/bin/dolphin" ]] || { log_err "FAIL: /usr/bin/dolphin binary missing!"; exit 1; }
+[[ -x "${ROOT}/usr/local/bin/dolphin" ]] || { log_err "FAIL: /usr/local/bin/dolphin wrapper missing!"; exit 1; }
+[[ -f "${ROOT}/etc/X11/Xsession.d/90mutara-qt" ]] || { log_err "FAIL: /etc/X11/Xsession.d/90mutara-qt missing!"; exit 1; }
 [[ -f "${ROOT}/etc/xdg/baloofilerc" ]] || { log_err "FAIL: /etc/xdg/baloofilerc missing!"; exit 1; }
+grep -q '^Theme=Papirus-Dark' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals must inherit Papirus-Dark icons!"; exit 1; }
 grep -q '^Indexing-Enabled=false' "${ROOT}/etc/xdg/baloofilerc" || { log_err "FAIL: Baloo indexing not disabled!"; exit 1; }
 [[ -f "${ROOT}/etc/skel/.config/autostart/baloo_file.desktop" ]] || { log_err "FAIL: baloo_file.desktop autostart mask missing!"; exit 1; }
 

@@ -24,7 +24,7 @@ install -D -m 0644 "${OVERLAY}/etc/apt/sources.list.d/mutara.list" \
 echo "[2/6] Refreshing APT, installing Dolphin + Mutara App Center, and removing KDE icon bloat..."
 apt-get update
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
-  dolphin kio-extras file-roller qt5ct libqt5svg5 \
+  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   mutara-app-center
 apt-get purge -y breeze-icon-theme ark 2>/dev/null || true
 apt-get autoremove -y 2>/dev/null || true
@@ -45,6 +45,8 @@ install -D -m 0644 "${OVERLAY}/etc/xdg/kdeglobals" /etc/xdg/kdeglobals
 install -D -m 0644 "${OVERLAY}/etc/xdg/baloofilerc" /etc/xdg/baloofilerc
 install -D -m 0644 "${OVERLAY}/usr/share/qt5ct/colors/Mutara-Slate-Dark.conf" \
   /usr/share/qt5ct/colors/Mutara-Slate-Dark.conf
+install -D -m 0755 "${OVERLAY}/usr/local/bin/dolphin" /usr/local/bin/dolphin
+install -D -m 0644 "${OVERLAY}/etc/X11/Xsession.d/90mutara-qt" /etc/X11/Xsession.d/90mutara-qt
 
 if [[ -f /etc/xdg/autostart/baloo_file.desktop ]] && ! grep -q '^Hidden=true' /etc/xdg/autostart/baloo_file.desktop; then
   printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
@@ -88,6 +90,17 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
         "${OVERLAY}/etc/skel/${rel}" "${USER_HOME}/${rel}"
     done
 
+    if [[ -f /usr/lib/x86_64-linux-gnu/qt5/plugins/styles/breeze.so ]]; then
+      sed -i 's|^style=.*|style=Breeze|' "${USER_HOME}/.config/qt5ct/qt5ct.conf"
+    fi
+
+    install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
+      /usr/share/applications/org.kde.dolphin.desktop \
+      "${USER_HOME}/.local/share/applications/org.kde.dolphin.desktop"
+    sed -i 's|^Exec=.*|Exec=env QT_QPA_PLATFORMTHEME=qt5ct /usr/bin/dolphin %u|' \
+      "${USER_HOME}/.local/share/applications/org.kde.dolphin.desktop"
+    su - "${TARGET_USER}" -c 'update-desktop-database ~/.local/share/applications' 2>/dev/null || true
+
     WHISKER_RC="${USER_HOME}/.config/xfce4/panel/whiskermenu-1.rc"
     if [[ -f "${WHISKER_RC}" ]]; then
       if grep -q '^favorites=' "${WHISKER_RC}"; then
@@ -106,8 +119,11 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
     su - "${TARGET_USER}" -c 'xdg-mime default org.kde.dolphin.desktop inode/directory' 2>/dev/null || true
 
     BUS_SOCK="/run/user/${USER_UID}/bus"
+    if [[ -S "${BUS_SOCK}" ]]; then
+      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} dbus-update-activation-environment --systemd QT_QPA_PLATFORMTHEME=qt5ct" 2>/dev/null || true
+    fi
     if [[ -S "${BUS_SOCK}" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>e' -n -t string -s dolphin" 2>/dev/null || true
+      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>e' -n -t string -s 'env QT_QPA_PLATFORMTHEME=qt5ct /usr/bin/dolphin'" 2>/dev/null || true
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>a' -n -t string -s mutara-app-center" 2>/dev/null || true
       # Toggle icon theme once so live XFCE panel, Whisker Menu & GTK apps reload Papirus-Dark immediately
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xsettings -p '/Net/IconThemeName' -s Papirus-Dark" 2>/dev/null || true

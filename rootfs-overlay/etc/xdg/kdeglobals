@@ -96,13 +96,21 @@ ForegroundNormal=241,245,249
 ForegroundPositive=16,185,129
 ForegroundVisited=148,163,184
 
+[WM]
+activeBackground=17,24,39
+activeBlend=37,99,235
+activeForeground=241,245,249
+inactiveBackground=11,15,25
+inactiveBlend=30,41,59
+inactiveForeground=148,163,184
+
 [General]
 ColorScheme=MutaraSlateDark
 Name=Mutara Slate Dark
 shadeSortColumn=true
 
 [Icons]
-Theme=Mutara-Icons
+Theme=Papirus-Dark
 
 [KDE]
 SingleClick=false

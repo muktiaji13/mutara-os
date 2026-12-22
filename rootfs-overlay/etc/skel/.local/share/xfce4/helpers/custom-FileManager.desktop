@@ -8,5 +8,5 @@ Name[en_US]=Dolphin
 StartupNotify=true
 X-XFCE-Binaries=dolphin;
 X-XFCE-Category=FileManager
-X-XFCE-Commands=dolphin;
-X-XFCE-CommandsWithParameter=dolphin "%s";
+X-XFCE-Commands=env QT_QPA_PLATFORMTHEME=qt5ct dolphin;
+X-XFCE-CommandsWithParameter=env QT_QPA_PLATFORMTHEME=qt5ct dolphin "%s";

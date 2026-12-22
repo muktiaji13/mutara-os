@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Ensure Dolphin always inherits Mutara Slate Dark Qt5 platform theme even from legacy sessions
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-qt5ct}"
+exec /usr/bin/dolphin "$@"

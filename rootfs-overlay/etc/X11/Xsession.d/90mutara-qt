@@ -1,0 +1,4 @@
+# Ensure Qt5 apps receive qt5ct before 95dbus_update-activation-env propagates env to D-Bus/systemd
+if [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+  export QT_QPA_PLATFORMTHEME=qt5ct
+fi

@@ -4,10 +4,6 @@ EditableUrl=false
 GlobalViewProps=false
 ShowFullPath=false
 ShowToolTips=false
-Version=202
-
-[MainWindow]
-MenuBar=Disabled
 
 [PreviewSettings]
 Plugins=imagethumbnail,jpegthumbnail,svgthumbnail
