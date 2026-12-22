@@ -3,6 +3,8 @@
   <property name="xfce4-power-manager" type="empty">
     <property name="power-button-action" type="uint" value="4"/>
     <property name="show-tray-icon" type="bool" value="false"/>
+    <property name="show-brightness-popup" type="bool" value="false"/>
+    <property name="handle-brightness-keys" type="bool" value="false"/>
     <property name="dpms-enabled" type="bool" value="true"/>
     <property name="blank-on-ac" type="int" value="0"/>
   </property>

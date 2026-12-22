@@ -34,6 +34,7 @@ assert_on_hdd "${SQUASHFS_ROOT}"
 mkdir -p "${JAMMY_CARGO_TARGET}"
 
 [[ -d "${MUTARA_REPO_ROOT}/apps/mutara-app-center" ]] || { log_err "Missing mutara-app-center source at ${MUTARA_REPO_ROOT}/apps/mutara-app-center"; exit 1; }
+[[ -d "${MUTARA_REPO_ROOT}/apps/mutara-osd" ]] || { log_err "Missing mutara-osd source at ${MUTARA_REPO_ROOT}/apps/mutara-osd"; exit 1; }
 [[ -d "${HOST_RUSTUP_TOOLCHAIN}/bin" ]] || { log_err "Missing host rustup toolchain at ${HOST_RUSTUP_TOOLCHAIN}"; exit 1; }
 
 cleanup_task7() {
@@ -43,6 +44,7 @@ cleanup_task7() {
     "${SQUASHFS_ROOT}/mnt/cargo-home" \
     "${SQUASHFS_ROOT}/mnt/cargo-target" \
     "${SQUASHFS_ROOT}/mnt/src-greeter" \
+    "${SQUASHFS_ROOT}/mnt/src-osd" \
     "${SQUASHFS_ROOT}/mnt/src-app-center" \
     "${SQUASHFS_ROOT}/mnt/src-control-center" 2>/dev/null || true
 }
@@ -56,6 +58,7 @@ mkdir -p \
   "${SQUASHFS_ROOT}/mnt/cargo-home" \
   "${SQUASHFS_ROOT}/mnt/cargo-target" \
   "${SQUASHFS_ROOT}/mnt/src-greeter" \
+  "${SQUASHFS_ROOT}/mnt/src-osd" \
   "${SQUASHFS_ROOT}/mnt/src-app-center" \
   "${SQUASHFS_ROOT}/mnt/src-control-center"
 
@@ -63,6 +66,7 @@ mount --bind -o ro "${HOST_RUSTUP_TOOLCHAIN}" "${SQUASHFS_ROOT}/mnt/rust-toolcha
 mount --bind "${CARGO_HOME}" "${SQUASHFS_ROOT}/mnt/cargo-home"
 mount --bind "${JAMMY_CARGO_TARGET}" "${SQUASHFS_ROOT}/mnt/cargo-target"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-greeter" "${SQUASHFS_ROOT}/mnt/src-greeter"
+mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-osd" "${SQUASHFS_ROOT}/mnt/src-osd"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-app-center" "${SQUASHFS_ROOT}/mnt/src-app-center"
 mount --bind -o ro "${MUTARA_REPO_ROOT}/apps/mutara-control-center" "${SQUASHFS_ROOT}/mnt/src-control-center"
 
@@ -79,16 +83,16 @@ export CARGO_HTTP_MULTIPLEXING="false"
 export CARGO_BUILD_JOBS="1"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
-# Ensure v0.3.0 zero-autostart Bluetooth & rfkill packages exist in cached squashfs-root
-MISSING_BT_PKGS=()
-for bt_pkg in bluez blueman rfkill; do
-  if ! dpkg-query -W -f='${Status}' "${bt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
-    MISSING_BT_PKGS+=("${bt_pkg}")
+# Ensure v0.3.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl) exist in cached squashfs-root
+MISSING_RT_PKGS=()
+for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl; do
+  if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
+    MISSING_RT_PKGS+=("${rt_pkg}")
   fi
 done
-if (( ${#MISSING_BT_PKGS[@]} > 0 )); then
+if (( ${#MISSING_RT_PKGS[@]} > 0 )); then
   apt-get update
-  apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_BT_PKGS[@]}"
+  apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_RT_PKGS[@]}"
 fi
 systemctl disable bluetooth.service 2>/dev/null || true
 rm -f /etc/systemd/system/dbus-org.bluez.service \
@@ -104,8 +108,8 @@ fi
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
-  librsvg2-2 librsvg2-common \
-  bluez blueman rfkill \
+  librsvg2-2 librsvg2-common libx11-6 libxi6 \
+  bluez blueman rfkill pulseaudio-utils brightnessctl \
   build-essential pkg-config >/dev/null
 
 # Track newly installed -dev packages so we purge ONLY build-time headers afterward
@@ -113,7 +117,7 @@ dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-before-dev
 
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   libgtk-3-dev libgtk-4-dev liblightdm-gobject-1-dev \
-  librsvg2-dev libssl-dev
+  librsvg2-dev libssl-dev libx11-dev libxi-dev
 
 rustc --version
 cargo --version
@@ -125,6 +129,14 @@ strip /tmp/greeter-out/mutara-greeter
 install -D -m 0755 /tmp/greeter-out/mutara-greeter /usr/sbin/mutara-greeter
 install -D -m 0644 /mnt/src-greeter/mutara-greeter.desktop /usr/share/xgreeters/mutara-greeter.desktop
 rm -rf /tmp/greeter-out
+
+# 1b. Compile mutara-osd (C11 + GTK3 + Cairo + X11 frosted-glass bottom-center OSD & brightness slider)
+mkdir -p /tmp/osd-out
+nice -n 10 make -j 1 -C /mnt/src-osd BUILD_DIR=/tmp/osd-out release
+strip /tmp/osd-out/mutara-osd
+install -D -m 0755 /tmp/osd-out/mutara-osd /usr/bin/mutara-osd
+install -D -m 0644 /mnt/src-osd/mutara-osd.desktop /etc/xdg/autostart/mutara-osd.desktop
+rm -rf /tmp/osd-out
 
 # 2. Compile mutara-app-center v0.3.0 + mutara-appcenter-helper (Pure Rust + GTK 4.6)
 nice -n 10 cargo build -j 1 --offline --release --no-default-features --locked --manifest-path /mnt/src-app-center/Cargo.toml --bins || \

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mutara OSD and Brightness Daemon
+Comment=Frosted-glass bottom-center OSD pill and panel brightness slider
+Exec=mutara-osd --daemon
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

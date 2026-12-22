@@ -87,6 +87,7 @@ fi
 # 6. Native Jammy (glibc <= 2.35) application binaries & linkage check (minimal pre-installed base)
 for bin_rel in \
   /usr/sbin/mutara-greeter \
+  /usr/bin/mutara-osd \
   /usr/bin/mutara-control-center \
   /usr/bin/mutara-tuner \
   /usr/libexec/mutara-tuner-helper \
@@ -120,6 +121,7 @@ for opt_bin in /usr/bin/mutara-files /usr/bin/rustgravity /usr/bin/mutara-remote
 done
 
 [[ -f "${ROOT}/usr/share/xgreeters/mutara-greeter.desktop" ]] || { log_err "FAIL: mutara-greeter.desktop missing"; exit 1; }
+[[ -f "${ROOT}/etc/xdg/autostart/mutara-osd.desktop" ]] || { log_err "FAIL: mutara-osd.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/applications/org.mutara.ControlCenter.desktop" ]] || { log_err "FAIL: org.mutara.ControlCenter.desktop missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy" ]] || { log_err "FAIL: org.mutara.SystemTuner.policy missing"; exit 1; }
 [[ -f "${ROOT}/usr/share/polkit-1/actions/org.mutara.SysAdmin.policy" ]] || { log_err "FAIL: org.mutara.SysAdmin.policy missing"; exit 1; }

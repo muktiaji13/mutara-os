@@ -119,7 +119,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-screenshooter mousepad \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
-  network-manager-gnome iwd pavucontrol brightnessctl \
+  network-manager-gnome iwd pavucontrol pulseaudio-utils brightnessctl \
   bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
   libgtk-3-0 libgtk-4-1 librsvg2-common \

@@ -345,11 +345,45 @@ assert_file "${BLUEMAN_AUTO}"
 assert_contains "${BLUEMAN_AUTO}" 'Hidden=true'
 
 assert_file "${SHORTCUTS_XML}"
+python3 - "${SHORTCUTS_XML}" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+root = tree.getroot()
+cmds = {
+    p.attrib.get("name"): p.attrib.get("value")
+    for p in root.findall("./property[@name='commands']/property[@name='custom']/property")
+}
+xfwm = {
+    p.attrib.get("name"): p.attrib.get("value")
+    for p in root.findall("./property[@name='xfwm4']/property[@name='custom']/property")
+}
+assert "Super_L" not in cmds, cmds
+assert cmds.get("<Super>d") == "mutara-osd --toggle-desktop", cmds
+assert cmds.get("<Alt>F1") == "xfce4-popup-whiskermenu", cmds
+assert cmds.get("XF86MonBrightnessUp") == "mutara-osd --brightness-up", cmds
+assert cmds.get("XF86MonBrightnessDown") == "mutara-osd --brightness-down", cmds
+assert "<Super>d" not in xfwm, xfwm
+assert xfwm.get("<Primary><Alt>d") == "show_desktop_key", xfwm
+assert xfwm.get("<Alt>F4") == "close_window_key", xfwm
+assert xfwm.get("<Alt>Tab") == "cycle_windows_key", xfwm
+assert xfwm.get("<Primary><Alt>d") == "show_desktop_key", xfwm
+PY
 assert_contains "${SHORTCUTS_XML}" '&lt;Primary&gt;&lt;Shift&gt;Escape'
 assert_contains "${SHORTCUTS_XML}" 'mutara-control-center --page task-manager'
 assert_contains "${SHORTCUTS_XML}" 'mutara-control-center --page software-updates'
-assert_contains "${SHORTCUTS_XML}" 'XF86MonBrightnessUp'
-assert_contains "${SHORTCUTS_XML}" 'XF86MonBrightnessDown'
+
+PANEL_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+POWER_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml"
+OSD_AUTO="${OVERLAY}/etc/xdg/autostart/mutara-osd.desktop"
+assert_file "${PANEL_XML}"
+assert_contains "${PANEL_XML}" '<property name="show-notifications" type="bool" value="false"/>'
+assert_file "${POWER_XML}"
+assert_contains "${POWER_XML}" '<property name="show-brightness-popup" type="bool" value="false"/>'
+assert_contains "${POWER_XML}" '<property name="handle-brightness-keys" type="bool" value="false"/>'
+assert_file "${OSD_AUTO}"
+assert_contains "${OSD_AUTO}" 'Exec=mutara-osd --daemon'
+make -C "${REPO_ROOT}/apps/mutara-osd" test
 
 assert_file "${MIMEAPPS}"
 assert_contains "${MIMEAPPS}" 'application/vnd.android.package-archive=mutara-apk-installer.desktop;'

@@ -1,0 +1,39 @@
+CC ?= gcc
+BUILD_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-osd-build
+QA_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots
+
+CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror
+PKG_MODULES := gtk+-3.0 gdk-x11-3.0 x11 xi cairo
+GTK_CFLAGS := $(shell pkg-config --cflags $(PKG_MODULES))
+GTK_LIBS := $(shell pkg-config --libs $(PKG_MODULES)) -lm
+
+.PHONY: all release test preview-screenshots clean
+
+all: release
+
+release: $(BUILD_DIR)/mutara-osd
+
+$(BUILD_DIR)/mutara-osd: src/main.c src/osd_core.c src/osd_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS_BASE) $(GTK_CFLAGS) -o $@ src/main.c src/osd_core.c $(GTK_LIBS)
+
+test: $(BUILD_DIR)/test_osd_core
+	$(BUILD_DIR)/test_osd_core
+
+$(BUILD_DIR)/test_osd_core: tests/test_osd_core.c src/osd_core.c src/osd_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS_BASE) -o $@ tests/test_osd_core.c src/osd_core.c
+
+preview-screenshots: $(BUILD_DIR)/mutara-osd
+	@mkdir -p $(QA_DIR)
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-osd-brightness 65 $(QA_DIR)/osd-brightness.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-osd-volume 72 0 $(QA_DIR)/osd-volume.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-osd-volume 0 1 $(QA_DIR)/osd-mute.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-popup-slider 45 $(QA_DIR)/osd-popup-and-pill.png
+
+clean:
+	rm -rf $(BUILD_DIR)
