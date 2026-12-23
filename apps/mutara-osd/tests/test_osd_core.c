@@ -185,6 +185,7 @@ static void test_desktop_ui_config_and_ram_saver(void) {
     assert(def.visual_style == MUTARA_STYLE_SOLID);
     assert(def.switcher_mode == MUTARA_SWITCHER_COMPACT);
     assert(def.touchpad_gestures == true);
+    assert(def.desktop_layout == MUTARA_LAYOUT_MUTARA_TOP);
 
     MutaraDesktopUiConfig parsed = mutara_desktop_ui_default();
     mutara_desktop_ui_parse_text(
@@ -192,17 +193,23 @@ static void test_desktop_ui_config_and_ram_saver(void) {
         "visual_style = glass\n"
         "switcher_mode=live_preview\n"
         "touchpad_gestures = false\n"
+        "desktop_layout = macos_dock\n"
         "unknown_key=123\n",
         &parsed
     );
     assert(parsed.visual_style == MUTARA_STYLE_GLASS);
     assert(parsed.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
     assert(parsed.touchpad_gestures == false);
+    assert(parsed.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK);
 
     MutaraDesktopUiConfig corrupt = mutara_desktop_ui_default();
-    mutara_desktop_ui_parse_text("visual_style=bogus\nswitcher_mode=nope\n", &corrupt);
+    mutara_desktop_ui_parse_text(
+        "visual_style=bogus\nswitcher_mode=nope\ndesktop_layout=invalid\n",
+        &corrupt
+    );
     assert(corrupt.visual_style == MUTARA_STYLE_SOLID);
     assert(corrupt.switcher_mode == MUTARA_SWITCHER_COMPACT);
+    assert(corrupt.desktop_layout == MUTARA_LAYOUT_MUTARA_TOP);
 
     assert(mutara_desktop_ui_save_file_atomic(conf_path, &parsed));
     MutaraDesktopUiConfig loaded = mutara_desktop_ui_default();
@@ -210,6 +217,7 @@ static void test_desktop_ui_config_and_ram_saver(void) {
     assert(loaded.visual_style == MUTARA_STYLE_GLASS);
     assert(loaded.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
     assert(loaded.touchpad_gestures == false);
+    assert(loaded.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK);
 
     /* Symlink destination must be rejected safely without modifying target */
     char real_target[512], link_path[512];
@@ -219,15 +227,25 @@ static void test_desktop_ui_config_and_ram_saver(void) {
     assert(symlink(real_target, link_path) == 0);
     assert(mutara_desktop_ui_save_file_atomic(link_path, &def) == false);
 
-    MutaraEffectiveDesktopUi eff_daily = mutara_desktop_ui_resolve_effective(&loaded, "daily");
-    assert(eff_daily.style == MUTARA_STYLE_GLASS);
-    assert(eff_daily.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
-    assert(eff_daily.needs_compositing == true);
-    assert(eff_daily.ram_saver_active == false);
+    /* Review Focus #1: macos_dock falls back to mutara_top when plank is absent, activates when present */
+    MutaraEffectiveDesktopUi eff_no_plank =
+        mutara_desktop_ui_resolve_effective_with_plank(&loaded, "daily", false);
+    assert(eff_no_plank.style == MUTARA_STYLE_GLASS);
+    assert(eff_no_plank.desktop_layout == MUTARA_LAYOUT_MUTARA_TOP);
 
-    MutaraEffectiveDesktopUi eff_saver = mutara_desktop_ui_resolve_effective(&loaded, "ram-saver\n");
+    MutaraEffectiveDesktopUi eff_with_plank =
+        mutara_desktop_ui_resolve_effective_with_plank(&loaded, "daily", true);
+    assert(eff_with_plank.style == MUTARA_STYLE_GLASS);
+    assert(eff_with_plank.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
+    assert(eff_with_plank.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK);
+    assert(eff_with_plank.needs_compositing == true);
+    assert(eff_with_plank.ram_saver_active == false);
+
+    MutaraEffectiveDesktopUi eff_saver =
+        mutara_desktop_ui_resolve_effective_with_plank(&loaded, "ram-saver\n", true);
     assert(eff_saver.style == MUTARA_STYLE_SOLID);
     assert(eff_saver.switcher_mode == MUTARA_SWITCHER_COMPACT);
+    assert(eff_saver.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK);
     assert(eff_saver.needs_compositing == false);
     assert(eff_saver.ram_saver_active == true);
 

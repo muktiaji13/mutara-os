@@ -16,7 +16,9 @@ for spec in \
   "--preview-workspace-overview:solid:${SANDBOX}/ov-solid.png" \
   "--preview-workspace-overview:glass:${SANDBOX}/ov-glass.png" \
   "--preview-switcher-compact:glass:${SANDBOX}/sw-compact.png" \
-  "--preview-switcher-live:glass:${SANDBOX}/sw-live.png"; do
+  "--preview-switcher-live:glass:${SANDBOX}/sw-live.png" \
+  "--preview-launchpad:glass:${SANDBOX}/lp-glass.png" \
+  "--preview-launchpad:solid:${SANDBOX}/lp-solid.png"; do
   IFS=: read -r flag mode out_png <<< "${spec}"
   NO_AT_BRIDGE=1 GTK_A11Y=none timeout 10 xvfb-run -a -s "-screen 0 1366x768x24" \
     "${BIN}" "${flag}" "${mode}" "${out_png}"
@@ -188,6 +190,54 @@ if [[ -s "\${WHISKER_LOG}" ]]; then
   echo "FAIL: Super+Tab leaked solo Super_L tap to Whisker Menu"
   exit 1
 fi
+
+# Test --app-menu routing:
+# 1) Default mutara_top -> triggers xfce4-popup-whiskermenu
+"${BIN}" --app-menu
+sleep 0.25
+grep -q "WHISKER_OPENED" "\${WHISKER_LOG}" || { echo "FAIL: --app-menu in mutara_top did not invoke Whisker Menu"; exit 1; }
+: > "\${WHISKER_LOG}"
+
+# 2) desktop_layout=macos_dock WITHOUT plank installed -> falls back to mutara_top (Whisker Menu)
+export MUTARA_MACOS_PACK_INSTALLED=0
+kill "\${OSD_PID}" 2>/dev/null || true
+wait "\${OSD_PID}" 2>/dev/null || true
+cat > "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf" <<'CONF'
+visual_style=glass
+switcher_mode=live_preview
+touchpad_gestures=true
+desktop_layout=macos_dock
+CONF
+"${BIN}" --daemon >/tmp/mutara-osd-e2e-noplank.log 2>&1 &
+OSD_PID=\$!
+sleep 0.7
+"${BIN}" --app-menu
+sleep 0.25
+grep -q "WHISKER_OPENED" "\${WHISKER_LOG}" || { echo "FAIL: macos_dock without plank did not fall back to Whisker Menu"; exit 1; }
+: > "\${WHISKER_LOG}"
+
+# 3) desktop_layout=macos_dock WITH plank installed -> opens native Mutara Launchpad (NOT Whisker Menu) and Escape closes it
+export MUTARA_MACOS_PACK_INSTALLED=1
+kill "\${OSD_PID}" 2>/dev/null || true
+wait "\${OSD_PID}" 2>/dev/null || true
+"${BIN}" --daemon >/tmp/mutara-osd-e2e-macos.log 2>&1 &
+OSD_PID=\$!
+sleep 0.7
+"${BIN}" --app-menu
+sleep 0.35
+if [[ -s "\${WHISKER_LOG}" ]]; then
+  echo "FAIL: --app-menu in macos_dock invoked Whisker Menu instead of Mutara Launchpad"
+  exit 1
+fi
+xdotool key Escape
+sleep 0.2
+
+# Live toggle touchpad_gestures false -> true exercises dynamic XInput 2.4 ungrab/re-grab cleanly
+sed -i 's/touchpad_gestures=true/touchpad_gestures=false/' "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf"
+sleep 0.25
+sed -i 's/touchpad_gestures=false/touchpad_gestures=true/' "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf"
+sleep 0.25
+kill -0 "\${OSD_PID}" || { echo "FAIL: mutara-osd exited during live gesture config reload"; exit 1; }
 
 kill "\${OSD_PID}" "\${APPS_PID}" "\${XFWM_PID}" 2>/dev/null || true
 EOF

@@ -8,6 +8,7 @@
 #include "switcher.h"
 #include "wifi_core.h"
 #include "wifi_popup.h"
+#include "launchpad.h"
 
 #include <cairo.h>
 #include <errno.h>
@@ -53,6 +54,8 @@
 
 #define MUTARA_IPC_CMD_OVERVIEW 1L
 #define MUTARA_IPC_CMD_RELOAD_CFG 2L
+#define MUTARA_IPC_CMD_LAUNCHPAD 3L
+#define MUTARA_IPC_CMD_APP_MENU 4L
 
 #define OSD_TRACK_X 46.0
 #define OSD_TRACK_W 148.0
@@ -119,9 +122,12 @@ typedef struct {
     int popup_pct;
     bool popup_dragging;
 
-    /* XInput2 chord-safe Super_L tap detector + XF86Audio key watcher */
+    /* XInput2 chord-safe Super_L tap detector, 2.4 touchpad swipe grab + XF86Audio key watcher */
     Display *xi_dpy;
     int xi_opcode;
+    bool xi_swipe_supported;
+    bool xi_swipe_grabbed;
+    MutaraSwipeTracker xi_swipe_tracker;
     KeyCode super_l_kc;
     KeyCode audio_up_kc;
     KeyCode audio_down_kc;
@@ -146,6 +152,7 @@ typedef struct {
     MutaraWorkspaceOverview *overview;
     MutaraSwitcher *switcher;
     MutaraWifiPopup *wifi_popup;
+    MutaraLaunchpad *launchpad;
 
     /* Preview helper flags */
     bool preview_mode;
@@ -1217,6 +1224,109 @@ static void start_pulse_watch(MutaraOsdApp *app) {
     g_strfreev(envp);
 }
 
+static void on_gesture_action(MutaraSwipeAction action, void *user_data);
+
+static bool g_xi_grab_error = false;
+static int on_xi_x11_error(Display *dpy, XErrorEvent *ev) {
+    (void)dpy;
+    (void)ev;
+    g_xi_grab_error = true;
+    return 0;
+}
+
+static void sync_xi_swipe_grab(MutaraOsdApp *app, bool enable) {
+    if (!app || !app->xi_dpy || !app->xi_swipe_supported) {
+        return;
+    }
+    int (*prev_err)(Display *, XErrorEvent *) = XSetErrorHandler(on_xi_x11_error);
+    g_xi_grab_error = false;
+
+    if (enable && !app->xi_swipe_grabbed) {
+        unsigned char gmask_bits[XIMaskLen(XI_LASTEVENT)];
+        memset(gmask_bits, 0, sizeof(gmask_bits));
+        XISetMask(gmask_bits, XI_GestureSwipeBegin);
+        XISetMask(gmask_bits, XI_GestureSwipeUpdate);
+        XISetMask(gmask_bits, XI_GestureSwipeEnd);
+
+        XIEventMask gmask;
+        gmask.deviceid = XIAllMasterDevices;
+        gmask.mask_len = (int)sizeof(gmask_bits);
+        gmask.mask = gmask_bits;
+
+        XIGrabModifiers mod;
+        mod.modifiers = (int)XIAnyModifier;
+        mod.status = 0;
+
+        int rc = XIGrabSwipeGestureBegin(
+            app->xi_dpy,
+            XIAllMasterDevices,
+            DefaultRootWindow(app->xi_dpy),
+            GrabModeAsync,
+            GrabModeAsync,
+            False,
+            &gmask,
+            1,
+            &mod
+        );
+        XSync(app->xi_dpy, False);
+        if (!g_xi_grab_error && rc == 0 && mod.status == XIGrabSuccess) {
+            app->xi_swipe_grabbed = true;
+            mutara_swipe_end(&app->xi_swipe_tracker, true);
+        } else {
+            app->xi_swipe_supported = false;
+            app->xi_swipe_grabbed = false;
+        }
+    } else if (!enable && app->xi_swipe_grabbed) {
+        XIGrabModifiers mod;
+        mod.modifiers = (int)XIAnyModifier;
+        mod.status = 0;
+        XIUngrabSwipeGestureBegin(
+            app->xi_dpy, XIAllMasterDevices, DefaultRootWindow(app->xi_dpy), 1, &mod
+        );
+        XSync(app->xi_dpy, False);
+        app->xi_swipe_grabbed = false;
+        mutara_swipe_end(&app->xi_swipe_tracker, true);
+    }
+
+    XSetErrorHandler(prev_err);
+}
+
+static void toggle_launchpad_overlay(MutaraOsdApp *app) {
+    if (!app || !app->launchpad) {
+        return;
+    }
+    if (!mutara_launchpad_is_open(app->launchpad)) {
+        if (mutara_overview_is_open(app->overview)) {
+            mutara_overview_close(app->overview, false);
+        }
+        if (mutara_switcher_is_open(app->switcher)) {
+            mutara_switcher_close(app->switcher, false);
+        }
+        if (app->wifi_popup) {
+            mutara_wifi_popup_hide(app->wifi_popup);
+        }
+        if (app->popup_win && gtk_widget_get_visible(app->popup_win)) {
+            gtk_widget_hide(app->popup_win);
+        }
+    }
+    mutara_launchpad_toggle(app->launchpad, app->eff_ui.style);
+}
+
+static void trigger_primary_app_menu(MutaraOsdApp *app) {
+    if (!app) {
+        return;
+    }
+    if (app->eff_ui.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK) {
+        toggle_launchpad_overlay(app);
+    } else {
+        if (mutara_launchpad_is_open(app->launchpad)) {
+            mutara_launchpad_close(app->launchpad);
+        }
+        const char *whisker_argv[] = {"xfce4-popup-whiskermenu", NULL};
+        run_detached_cmd(whisker_argv);
+    }
+}
+
 static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
     (void)fd;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
@@ -1229,38 +1339,63 @@ static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
         XNextEvent(app->xi_dpy, &ev);
         if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == app->xi_opcode &&
             XGetEventData(app->xi_dpy, &ev.xcookie)) {
-            const XIRawEvent *raw = (const XIRawEvent *)ev.xcookie.data;
-            if (raw) {
-                int evtype = ev.xcookie.evtype;
-                KeyCode detail_kc = (KeyCode)raw->detail;
-                bool is_super = detail_kc == app->super_l_kc;
-                int64_t now_us = (int64_t)g_get_monotonic_time();
-                if (evtype == XI_RawKeyPress) {
-                    bool is_repeat = (raw->flags & XIKeyRepeat) != 0;
-                    if (is_super && is_repeat) {
-                        mutara_super_tap_on_button_press(&app->super_tap);
-                    } else {
-                        mutara_super_tap_on_key_press(&app->super_tap, is_super, now_us);
-                    }
-                    if ((app->audio_up_kc && detail_kc == app->audio_up_kc) ||
-                        (app->audio_down_kc && detail_kc == app->audio_down_kc) ||
-                        (app->audio_mute_kc && detail_kc == app->audio_mute_kc)) {
-                        app->force_vol_osd = true;
-                        if (app->pa_debounce_id != 0) {
-                            g_source_remove(app->pa_debounce_id);
+            int evtype = ev.xcookie.evtype;
+            if (evtype == XI_GestureSwipeBegin || evtype == XI_GestureSwipeUpdate ||
+                evtype == XI_GestureSwipeEnd) {
+                const XIGestureSwipeEvent *gsw = (const XIGestureSwipeEvent *)ev.xcookie.data;
+                if (gsw) {
+                    bool cancelled = (gsw->flags & XIGestureSwipeEventCancelled) != 0;
+                    if (!app->eff_ui.touchpad_gestures || cancelled) {
+                        mutara_swipe_end(&app->xi_swipe_tracker, true);
+                    } else if (evtype == XI_GestureSwipeBegin) {
+                        mutara_swipe_begin(&app->xi_swipe_tracker, gsw->detail);
+                    } else if (evtype == XI_GestureSwipeUpdate) {
+                        MutaraSwipeAction act = mutara_swipe_update(
+                            &app->xi_swipe_tracker,
+                            gsw->detail,
+                            gsw->delta_unaccel_x,
+                            gsw->delta_unaccel_y
+                        );
+                        if (act != MUTARA_SWIPE_NONE) {
+                            on_gesture_action(act, app);
                         }
-                        app->pa_debounce_id = g_timeout_add(35, on_pa_debounce_timer, app);
+                    } else {
+                        mutara_swipe_end(&app->xi_swipe_tracker, false);
                     }
-                } else if (evtype == XI_RawButtonPress) {
-                    mutara_super_tap_on_button_press(&app->super_tap);
-                } else if (evtype == XI_RawKeyRelease) {
-                    if (!mutara_overview_is_open(app->overview) &&
-                        !mutara_switcher_is_open(app->switcher) &&
-                        mutara_super_tap_on_key_release(
-                            &app->super_tap, is_super, now_us, 450000
-                        )) {
-                        const char *whisker_argv[] = {"xfce4-popup-whiskermenu", NULL};
-                        run_detached_cmd(whisker_argv);
+                }
+            } else if (evtype == XI_RawKeyPress || evtype == XI_RawButtonPress ||
+                       evtype == XI_RawKeyRelease) {
+                const XIRawEvent *raw = (const XIRawEvent *)ev.xcookie.data;
+                if (raw) {
+                    KeyCode detail_kc = (KeyCode)raw->detail;
+                    bool is_super = detail_kc == app->super_l_kc;
+                    int64_t now_us = (int64_t)g_get_monotonic_time();
+                    if (evtype == XI_RawKeyPress) {
+                        bool is_repeat = (raw->flags & XIKeyRepeat) != 0;
+                        if (is_super && is_repeat) {
+                            mutara_super_tap_on_button_press(&app->super_tap);
+                        } else {
+                            mutara_super_tap_on_key_press(&app->super_tap, is_super, now_us);
+                        }
+                        if ((app->audio_up_kc && detail_kc == app->audio_up_kc) ||
+                            (app->audio_down_kc && detail_kc == app->audio_down_kc) ||
+                            (app->audio_mute_kc && detail_kc == app->audio_mute_kc)) {
+                            app->force_vol_osd = true;
+                            if (app->pa_debounce_id != 0) {
+                                g_source_remove(app->pa_debounce_id);
+                            }
+                            app->pa_debounce_id = g_timeout_add(35, on_pa_debounce_timer, app);
+                        }
+                    } else if (evtype == XI_RawButtonPress) {
+                        mutara_super_tap_on_button_press(&app->super_tap);
+                    } else if (evtype == XI_RawKeyRelease) {
+                        if (!mutara_overview_is_open(app->overview) &&
+                            !mutara_switcher_is_open(app->switcher) &&
+                            mutara_super_tap_on_key_release(
+                                &app->super_tap, is_super, now_us, 450000
+                            )) {
+                            trigger_primary_app_menu(app);
+                        }
                     }
                 }
             }
@@ -1280,7 +1415,7 @@ static void start_super_tap_watch(MutaraOsdApp *app) {
         XCloseDisplay(xdpy);
         return;
     }
-    int major = 2, minor = 0;
+    int major = 2, minor = 4;
     if (XIQueryVersion(xdpy, &major, &minor) != Success) {
         XCloseDisplay(xdpy);
         return;
@@ -1307,6 +1442,12 @@ static void start_super_tap_watch(MutaraOsdApp *app) {
 
     app->xi_dpy = xdpy;
     app->xi_opcode = xi_opcode;
+    app->xi_swipe_supported = (major > 2) || (major == 2 && minor >= 4);
+    app->xi_swipe_grabbed = false;
+    memset(&app->xi_swipe_tracker, 0, sizeof(app->xi_swipe_tracker));
+    if (app->xi_swipe_supported) {
+        sync_xi_swipe_grab(app, true);
+    }
     app->super_l_kc = super_kc;
     app->tab_kc = XKeysymToKeycode(xdpy, XK_Tab);
     KeySym ks_up = XStringToKeysym("XF86AudioRaiseVolume");
@@ -1324,6 +1465,7 @@ static void reload_desktop_ui_config(MutaraOsdApp *app) {
         return;
     }
     app->eff_ui = mutara_desktop_ui_load_effective(&app->raw_ui);
+    sync_xi_swipe_grab(app, app->eff_ui.touchpad_gestures);
     if (app->gesture_watcher) {
         mutara_gesture_watcher_set_enabled(app->gesture_watcher, app->eff_ui.touchpad_gestures);
     }
@@ -1338,6 +1480,9 @@ static void reload_desktop_ui_config(MutaraOsdApp *app) {
     }
     if (app->wifi_popup) {
         mutara_wifi_popup_set_style(app->wifi_popup, app->eff_ui.style);
+    }
+    if (app->launchpad) {
+        mutara_launchpad_set_style(app->launchpad, app->eff_ui.style);
     }
 }
 
@@ -1442,6 +1587,9 @@ static void on_gesture_action(MutaraSwipeAction action, void *user_data) {
         case MUTARA_SWIPE_WS_NEXT:
         case MUTARA_SWIPE_WS_PREV: {
             int step = (action == MUTARA_SWIPE_WS_NEXT) ? +1 : -1;
+            if (mutara_launchpad_is_open(app->launchpad)) {
+                mutara_launchpad_close(app->launchpad);
+            }
             if (mutara_overview_is_open(app->overview)) {
                 mutara_overview_close(app->overview, false);
             }
@@ -1463,6 +1611,9 @@ static void on_gesture_action(MutaraSwipeAction action, void *user_data) {
             break;
         }
         case MUTARA_SWIPE_OVERVIEW_OPEN:
+            if (mutara_launchpad_is_open(app->launchpad)) {
+                mutara_launchpad_close(app->launchpad);
+            }
             if (mutara_switcher_is_open(app->switcher)) {
                 mutara_switcher_close(app->switcher, false);
             }
@@ -1473,7 +1624,9 @@ static void on_gesture_action(MutaraSwipeAction action, void *user_data) {
             }
             break;
         case MUTARA_SWIPE_DOWN:
-            if (mutara_overview_is_open(app->overview)) {
+            if (mutara_launchpad_is_open(app->launchpad)) {
+                mutara_launchpad_close(app->launchpad);
+            } else if (mutara_overview_is_open(app->overview)) {
                 mutara_overview_close(app->overview, false);
             } else {
                 MutaraWorkspaceInfo info;
@@ -1556,6 +1709,9 @@ static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
 
             if (has_super && !has_alt) {
                 app->super_tap.chorded = true;
+                if (mutara_launchpad_is_open(app->launchpad)) {
+                    mutara_launchpad_close(app->launchpad);
+                }
                 if (mutara_switcher_is_open(app->switcher)) {
                     mutara_switcher_close(app->switcher, false);
                 }
@@ -1571,6 +1727,9 @@ static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
                     );
                 }
             } else if (has_alt) {
+                if (mutara_launchpad_is_open(app->launchpad)) {
+                    mutara_launchpad_close(app->launchpad);
+                }
                 if (mutara_overview_is_open(app->overview)) {
                     mutara_overview_close(app->overview, false);
                 }
@@ -1675,6 +1834,9 @@ static gboolean on_ipc_io_ready(gint fd, GIOCondition cond, gpointer user_data) 
         if (ev.type == ClientMessage && ev.xclient.message_type == app->atom_ipc_cmd) {
             long cmd = ev.xclient.data.l[0];
             if (cmd == MUTARA_IPC_CMD_OVERVIEW) {
+                if (mutara_launchpad_is_open(app->launchpad)) {
+                    mutara_launchpad_close(app->launchpad);
+                }
                 if (mutara_switcher_is_open(app->switcher)) {
                     mutara_switcher_close(app->switcher, false);
                 }
@@ -1689,6 +1851,10 @@ static gboolean on_ipc_io_ready(gint fd, GIOCondition cond, gpointer user_data) 
                 }
             } else if (cmd == MUTARA_IPC_CMD_RELOAD_CFG) {
                 reload_desktop_ui_config(app);
+            } else if (cmd == MUTARA_IPC_CMD_LAUNCHPAD) {
+                toggle_launchpad_overlay(app);
+            } else if (cmd == MUTARA_IPC_CMD_APP_MENU) {
+                trigger_primary_app_menu(app);
             }
         }
     }
@@ -1806,6 +1972,7 @@ static void init_osd_windows(MutaraOsdApp *app) {
 
     app->overview = mutara_overview_create(on_overview_switch_cb, app);
     app->switcher = mutara_switcher_create(on_switcher_empty_cb, app);
+    app->launchpad = mutara_launchpad_create();
 }
 
 static bool acquire_single_instance_lock(Display **out_dpy, Window *out_holder) {
@@ -2104,6 +2271,8 @@ static int run_preview_screenshot(
         mutara_wifi_popup_populate_preview_mock(
             app.wifi_popup, style, strcmp(mode, "wifi-on") == 0
         );
+    } else if (strcmp(mode, "launchpad") == 0) {
+        mutara_launchpad_populate_preview_mock(app.launchpad, style);
     }
 
     for (int i = 0; i < 40; i++) {
@@ -2117,6 +2286,7 @@ static int run_preview_screenshot(
     GdkPixbuf *pb = gdk_pixbuf_get_from_window(root, 0, 0, mon.width, mon.height);
     if (!pb) {
         fprintf(stderr, "mutara-osd: failed to capture preview screenshot\n");
+        mutara_launchpad_destroy(app.launchpad);
         mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
         mutara_switcher_destroy(app.switcher);
@@ -2134,6 +2304,7 @@ static int run_preview_screenshot(
             g_error_free(err);
         }
         g_object_unref(pb);
+        mutara_launchpad_destroy(app.launchpad);
         mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
         mutara_switcher_destroy(app.switcher);
@@ -2156,6 +2327,7 @@ static int run_preview_screenshot(
         cairo_surface_destroy(app.popup_blur_bg);
         app.popup_blur_bg = NULL;
     }
+    mutara_launchpad_destroy(app.launchpad);
     mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);
@@ -2238,6 +2410,17 @@ int main(int argc, char **argv) {
         if (strcmp(argv[1], "--workspace-overview") == 0) {
             return send_daemon_ipc_cmd(MUTARA_IPC_CMD_OVERVIEW) ? 0 : 1;
         }
+        if (strcmp(argv[1], "--launchpad") == 0) {
+            return send_daemon_ipc_cmd(MUTARA_IPC_CMD_LAUNCHPAD) ? 0 : 1;
+        }
+        if (strcmp(argv[1], "--app-menu") == 0) {
+            if (send_daemon_ipc_cmd(MUTARA_IPC_CMD_APP_MENU)) {
+                return 0;
+            }
+            const char *whisker_argv[] = {"xfce4-popup-whiskermenu", NULL};
+            run_detached_cmd(whisker_argv);
+            return 0;
+        }
         if (strcmp(argv[1], "--apply-desktop-style") == 0) {
             return cmd_apply_desktop_style();
         }
@@ -2279,6 +2462,11 @@ int main(int argc, char **argv) {
             wifi_on ? "wifi-on" : "wifi-off", parse_preview_style(argv[2]), 0, false, argv[4]
         );
     }
+    if (argc >= 4 && strcmp(argv[1], "--preview-launchpad") == 0) {
+        return run_preview_screenshot(
+            "launchpad", parse_preview_style(argv[2]), 0, false, argv[3]
+        );
+    }
     if (argc >= 2 && strcmp(argv[1], "--daemon") != 0) {
         fprintf(stderr, "mutara-osd: unknown or incomplete option '%s'\n", argv[1]);
         return 2;
@@ -2302,9 +2490,11 @@ int main(int argc, char **argv) {
     start_desktop_ui_watch(&app);
     start_ipc_listener(&app);
     start_wm_watch_and_grabs(&app);
-    app.gesture_watcher = mutara_gesture_watcher_start(
-        on_gesture_action, &app, app.eff_ui.touchpad_gestures
-    );
+    if (!app.xi_swipe_supported) {
+        app.gesture_watcher = mutara_gesture_watcher_start(
+            on_gesture_action, &app, app.eff_ui.touchpad_gestures
+        );
+    }
 
     app.wifi_popup = mutara_wifi_popup_create();
     mutara_wifi_popup_start_tray(app.wifi_popup, app.eff_ui.style);
@@ -2325,6 +2515,7 @@ int main(int argc, char **argv) {
     gtk_main();
 
     mutara_gesture_watcher_stop(app.gesture_watcher);
+    mutara_launchpad_destroy(app.launchpad);
     mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);

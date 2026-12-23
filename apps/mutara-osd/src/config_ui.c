@@ -103,6 +103,7 @@ MutaraDesktopUiConfig mutara_desktop_ui_default(void) {
     cfg.visual_style = MUTARA_STYLE_SOLID;
     cfg.switcher_mode = MUTARA_SWITCHER_COMPACT;
     cfg.touchpad_gestures = true;
+    cfg.desktop_layout = MUTARA_LAYOUT_MUTARA_TOP;
     return cfg;
 }
 
@@ -164,6 +165,12 @@ void mutara_desktop_ui_parse_text(const char *text, MutaraDesktopUiConfig *out_c
                        strcmp(val_l, "yes") == 0) {
                 out_cfg->touchpad_gestures = true;
             }
+        } else if (strcmp(key_l, "desktop_layout") == 0) {
+            if (strcmp(val_l, "macos_dock") == 0) {
+                out_cfg->desktop_layout = MUTARA_LAYOUT_MACOS_DOCK;
+            } else if (strcmp(val_l, "mutara_top") == 0) {
+                out_cfg->desktop_layout = MUTARA_LAYOUT_MUTARA_TOP;
+            }
         }
     }
 }
@@ -211,10 +218,12 @@ bool mutara_desktop_ui_save_file_atomic(const char *path, const MutaraDesktopUiC
         "# MutaraOS Desktop Appearance & Multitasking Config\n"
         "visual_style=%s\n"
         "switcher_mode=%s\n"
-        "touchpad_gestures=%s\n",
+        "touchpad_gestures=%s\n"
+        "desktop_layout=%s\n",
         (cfg->visual_style == MUTARA_STYLE_GLASS) ? "glass" : "solid",
         (cfg->switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW) ? "live_preview" : "compact",
-        cfg->touchpad_gestures ? "true" : "false"
+        cfg->touchpad_gestures ? "true" : "false",
+        (cfg->desktop_layout == MUTARA_LAYOUT_MACOS_DOCK) ? "macos_dock" : "mutara_top"
     );
     if (blen <= 0 || (size_t)blen >= sizeof(body)) {
         close(fd);
@@ -249,9 +258,27 @@ bool mutara_desktop_ui_save_file_atomic(const char *path, const MutaraDesktopUiC
     return true;
 }
 
-MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective(
+bool mutara_desktop_ui_is_plank_installed(void) {
+    const char *ov = getenv("MUTARA_MACOS_PACK_INSTALLED");
+    if (ov && ov[0] != '\0') {
+        if (strcmp(ov, "1") == 0 || strcmp(ov, "true") == 0 || strcmp(ov, "yes") == 0) {
+            return true;
+        }
+        if (strcmp(ov, "0") == 0 || strcmp(ov, "false") == 0 || strcmp(ov, "no") == 0) {
+            return false;
+        }
+    }
+    const char *plank_ov = getenv("MUTARA_PLANK_BIN");
+    if (plank_ov && plank_ov[0] != '\0') {
+        return access(plank_ov, X_OK) == 0;
+    }
+    return access("/usr/bin/plank", X_OK) == 0;
+}
+
+MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective_with_plank(
     const MutaraDesktopUiConfig *cfg,
-    const char *active_profile
+    const char *active_profile,
+    bool plank_installed
 ) {
     MutaraDesktopUiConfig base = cfg ? *cfg : mutara_desktop_ui_default();
     MutaraEffectiveDesktopUi eff;
@@ -267,6 +294,10 @@ MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective(
 
     eff.ram_saver_active = ram_saver;
     eff.touchpad_gestures = base.touchpad_gestures;
+    eff.desktop_layout =
+        (base.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK && plank_installed)
+            ? MUTARA_LAYOUT_MACOS_DOCK
+            : MUTARA_LAYOUT_MUTARA_TOP;
     if (ram_saver) {
         eff.style = MUTARA_STYLE_SOLID;
         eff.switcher_mode = MUTARA_SWITCHER_COMPACT;
@@ -279,6 +310,15 @@ MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective(
             (eff.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
     }
     return eff;
+}
+
+MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective(
+    const MutaraDesktopUiConfig *cfg,
+    const char *active_profile
+) {
+    return mutara_desktop_ui_resolve_effective_with_plank(
+        cfg, active_profile, mutara_desktop_ui_is_plank_installed()
+    );
 }
 
 static bool resolve_config_path_with_env(
