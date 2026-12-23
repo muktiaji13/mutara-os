@@ -24,7 +24,7 @@ install -D -m 0644 "${OVERLAY}/etc/apt/sources.list.d/mutara.list" \
 echo "[2/6] Refreshing APT, installing Dolphin + Mutara App Center, and removing KDE icon bloat..."
 apt-get update
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
-  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
+  dolphin kio-extras file-roller ristretto qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   mutara-app-center
 apt-get purge -y breeze-icon-theme ark 2>/dev/null || true
 apt-get autoremove -y 2>/dev/null || true
@@ -34,23 +34,27 @@ apt-get autoremove -y 2>/dev/null || true
   exit 1
 }
 
-echo "[3/6] Restoring original MutaraOS Papirus-Dark icon inheritance and disabling Baloo..."
-if [[ -f /usr/share/icons/Mutara-Icons/index.theme ]]; then
-  sed -i 's|^Inherits=.*|Inherits=Papirus-Dark,Adwaita,hicolor|' \
-    /usr/share/icons/Mutara-Icons/index.theme
-  gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons 2>/dev/null || true
-fi
+echo "[3/6] Compiling & installing Mutara v0.4.0 icons, GTK3/4 themes, Dolphin QSS, and disabling Baloo..."
+DESIGN_TMP="/mnt/hdd/home/mukti/.cache/mutara-build/tmp/design-dolphin-sync"
+rm -rf "${DESIGN_TMP}"
+python3 "${REPO_ROOT}/design-system/build-tokens.py" --out-dir "${DESIGN_TMP}" >/dev/null
+cp -a "${DESIGN_TMP}/usr/share/icons/Mutara-Icons/." /usr/share/icons/Mutara-Icons/
+cp -a "${DESIGN_TMP}/usr/share/themes/Mutara-Dark/." /usr/share/themes/Mutara-Dark/
+cp -a "${DESIGN_TMP}/usr/share/qt5ct/." /usr/share/qt5ct/
+rm -rf "${DESIGN_TMP}"
+gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons 2>/dev/null || true
 
 install -D -m 0644 "${OVERLAY}/etc/xdg/kdeglobals" /etc/xdg/kdeglobals
 install -D -m 0644 "${OVERLAY}/etc/xdg/baloofilerc" /etc/xdg/baloofilerc
-install -D -m 0644 "${OVERLAY}/usr/share/qt5ct/colors/Mutara-Slate-Dark.conf" \
-  /usr/share/qt5ct/colors/Mutara-Slate-Dark.conf
 install -D -m 0755 "${OVERLAY}/usr/local/bin/dolphin" /usr/local/bin/dolphin
+install -D -m 0755 "${OVERLAY}/usr/local/bin/mutara-profile" /usr/local/bin/mutara-profile
 install -D -m 0644 "${OVERLAY}/etc/X11/Xsession.d/90mutara-qt" /etc/X11/Xsession.d/90mutara-qt
 
-if [[ -f /etc/xdg/autostart/baloo_file.desktop ]] && ! grep -q '^Hidden=true' /etc/xdg/autostart/baloo_file.desktop; then
-  printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
-fi
+for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop; do
+  if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
+    printf '\nHidden=true\n' >> "${auto_mask}"
+  fi
+done
 if [[ -f /usr/share/applications/qt5ct.desktop ]] && ! grep -q '^NoDisplay=true' /usr/share/applications/qt5ct.desktop; then
   printf '\nNoDisplay=true\n' >> /usr/share/applications/qt5ct.desktop
 fi
@@ -83,6 +87,8 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
       .config/dolphinrc \
       .config/baloofilerc \
       .config/autostart/baloo_file.desktop \
+      .config/autostart/nm-applet.desktop \
+      .config/autostart/geoclue-demo-agent.desktop \
       .config/mimeapps.list \
       .config/xfce4/helpers.rc \
       .local/share/xfce4/helpers/custom-FileManager.desktop; do

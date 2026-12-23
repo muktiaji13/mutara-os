@@ -107,10 +107,12 @@ inactiveForeground=148,163,184
 [General]
 ColorScheme=MutaraSlateDark
 Name=Mutara Slate Dark
+TerminalApplication=xfce4-terminal
+TerminalService=xfce4-terminal.desktop
 shadeSortColumn=true
 
 [Icons]
-Theme=Papirus-Dark
+Theme=Mutara-Icons
 
 [KDE]
 SingleClick=false

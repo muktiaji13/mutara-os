@@ -83,9 +83,9 @@ export CARGO_HTTP_MULTIPLEXING="false"
 export CARGO_BUILD_JOBS="1"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
-# Ensure v0.3.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl) exist in cached squashfs-root
+# Ensure v0.4.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl, ristretto, Dolphin Breeze style) exist in cached squashfs-root
 MISSING_RT_PKGS=()
-for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl; do
+for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl ristretto dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart; do
   if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
     MISSING_RT_PKGS+=("${rt_pkg}")
   fi
@@ -93,7 +93,13 @@ done
 if (( ${#MISSING_RT_PKGS[@]} > 0 )); then
   apt-get update
   apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_RT_PKGS[@]}"
+  apt-get purge -y breeze-icon-theme ark 2>/dev/null || true
 fi
+for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop; do
+  if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
+    printf '\nHidden=true\n' >> "${auto_mask}"
+  fi
+done
 systemctl disable bluetooth.service 2>/dev/null || true
 rm -f /etc/systemd/system/dbus-org.bluez.service \
       /etc/systemd/system/bluetooth.target.wants/bluetooth.service \
@@ -109,7 +115,8 @@ fi
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
   librsvg2-2 librsvg2-common libx11-6 libxi6 libxcomposite1 libxrender1 libinput10 \
-  bluez blueman rfkill pulseaudio-utils brightnessctl \
+  bluez blueman rfkill pulseaudio-utils brightnessctl ristretto \
+  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   build-essential pkg-config >/dev/null
 
 # Track newly installed -dev packages so we purge ONLY build-time headers afterward
@@ -220,4 +227,4 @@ log_info "3/3 Cleaning chroot bind mounts..."
 cleanup_task7
 trap - EXIT INT TERM
 assert_no_active_mounts "${SQUASHFS_ROOT}"
-log_info "Native Jammy v0.3.0 compilation complete."
+log_info "Native Jammy v0.4.0 compilation complete."

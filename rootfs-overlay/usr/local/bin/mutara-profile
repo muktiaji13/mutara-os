@@ -39,6 +39,77 @@ resolve_design_share_dir() {
   fi
 }
 
+resolve_qt5ct_qss_file() {
+  local want_glass="$1"
+  local fname="mutara-slate-dark.qss"
+  [[ "${want_glass}" == "true" ]] && fname="mutara-glass-dark.qss"
+  if [[ -n "${MUTARA_QT5CT_QSS_DIR:-}" && -f "${MUTARA_QT5CT_QSS_DIR}/${fname}" ]]; then
+    printf '%s/%s' "${MUTARA_QT5CT_QSS_DIR}" "${fname}"
+  elif [[ -f "/usr/share/qt5ct/qss/${fname}" ]]; then
+    printf '/usr/share/qt5ct/qss/%s' "${fname}"
+  elif [[ -f "${HOME}/.config/qt5ct/qss/${fname}" ]]; then
+    printf '%s/.config/qt5ct/qss/%s' "${HOME}" "${fname}"
+  fi
+}
+
+sync_qt5ct_qss() {
+  local want_glass="$1"
+  local qt5_conf="${MUTARA_QT5CT_CONF:-${HOME}/.config/qt5ct/qt5ct.conf}"
+  local qt5_dir
+  qt5_dir="$(dirname "${qt5_conf}")"
+  if [[ -L "${qt5_dir}" || -L "${qt5_conf}" || ! -f "${qt5_conf}" ]]; then
+    return 0
+  fi
+  local qss_path
+  qss_path="$(resolve_qt5ct_qss_file "${want_glass}" || true)"
+  [[ -n "${qss_path}" ]] || return 0
+
+  local fallback_colors=""
+  if [[ ! -f /usr/share/qt5ct/colors/Mutara-Slate-Dark.conf && -f "${HOME}/.config/qt5ct/colors/Mutara-Slate-Dark.conf" ]]; then
+    fallback_colors="${HOME}/.config/qt5ct/colors/Mutara-Slate-Dark.conf"
+  fi
+
+  local tmp
+  tmp="$(mktemp "${qt5_dir}/.$(basename "${qt5_conf}").tmp.XXXXXX")"
+  awk -v qss="${qss_path}" -v col="${fallback_colors}" '
+    BEGIN { saw_ss = 0; in_if = 0 }
+    /^\[Interface\]/ { in_if = 1; print; next }
+    /^\[/ {
+      if (in_if && !saw_ss) {
+        print "stylesheets=" qss
+        saw_ss = 1
+      }
+      in_if = 0
+      print
+      next
+    }
+    /^color_scheme_path=/ {
+      if (col != "" && $0 == "color_scheme_path=/usr/share/qt5ct/colors/Mutara-Slate-Dark.conf") {
+        print "color_scheme_path=" col
+        next
+      }
+    }
+    /^stylesheets=/ {
+      print "stylesheets=" qss
+      saw_ss = 1
+      next
+    }
+    { print }
+    END {
+      if (!saw_ss) {
+        if (!in_if) print "\n[Interface]"
+        print "stylesheets=" qss
+      }
+    }
+  ' "${qt5_conf}" > "${tmp}"
+  chmod 0644 "${tmp}"
+  if cmp -s "${tmp}" "${qt5_conf}"; then
+    rm -f "${tmp}"
+    return 0
+  fi
+  mv -f "${tmp}" "${qt5_conf}"
+}
+
 MUTARA_GLASS_CSS_CHANGED=0
 
 write_gtk_glass_file() {
@@ -100,10 +171,12 @@ sync_desktop_ui() {
     write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk3.css" true
     gtk3_changed="${MUTARA_GLASS_CSS_CHANGED}"
     write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk4.css" true
+    sync_qt5ct_qss true
   else
     write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "" false
     gtk3_changed="${MUTARA_GLASS_CSS_CHANGED}"
     write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "" false
+    sync_qt5ct_qss false
   fi
 
   if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Network
+Comment=Disabled in favor of Mutara Native Wi-Fi Quick Flyout (mutara-osd)
+Exec=nm-applet
+Hidden=true

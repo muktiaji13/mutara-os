@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Geoclue Demo agent
+Comment=Disabled unused Geoclue demo autostart in MutaraOS
+Exec=/usr/libexec/geoclue-2.0/demos/agent
+Hidden=true

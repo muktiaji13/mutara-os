@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 
-ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.3.0-amd64.iso"
+ISO_PATH="${MUTARA_BUILD_ROOT}/output/mutara-os-0.4.0-amd64.iso"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --iso)

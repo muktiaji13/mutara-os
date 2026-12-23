@@ -116,7 +116,7 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4 xfconf \
   xfce4-whiskermenu-plugin xfce4-terminal xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
-  xfce4-screenshooter mousepad \
+  xfce4-screenshooter mousepad ristretto \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
   network-manager-gnome iwd pavucontrol pulseaudio-utils brightnessctl \
@@ -145,10 +145,12 @@ sed -i 's|^#\?SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd || true
 sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf || true
 chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 
-# Disable background auto-upgrade & KDE Baloo file indexer CPU spikes (keep baloo-kf5 installed for Dolphin dependency)
-if [[ -f /etc/xdg/autostart/baloo_file.desktop ]] && ! grep -q '^Hidden=true' /etc/xdg/autostart/baloo_file.desktop; then
-  printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
-fi
+# Disable background auto-upgrade, KDE Baloo file indexer CPU spikes, nm-applet (replaced by mutara-osd Wi-Fi flyout), and geoclue demo autostart
+for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop; do
+  if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
+    printf '\nHidden=true\n' >> "${auto_mask}"
+  fi
+done
 if [[ -f /usr/share/applications/qt5ct.desktop ]] && ! grep -q '^NoDisplay=true' /usr/share/applications/qt5ct.desktop; then
   printf '\nNoDisplay=true\n' >> /usr/share/applications/qt5ct.desktop
 fi

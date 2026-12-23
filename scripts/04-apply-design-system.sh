@@ -43,6 +43,14 @@ fi
 # Copy compiled usr/ and etc/ assets into squashfs-root
 cp -a "${DESIGN_OUT}/usr/." "${SQUASHFS_ROOT}/usr/"
 cp -a "${DESIGN_OUT}/etc/." "${SQUASHFS_ROOT}/etc/"
+if [[ -f "${SQUASHFS_ROOT}/usr/lib/x86_64-linux-gnu/qt5/plugins/styles/breeze.so" ]] && [[ -f "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf" ]]; then
+  sed -i 's|^style=.*|style=Breeze|' "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf"
+fi
+for auto_mask in "${SQUASHFS_ROOT}/etc/xdg/autostart/baloo_file.desktop" "${SQUASHFS_ROOT}/etc/xdg/autostart/nm-applet.desktop" "${SQUASHFS_ROOT}/etc/xdg/autostart/geoclue-demo-agent.desktop"; do
+  if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
+    printf '\nHidden=true\n' >> "${auto_mask}"
+  fi
+done
 
 # Mirror Calamares branding into /usr/share/calamares/branding/mutara as well
 mkdir -p "${SQUASHFS_ROOT}/usr/share/calamares/branding/mutara"
@@ -56,7 +64,7 @@ cp -f "${DESIGN_OUT}/boot/grub/grub.cfg" "${ISO_EXTRACT}/boot/grub/grub.cfg"
 cp -f "${DESIGN_OUT}/boot/grub/loopback.cfg" "${ISO_EXTRACT}/boot/grub/loopback.cfg"
 
 if [[ -d "${ISO_EXTRACT}/.disk" ]]; then
-  printf 'MutaraOS 0.3.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
+  printf 'MutaraOS 0.4.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
 fi
 
 cat > "${SQUASHFS_ROOT}/etc/default/grub" <<'EOF'

@@ -26,7 +26,7 @@ done
 # 2. Required XFCE, LightDM, GTK4, Dolphin, qt5ct, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
 REQ_PKGS=(
   casper user-setup
-  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal
+  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal ristretto
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart
   gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1
@@ -46,9 +46,12 @@ fi
 [[ -x "${ROOT}/usr/local/bin/dolphin" ]] || { log_err "FAIL: /usr/local/bin/dolphin wrapper missing!"; exit 1; }
 [[ -f "${ROOT}/etc/X11/Xsession.d/90mutara-qt" ]] || { log_err "FAIL: /etc/X11/Xsession.d/90mutara-qt missing!"; exit 1; }
 [[ -f "${ROOT}/etc/xdg/baloofilerc" ]] || { log_err "FAIL: /etc/xdg/baloofilerc missing!"; exit 1; }
-grep -q '^Theme=Papirus-Dark' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals must inherit Papirus-Dark icons!"; exit 1; }
+grep -q '^Theme=Mutara-Icons' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals must use Mutara-Icons!"; exit 1; }
+grep -q '^TerminalApplication=xfce4-terminal' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals missing TerminalApplication=xfce4-terminal!"; exit 1; }
 grep -q '^Indexing-Enabled=false' "${ROOT}/etc/xdg/baloofilerc" || { log_err "FAIL: Baloo indexing not disabled!"; exit 1; }
 [[ -f "${ROOT}/etc/skel/.config/autostart/baloo_file.desktop" ]] || { log_err "FAIL: baloo_file.desktop autostart mask missing!"; exit 1; }
+grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/nm-applet.desktop" || { log_err "FAIL: nm-applet.desktop autostart mask missing!"; exit 1; }
+grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/geoclue-demo-agent.desktop" || { log_err "FAIL: geoclue-demo-agent.desktop autostart mask missing!"; exit 1; }
 
 if grep -q "/snap/bin/firefox" "${ROOT}/usr/bin/firefox" 2>/dev/null; then
   log_err "FAIL: /usr/bin/firefox is still Ubuntu's Snap wrapper stub!"
@@ -58,7 +61,7 @@ fi
 # 3. OS Identity & APT nosnap guard
 [[ -f "${ROOT}/etc/apt/preferences.d/nosnap.pref" ]] || { log_err "FAIL: nosnap.pref missing!"; exit 1; }
 grep -q '^NAME="MutaraOS"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release NAME mismatch"; exit 1; }
-grep -q '^VERSION_ID="0.3.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.3.0"; exit 1; }
+grep -q '^VERSION_ID="0.4.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.4.0"; exit 1; }
 grep -q '^ID=mutara' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID mismatch"; exit 1; }
 grep -q '^ID_LIKE="ubuntu debian"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID_LIKE mismatch"; exit 1; }
 grep -q '^UBUNTU_CODENAME=jammy' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release UBUNTU_CODENAME mismatch"; exit 1; }
@@ -212,6 +215,8 @@ if [[ "${CHECK_DESIGN_ROLLOUT:-1}" == "1" ]]; then
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK3 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK4 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/icons/Mutara-Icons/index.theme" ]] || { log_err "FAIL: Mutara-Icons missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/qt5ct/qss/mutara-slate-dark.qss" ]] || { log_err "FAIL: Dolphin mutara-slate-dark.qss missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/qt5ct/qss/mutara-glass-dark.qss" ]] || { log_err "FAIL: Dolphin mutara-glass-dark.qss missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/plymouth/themes/mutara-os/splash.script" ]] || { log_err "FAIL: mutara-os plymouth missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/initramfs-tools/scripts/casper" ]] || { log_err "FAIL: /usr/share/initramfs-tools/scripts/casper missing"; exit 1; }
   [[ -x "${ROOT}/usr/share/initramfs-tools/scripts/casper-bottom/99mutara_live" ]] || { log_err "FAIL: casper-bottom/99mutara_live missing"; exit 1; }

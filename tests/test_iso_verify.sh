@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../scripts/lib/common.sh"
 
-ISO_PATH="${1:-${MUTARA_BUILD_ROOT}/output/mutara-os-0.3.0-amd64.iso}"
+ISO_PATH="${1:-${MUTARA_BUILD_ROOT}/output/mutara-os-0.4.0-amd64.iso}"
 MAX_BYTES="${2:-2361393152}" # 2,252 MiB default ceiling (2,457 MiB = 2576351232 for --with-agy)
 
 assert_on_hdd "${ISO_PATH}"

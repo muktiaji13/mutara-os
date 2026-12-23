@@ -138,10 +138,21 @@ chmod +x "${MOCK_BIN}/xfconf-query" "${MOCK_BIN}/waydroid" "${MOCK_BIN}/bluetoot
 MOCK_DESIGN="${SANDBOX}/design-share"
 MOCK_GTK3="${SANDBOX}/gtk-3.0"
 MOCK_GTK4="${SANDBOX}/gtk-4.0"
+MOCK_QSS="${SANDBOX}/qt5ct/qss"
+MOCK_QT5CT_CONF="${SANDBOX}/qt5ct/qt5ct.conf"
 UI_CONF="${SANDBOX}/desktop-ui.conf"
-mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}"
+mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}" "${MOCK_QSS}"
 printf '/* GTK3 Glass */\n.xfce4-panel { background-color: rgba(11, 15, 25, 0.80); }\n' > "${MOCK_DESIGN}/mutara-glass-gtk3.css"
 printf '/* GTK4 Glass */\nwindow.mutara-window { background-color: transparent; }\n' > "${MOCK_DESIGN}/mutara-glass-gtk4.css"
+printf '/* Qt5 Solid */\n' > "${MOCK_QSS}/mutara-slate-dark.qss"
+printf '/* Qt5 Glass */\n' > "${MOCK_QSS}/mutara-glass-dark.qss"
+cat > "${MOCK_QT5CT_CONF}" <<EOF
+[Appearance]
+icon_theme=Mutara-Icons
+
+[Interface]
+stylesheets=${MOCK_QSS}/mutara-slate-dark.qss
+EOF
 
 cat > "${UI_CONF}" <<'EOF'
 visual_style=solid
@@ -156,6 +167,8 @@ run_prof() {
     MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
     MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
     MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+    MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+    MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
     "${PROF_SCRIPT}" "$@"
 }
 
@@ -164,6 +177,7 @@ run_prof apply daily --user-only
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid mode must keep gtk3 glass empty"
 ! grep -Fq "window.mutara-window" "${MOCK_GTK4}/mutara-glass-active.css" || fail "Solid mode must keep gtk4 glass empty"
+assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
 
 : > "${MOCK_LOG}"
 cat > "${UI_CONF}" <<'EOF'
@@ -176,6 +190,7 @@ assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity"
 assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
 assert_contains "${MOCK_GTK4}/mutara-glass-active.css" "window.mutara-window"
+assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-glass-dark.qss"
 
 : > "${MOCK_LOG}"
 cat > "${UI_CONF}" <<'EOF'
@@ -186,6 +201,7 @@ EOF
 run_prof sync-ui
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid+LivePreview must keep GTK3 glass off"
+assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
 
 : > "${MOCK_LOG}"
 cat > "${UI_CONF}" <<'EOF'
@@ -200,9 +216,25 @@ assert_contains "${MOCK_LOG}" "waydroid session stop"
 assert_contains "${UI_CONF}" "visual_style=glass"
 assert_contains "${UI_CONF}" "switcher_mode=live_preview"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "ram-saver must deactivate GTK3 glass CSS"
+assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
 if grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "mutara-profile --user-only must never touch or start bluetooth directly"
 fi
+
+# Symlinked qt5ct.conf must never be overwritten by sync-ui
+SYM_TARGET="${SANDBOX}/sym-victim.conf"
+printf 'DO_NOT_TOUCH\n' > "${SYM_TARGET}"
+ln -sf "${SYM_TARGET}" "${SANDBOX}/qt5ct-symlink.conf"
+PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" \
+  MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+  MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+  MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+  MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+  MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+  MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+  MUTARA_QT5CT_CONF="${SANDBOX}/qt5ct-symlink.conf" \
+  "${PROF_SCRIPT}" sync-ui
+[[ "$(cat "${SYM_TARGET}")" == "DO_NOT_TOUCH" ]] || fail "sync-ui overwrote symlink target!"
 
 : > "${MOCK_LOG}"
 run_prof apply daily --user-only
@@ -440,10 +472,35 @@ assert "<Alt>Tab" not in xfwm, xfwm
 assert "<Alt><Shift>Tab" not in xfwm, xfwm
 assert xfwm.get("<Primary><Alt>d") == "show_desktop_key", xfwm
 assert xfwm.get("<Alt>F4") == "close_window_key", xfwm
+assert xfwm.get("<Super>Left") == "tile_left_key", xfwm
+assert xfwm.get("<Super>Right") == "tile_right_key", xfwm
+assert xfwm.get("<Super>Up") == "maximize_window_key", xfwm
+assert xfwm.get("<Super>Down") == "tile_down_key", xfwm
+assert xfwm.get("<Super>KP_Up") == "tile_up_key", xfwm
+assert xfwm.get("<Super>KP_Down") == "tile_down_key", xfwm
 PY
 assert_contains "${SHORTCUTS_XML}" '&lt;Primary&gt;&lt;Shift&gt;Escape'
 assert_contains "${SHORTCUTS_XML}" 'mutara-control-center --page task-manager'
 assert_contains "${SHORTCUTS_XML}" 'mutara-control-center --page software-updates'
+
+NM_AUTO="${OVERLAY}/etc/skel/.config/autostart/nm-applet.desktop"
+GEO_AUTO="${OVERLAY}/etc/skel/.config/autostart/geoclue-demo-agent.desktop"
+KDE_ETC="${OVERLAY}/etc/xdg/kdeglobals"
+KDE_SKEL="${OVERLAY}/etc/skel/.config/kdeglobals"
+QT5CT_SKEL="${OVERLAY}/etc/skel/.config/qt5ct/qt5ct.conf"
+assert_file "${NM_AUTO}"
+assert_contains "${NM_AUTO}" 'Hidden=true'
+assert_file "${GEO_AUTO}"
+assert_contains "${GEO_AUTO}" 'Hidden=true'
+assert_file "${KDE_ETC}"
+assert_contains "${KDE_ETC}" 'Theme=Mutara-Icons'
+assert_contains "${KDE_ETC}" 'TerminalApplication=xfce4-terminal'
+assert_file "${KDE_SKEL}"
+assert_contains "${KDE_SKEL}" 'Theme=Mutara-Icons'
+assert_contains "${KDE_SKEL}" 'TerminalApplication=xfce4-terminal'
+assert_file "${QT5CT_SKEL}"
+assert_contains "${QT5CT_SKEL}" 'icon_theme=Mutara-Icons'
+assert_contains "${QT5CT_SKEL}" 'stylesheets=/usr/share/qt5ct/qss/mutara-slate-dark.qss'
 
 PANEL_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 POWER_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml"
@@ -459,6 +516,9 @@ make -C "${REPO_ROOT}/apps/mutara-osd" test
 
 assert_file "${MIMEAPPS}"
 assert_contains "${MIMEAPPS}" 'application/vnd.android.package-archive=mutara-apk-installer.desktop;'
+assert_contains "${MIMEAPPS}" 'application/vnd.debian.binary-package=org.mutara.AppCenter.desktop;'
+assert_contains "${MIMEAPPS}" 'application/zip=org.gnome.FileRoller.desktop;'
+assert_contains "${MIMEAPPS}" 'image/png=org.xfce.ristretto.desktop;'
 assert_file "${APK_DESKTOP}"
 assert_contains "${APK_DESKTOP}" '/usr/local/bin/mutara-android install-apk %f'
 
@@ -466,9 +526,9 @@ assert_file "${PERF_SH}"
 assert_contains "${PERF_SH}" '.cargo/bin'
 assert_contains "${PERF_SH}" '.local/bin'
 
-assert_contains "${OS_REL}" 'VERSION_ID="0.3.0"'
-assert_contains "${OS_REL}" 'PRETTY_NAME="MutaraOS 0.3.0"'
-assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.3.0'
+assert_contains "${OS_REL}" 'VERSION_ID="0.4.0"'
+assert_contains "${OS_REL}" 'PRETTY_NAME="MutaraOS 0.4.0"'
+assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.4.0'
 
 RTW88_CONF="${OVERLAY}/etc/modprobe.d/70-mutara-rtw88.conf"
 WIFI_PS_CONF="${OVERLAY}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf"

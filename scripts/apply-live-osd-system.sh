@@ -33,6 +33,10 @@ for css_file in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gt
   install -D -m 0644 "${DESIGN_TMP}/usr/share/mutara/design-system/${css_file}" \
     "/usr/share/mutara/design-system/${css_file}"
 done
+cp -a "${DESIGN_TMP}/usr/share/icons/Mutara-Icons/." /usr/share/icons/Mutara-Icons/
+cp -a "${DESIGN_TMP}/usr/share/themes/Mutara-Dark/." /usr/share/themes/Mutara-Dark/
+cp -a "${DESIGN_TMP}/usr/share/qt5ct/." /usr/share/qt5ct/
+gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons 2>/dev/null || true
 install -D -m 0644 "${DESIGN_TMP}/etc/skel/.config/gtk-3.0/gtk.css" /etc/skel/.config/gtk-3.0/gtk.css
 install -D -m 0644 "${DESIGN_TMP}/etc/skel/.config/gtk-3.0/mutara-glass-active.css" /etc/skel/.config/gtk-3.0/mutara-glass-active.css
 install -D -m 0644 "${DESIGN_TMP}/etc/skel/.config/gtk-4.0/gtk.css" /etc/skel/.config/gtk-4.0/gtk.css
