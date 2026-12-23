@@ -1380,14 +1380,19 @@ QHeaderView::section {{
     padding: 2px 10px;
 }}
 
+QMainWindow::separator,
 QSplitter::handle {{
     background-color: {c['border']['subtle']};
+    border: none;
+    image: none;
 }}
 
+QMainWindow::separator:horizontal,
 QSplitter::handle:horizontal {{
     width: 1px;
 }}
 
+QMainWindow::separator:vertical,
 QSplitter::handle:vertical {{
     height: 1px;
 }}
