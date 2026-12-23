@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -450,4 +451,105 @@ bool mutara_super_tap_on_key_release(
     st->super_down = false;
     st->chorded = false;
     return fire;
+}
+
+void mutara_swipe_begin(MutaraSwipeTracker *tr, int fingers) {
+    if (!tr) {
+        return;
+    }
+    memset(tr, 0, sizeof(*tr));
+    tr->active = true;
+    tr->fingers = fingers;
+}
+
+MutaraSwipeAction mutara_swipe_update(
+    MutaraSwipeTracker *tr,
+    int fingers,
+    double dx_unaccel,
+    double dy_unaccel
+) {
+    if (!tr || !tr->active || tr->fired || fingers != 3 || tr->fingers != 3) {
+        return MUTARA_SWIPE_NONE;
+    }
+    tr->sum_dx += dx_unaccel;
+    tr->sum_dy += dy_unaccel;
+
+    double dist = hypot(tr->sum_dx, tr->sum_dy);
+    if (dist < MUTARA_SWIPE_THRESHOLD) {
+        return MUTARA_SWIPE_NONE;
+    }
+
+    double ax = fabs(tr->sum_dx);
+    double ay = fabs(tr->sum_dy);
+    if (ax >= ay * MUTARA_SWIPE_AXIS_RATIO && ax > ay) {
+        tr->fired = true;
+        return (tr->sum_dx > 0.0) ? MUTARA_SWIPE_WS_NEXT : MUTARA_SWIPE_WS_PREV;
+    }
+    if (ay >= ax * MUTARA_SWIPE_AXIS_RATIO && ay > ax) {
+        tr->fired = true;
+        return (tr->sum_dy < 0.0) ? MUTARA_SWIPE_OVERVIEW_OPEN : MUTARA_SWIPE_DOWN;
+    }
+    return MUTARA_SWIPE_NONE;
+}
+
+void mutara_swipe_end(MutaraSwipeTracker *tr, bool cancelled) {
+    (void)cancelled;
+    if (!tr) {
+        return;
+    }
+    memset(tr, 0, sizeof(*tr));
+}
+
+int mutara_workspace_cycle(int current_ws, int ws_count, int step) {
+    if (ws_count <= 0) {
+        return 0;
+    }
+    int cur = ((current_ws % ws_count) + ws_count) % ws_count;
+    int off = ((step % ws_count) + ws_count) % ws_count;
+    return (cur + off) % ws_count;
+}
+
+void mutara_ws_history_init(MutaraWorkspaceHistory *hist, int initial_ws) {
+    if (!hist) {
+        return;
+    }
+    int ws = (initial_ws < 0) ? 0 : initial_ws;
+    hist->current_ws = ws;
+    hist->previous_ws = ws;
+    hist->initialized = true;
+}
+
+void mutara_ws_history_on_change(MutaraWorkspaceHistory *hist, int new_ws) {
+    if (!hist) {
+        return;
+    }
+    int ws = (new_ws < 0) ? 0 : new_ws;
+    if (!hist->initialized) {
+        mutara_ws_history_init(hist, ws);
+        return;
+    }
+    if (ws != hist->current_ws) {
+        hist->previous_ws = hist->current_ws;
+        hist->current_ws = ws;
+    }
+}
+
+int mutara_ws_history_toggle_target(const MutaraWorkspaceHistory *hist) {
+    if (!hist || !hist->initialized) {
+        return 0;
+    }
+    return hist->previous_ws;
+}
+
+bool mutara_switcher_window_eligible(
+    uint32_t win_desktop,
+    uint32_t current_ws,
+    bool is_special_type,
+    bool skip_taskbar,
+    bool skip_pager
+) {
+    if (is_special_type || skip_taskbar || skip_pager) {
+        return false;
+    }
+    return win_desktop == current_ws || win_desktop == 0xFFFFFFFFU;
 }

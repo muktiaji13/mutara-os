@@ -22,11 +22,58 @@ extern "C" {
 #define MUTARA_BRIGHTNESS_MIN_PCT 5
 #define MUTARA_BRIGHTNESS_STEP_PCT 5
 
+#define MUTARA_SWIPE_THRESHOLD 42.0
+#define MUTARA_SWIPE_AXIS_RATIO 1.35
+
+typedef enum {
+    MUTARA_SWIPE_NONE = 0,
+    MUTARA_SWIPE_WS_NEXT = 1,
+    MUTARA_SWIPE_WS_PREV = 2,
+    MUTARA_SWIPE_OVERVIEW_OPEN = 3,
+    MUTARA_SWIPE_DOWN = 4
+} MutaraSwipeAction;
+
+typedef struct {
+    bool active;
+    bool fired;
+    int fingers;
+    double sum_dx;
+    double sum_dy;
+} MutaraSwipeTracker;
+
+typedef struct {
+    int current_ws;
+    int previous_ws;
+    bool initialized;
+} MutaraWorkspaceHistory;
+
 typedef struct {
     bool super_down;
     bool chorded;
     int64_t press_time_us;
 } MutaraSuperTapState;
+
+void mutara_swipe_begin(MutaraSwipeTracker *tr, int fingers);
+MutaraSwipeAction mutara_swipe_update(
+    MutaraSwipeTracker *tr,
+    int fingers,
+    double dx_unaccel,
+    double dy_unaccel
+);
+void mutara_swipe_end(MutaraSwipeTracker *tr, bool cancelled);
+
+int mutara_workspace_cycle(int current_ws, int ws_count, int step);
+void mutara_ws_history_init(MutaraWorkspaceHistory *hist, int initial_ws);
+void mutara_ws_history_on_change(MutaraWorkspaceHistory *hist, int new_ws);
+int mutara_ws_history_toggle_target(const MutaraWorkspaceHistory *hist);
+
+bool mutara_switcher_window_eligible(
+    uint32_t win_desktop,
+    uint32_t current_ws,
+    bool is_special_type,
+    bool skip_taskbar,
+    bool skip_pager
+);
 
 void mutara_super_tap_on_key_press(
     MutaraSuperTapState *st,

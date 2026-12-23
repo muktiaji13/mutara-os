@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "../src/osd_core.h"
+#include "../src/config_ui.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -172,12 +173,136 @@ static void test_frosted_glass_enhance(void) {
     assert(wr <= 205 && wg <= 205 && wb <= 205);
 }
 
+static void test_desktop_ui_config_and_ram_saver(void) {
+    char tmpl[] = "/mnt/hdd/home/mukti/.cache/mutara-build/tmp/test_osd_cfg.XXXXXX";
+    char *root = mkdtemp(tmpl);
+    assert(root != NULL);
+
+    char conf_path[512];
+    snprintf(conf_path, sizeof(conf_path), "%s/desktop-ui.conf", root);
+
+    MutaraDesktopUiConfig def = mutara_desktop_ui_default();
+    assert(def.visual_style == MUTARA_STYLE_SOLID);
+    assert(def.switcher_mode == MUTARA_SWITCHER_COMPACT);
+    assert(def.touchpad_gestures == true);
+
+    MutaraDesktopUiConfig parsed = mutara_desktop_ui_default();
+    mutara_desktop_ui_parse_text(
+        "# comment line\n"
+        "visual_style = glass\n"
+        "switcher_mode=live_preview\n"
+        "touchpad_gestures = false\n"
+        "unknown_key=123\n",
+        &parsed
+    );
+    assert(parsed.visual_style == MUTARA_STYLE_GLASS);
+    assert(parsed.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
+    assert(parsed.touchpad_gestures == false);
+
+    MutaraDesktopUiConfig corrupt = mutara_desktop_ui_default();
+    mutara_desktop_ui_parse_text("visual_style=bogus\nswitcher_mode=nope\n", &corrupt);
+    assert(corrupt.visual_style == MUTARA_STYLE_SOLID);
+    assert(corrupt.switcher_mode == MUTARA_SWITCHER_COMPACT);
+
+    assert(mutara_desktop_ui_save_file_atomic(conf_path, &parsed));
+    MutaraDesktopUiConfig loaded = mutara_desktop_ui_default();
+    assert(mutara_desktop_ui_load_file(conf_path, &loaded));
+    assert(loaded.visual_style == MUTARA_STYLE_GLASS);
+    assert(loaded.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
+    assert(loaded.touchpad_gestures == false);
+
+    /* Symlink destination must be rejected safely without modifying target */
+    char real_target[512], link_path[512];
+    snprintf(real_target, sizeof(real_target), "%s/real.txt", root);
+    snprintf(link_path, sizeof(link_path), "%s/sym-ui.conf", root);
+    write_text_file(real_target, "keep-me\n");
+    assert(symlink(real_target, link_path) == 0);
+    assert(mutara_desktop_ui_save_file_atomic(link_path, &def) == false);
+
+    MutaraEffectiveDesktopUi eff_daily = mutara_desktop_ui_resolve_effective(&loaded, "daily");
+    assert(eff_daily.style == MUTARA_STYLE_GLASS);
+    assert(eff_daily.switcher_mode == MUTARA_SWITCHER_LIVE_PREVIEW);
+    assert(eff_daily.needs_compositing == true);
+    assert(eff_daily.ram_saver_active == false);
+
+    MutaraEffectiveDesktopUi eff_saver = mutara_desktop_ui_resolve_effective(&loaded, "ram-saver\n");
+    assert(eff_saver.style == MUTARA_STYLE_SOLID);
+    assert(eff_saver.switcher_mode == MUTARA_SWITCHER_COMPACT);
+    assert(eff_saver.needs_compositing == false);
+    assert(eff_saver.ram_saver_active == true);
+
+    char cmd[640];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);
+    assert(system(cmd) == 0);
+}
+
+static void test_swipe_3_finger_and_workspace_math(void) {
+    MutaraSwipeTracker tr;
+    mutara_swipe_begin(&tr, 2);
+    assert(mutara_swipe_update(&tr, 2, 100.0, 0.0) == MUTARA_SWIPE_NONE);
+    mutara_swipe_end(&tr, false);
+
+    /* Diagonal jitter must not trigger a swipe */
+    mutara_swipe_begin(&tr, 3);
+    assert(mutara_swipe_update(&tr, 3, 30.0, 28.0) == MUTARA_SWIPE_NONE);
+    mutara_swipe_end(&tr, false);
+
+    /* Right swipe crosses 42.0 threshold once, then locks until SWIPE_END */
+    mutara_swipe_begin(&tr, 3);
+    assert(mutara_swipe_update(&tr, 3, 25.0, 2.0) == MUTARA_SWIPE_NONE);
+    assert(mutara_swipe_update(&tr, 3, 20.0, 1.0) == MUTARA_SWIPE_WS_NEXT);
+    assert(mutara_swipe_update(&tr, 3, 60.0, 0.0) == MUTARA_SWIPE_NONE);
+    mutara_swipe_end(&tr, false);
+
+    /* Left, Up, Down directions (physical deltas) */
+    mutara_swipe_begin(&tr, 3);
+    assert(mutara_swipe_update(&tr, 3, -44.0, 3.0) == MUTARA_SWIPE_WS_PREV);
+    mutara_swipe_end(&tr, true);
+
+    mutara_swipe_begin(&tr, 3);
+    assert(mutara_swipe_update(&tr, 3, 2.0, -46.0) == MUTARA_SWIPE_OVERVIEW_OPEN);
+    mutara_swipe_end(&tr, false);
+
+    mutara_swipe_begin(&tr, 3);
+    assert(mutara_swipe_update(&tr, 3, -1.0, 46.0) == MUTARA_SWIPE_DOWN);
+    mutara_swipe_end(&tr, false);
+
+    /* Cyclic workspace stepping 1..4..1 */
+    assert(mutara_workspace_cycle(0, 4, +1) == 1);
+    assert(mutara_workspace_cycle(3, 4, +1) == 0);
+    assert(mutara_workspace_cycle(0, 4, -1) == 3);
+    assert(mutara_workspace_cycle(2, 4, -1) == 1);
+
+    /* Previous workspace toggle history */
+    MutaraWorkspaceHistory hist;
+    mutara_ws_history_init(&hist, 0);
+    assert(mutara_ws_history_toggle_target(&hist) == 0);
+    mutara_ws_history_on_change(&hist, 2);
+    assert(mutara_ws_history_toggle_target(&hist) == 0);
+    mutara_ws_history_on_change(&hist, 2); /* duplicate no-op must preserve previous_ws=0 */
+    assert(mutara_ws_history_toggle_target(&hist) == 0);
+    mutara_ws_history_on_change(&hist, 0);
+    assert(mutara_ws_history_toggle_target(&hist) == 2);
+}
+
+static void test_switcher_window_filter(void) {
+    assert(mutara_switcher_window_eligible(1U, 1U, false, false, false) == true);
+    assert(mutara_switcher_window_eligible(0xFFFFFFFFU, 1U, false, false, false) == true);
+    assert(mutara_switcher_window_eligible(2U, 1U, false, false, false) == false);
+    assert(mutara_switcher_window_eligible(1U, 1U, true, false, false) == false);
+    assert(mutara_switcher_window_eligible(1U, 1U, false, true, false) == false);
+    assert(mutara_switcher_window_eligible(1U, 1U, false, false, true) == false);
+}
+
 int main(void) {
     test_box_blur_uniform_and_edge();
     test_backlight_discovery_and_floor();
     test_pactl_parsers_and_positions();
     test_super_tap_chord_state_machine();
     test_frosted_glass_enhance();
+    test_desktop_ui_config_and_ram_saver();
+    test_swipe_3_finger_and_workspace_math();
+    test_switcher_window_filter();
     printf("ALL MUTARA-OSD CORE TESTS PASSED.\n");
     return 0;
 }

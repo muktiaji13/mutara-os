@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef MUTARA_CONFIG_UI_H
+#define MUTARA_CONFIG_UI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    MUTARA_STYLE_SOLID = 0,
+    MUTARA_STYLE_GLASS = 1
+} MutaraVisualStyle;
+
+typedef enum {
+    MUTARA_SWITCHER_COMPACT = 0,
+    MUTARA_SWITCHER_LIVE_PREVIEW = 1
+} MutaraSwitcherMode;
+
+typedef struct {
+    MutaraVisualStyle visual_style;
+    MutaraSwitcherMode switcher_mode;
+    bool touchpad_gestures;
+} MutaraDesktopUiConfig;
+
+typedef struct {
+    MutaraVisualStyle style;
+    MutaraSwitcherMode switcher_mode;
+    bool touchpad_gestures;
+    bool needs_compositing;
+    bool ram_saver_active;
+} MutaraEffectiveDesktopUi;
+
+MutaraDesktopUiConfig mutara_desktop_ui_default(void);
+void mutara_desktop_ui_parse_text(const char *text, MutaraDesktopUiConfig *out_cfg);
+bool mutara_desktop_ui_load_file(const char *path, MutaraDesktopUiConfig *out_cfg);
+bool mutara_desktop_ui_save_file_atomic(const char *path, const MutaraDesktopUiConfig *cfg);
+MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective(
+    const MutaraDesktopUiConfig *cfg,
+    const char *active_profile
+);
+
+bool mutara_desktop_ui_default_path(char *out, size_t cap);
+bool mutara_active_profile_default_path(char *out, size_t cap);
+MutaraEffectiveDesktopUi mutara_desktop_ui_load_effective(MutaraDesktopUiConfig *out_raw);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

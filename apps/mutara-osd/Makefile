@@ -3,9 +3,12 @@ BUILD_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-osd-build
 QA_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots
 
 CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror
-PKG_MODULES := gtk+-3.0 gdk-x11-3.0 x11 xi cairo
+PKG_MODULES := gtk+-3.0 gdk-x11-3.0 x11 xi xcomposite xrender cairo
 GTK_CFLAGS := $(shell pkg-config --cflags $(PKG_MODULES))
-GTK_LIBS := $(shell pkg-config --libs $(PKG_MODULES)) -lm
+GTK_LIBS := $(shell pkg-config --libs $(PKG_MODULES)) -lm -ldl
+
+OSD_SRCS := src/main.c src/osd_core.c src/config_ui.c src/gesture.c src/x11_windows.c
+OSD_HDRS := src/osd_core.h src/config_ui.h src/gesture.h src/libinput_dl.h src/x11_windows.h
 
 .PHONY: all release test preview-screenshots clean
 
@@ -13,16 +16,16 @@ all: release
 
 release: $(BUILD_DIR)/mutara-osd
 
-$(BUILD_DIR)/mutara-osd: src/main.c src/osd_core.c src/osd_core.h
+$(BUILD_DIR)/mutara-osd: $(OSD_SRCS) $(OSD_HDRS)
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS_BASE) $(GTK_CFLAGS) -o $@ src/main.c src/osd_core.c $(GTK_LIBS)
+	$(CC) $(CFLAGS_BASE) $(GTK_CFLAGS) -o $@ $(OSD_SRCS) $(GTK_LIBS)
 
 test: $(BUILD_DIR)/test_osd_core
 	$(BUILD_DIR)/test_osd_core
 
-$(BUILD_DIR)/test_osd_core: tests/test_osd_core.c src/osd_core.c src/osd_core.h
+$(BUILD_DIR)/test_osd_core: tests/test_osd_core.c src/osd_core.c src/osd_core.h src/config_ui.c src/config_ui.h
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS_BASE) -o $@ tests/test_osd_core.c src/osd_core.c
+	$(CC) $(CFLAGS_BASE) -o $@ tests/test_osd_core.c src/osd_core.c src/config_ui.c -lm
 
 preview-screenshots: $(BUILD_DIR)/mutara-osd
 	@mkdir -p $(QA_DIR)
