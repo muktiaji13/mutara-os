@@ -20,47 +20,47 @@ window.mutara-appcenter-window {
 }
 
 .mutara-sidebar {
-  background-color: rgba(17, 24, 39, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(17, 24, 39, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mc-sidebar {
-  background-color: rgba(11, 15, 25, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(11, 15, 25, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mc-topbar {
-  background-color: rgba(17, 24, 39, 0.84);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.68);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mutara-canvas {
-  background-color: rgba(11, 15, 25, 0.94);
+  background-color: rgba(11, 15, 25, 0.78);
 }
 
 .mc-workspace {
-  background-color: rgba(17, 24, 39, 0.94);
+  background-color: rgba(17, 24, 39, 0.78);
 }
 
 .surface-card,
 .surface-panel,
 .st-card,
 .st-action-bar {
-  background-color: rgba(17, 24, 39, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .mc-card,
 .mc-modal-card {
-  background-color: rgba(24, 34, 53, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(24, 34, 53, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 popover.background > contents,
 window.dialog,
 dialog > box {
-  background-color: rgba(17, 24, 39, 0.90);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background-color: rgba(17, 24, 39, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 10px;
 }
 "#;

@@ -10,9 +10,9 @@ use crate::config::{
     MAX_POLL_INTERVAL_SECS, MIN_POLL_INTERVAL_SECS, SECURITY_CONTACT, SUPPORT_CONTACT,
 };
 use crate::config_desktop::{
-    active_profile_path, desktop_ui_config_path, load_desktop_ui_config, read_active_profile_name,
-    resolve_effective_desktop_ui, save_desktop_ui_config_atomic, trigger_apply_desktop_style_async,
-    DesktopUiConfig, SwitcherMode, VisualStyle,
+    active_profile_path, desktop_ui_config_path, is_macos_pack_installed, load_desktop_ui_config,
+    read_active_profile_name, resolve_effective_desktop_ui, save_desktop_ui_config_atomic,
+    trigger_apply_desktop_style_async, DesktopLayout, DesktopUiConfig, SwitcherMode, VisualStyle,
 };
 use crate::system::software_updates::read_persisted_os_mode;
 use crate::ui::components::page_header::PageHeader;
@@ -47,6 +47,7 @@ struct MutableSettingsState {
     env_status_txt: String,
     desktop_cfg: DesktopUiConfig,
     desktop_save_err: Option<String>,
+    macos_pack_installing: bool,
     status_tone: BadgeTone,
     status_badge_txt: String,
     status_msg_txt: String,
@@ -70,6 +71,8 @@ struct SettingsInner {
     sw_live_btn: gtk4::Button,
     gest_on_btn: gtk4::Button,
     gest_off_btn: gtk4::Button,
+    layout_top_btn: gtk4::Button,
+    layout_macos_btn: gtk4::Button,
     desktop_note_lbl: gtk4::Label,
     theme_active_badge: StatusBadge,
     open_sw_btn: gtk4::Button,
@@ -220,10 +223,17 @@ impl SettingsPage {
             false,
         );
         let (gest_row, gest_on_btn, gest_off_btn) =
-            build_desktop_pair_row("3-Finger Touchpad Swipe", "Enabled", "Disabled", true);
+            build_desktop_pair_row("3-Finger Touchpad Swipe", "Enabled", "Disabled", false);
+        let (layout_row, layout_top_btn, layout_macos_btn) = build_desktop_pair_row(
+            "Panel & App Menu",
+            "Mutara Top Bar",
+            "macOS Top + Dock",
+            true,
+        );
         desktop_card.append(&style_row);
         desktop_card.append(&sw_row);
         desktop_card.append(&gest_row);
+        desktop_card.append(&layout_row);
 
         let desktop_note_lbl = gtk4::Label::new(Some(
             "Instant-apply overlay (Super+Tab overview, Alt+Tab, 3-finger workspace gestures).",
@@ -416,6 +426,8 @@ impl SettingsPage {
             sw_live_btn,
             gest_on_btn,
             gest_off_btn,
+            layout_top_btn,
+            layout_macos_btn,
             desktop_note_lbl,
             theme_active_badge,
             open_sw_btn,
@@ -436,6 +448,7 @@ impl SettingsPage {
                 env_status_txt: init_env_status,
                 desktop_cfg: init_desktop_cfg,
                 desktop_save_err: None,
+                macos_pack_installing: false,
                 status_tone: init_tone,
                 status_badge_txt: init_badge,
                 status_msg_txt: init_msg,
@@ -590,6 +603,22 @@ impl SettingsPage {
 
     pub fn set_touchpad_gestures_instant_for_test(&self, enabled: bool) {
         apply_desktop_ui_change(&self.inner, |cfg| cfg.touchpad_gestures = enabled);
+    }
+
+    pub fn set_desktop_layout_instant_for_test(&self, layout: DesktopLayout) {
+        apply_desktop_ui_change(&self.inner, |cfg| cfg.desktop_layout = layout);
+    }
+
+    pub fn macos_layout_button_label_for_test(&self) -> String {
+        self.inner
+            .layout_macos_btn
+            .label()
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    }
+
+    pub fn trigger_macos_layout_or_download_for_test(&self) {
+        handle_macos_layout_or_download(&self.inner);
     }
 
     pub fn desktop_ui_badge_text_for_test(&self) -> String {
@@ -898,6 +927,19 @@ fn wire_settings_controls(inner: &Rc<SettingsInner>) {
     wire_desktop_toggle_btn(inner, &inner.gest_off_btn, |cfg| {
         cfg.touchpad_gestures = false;
     });
+    wire_desktop_toggle_btn(inner, &inner.layout_top_btn, |cfg| {
+        cfg.desktop_layout = DesktopLayout::MutaraTop;
+    });
+    {
+        let wk = Rc::downgrade(inner);
+        inner.layout_macos_btn.connect_clicked(move |_| {
+            if let Some(rc) = wk.upgrade() {
+                if !rc.syncing.get() {
+                    handle_macos_layout_or_download(&rc);
+                }
+            }
+        });
+    }
     {
         let wk = Rc::downgrade(inner);
         inner.reset_desktop_btn.connect_clicked(move |_| {
@@ -1147,11 +1189,126 @@ fn reset_desktop_ui_action(inner: &SettingsInner) {
     });
 }
 
-fn sync_desktop_ui_section(inner: &SettingsInner) {
-    let (raw_cfg, save_err) = {
-        let st = inner.state.borrow();
-        (st.desktop_cfg.clone(), st.desktop_save_err.clone())
+fn run_install_macos_theme_pack_blocking() -> Result<(), String> {
+    use std::process::Command;
+
+    const HELPER_PATH: &str = "/usr/libexec/mutara-sysadmin-helper";
+    let mut cmd = if let Ok(ov) = std::env::var("MUTARA_SYSADMIN_HELPER_BIN") {
+        let t = ov.trim();
+        if !t.is_empty() {
+            let mut c = Command::new(t);
+            c.args(["install-theme", "macos-glass"]);
+            c
+        } else {
+            let mut c = Command::new("pkexec");
+            c.args([HELPER_PATH, "install-theme", "macos-glass"]);
+            c
+        }
+    } else if unsafe { libc::geteuid() } == 0 {
+        let mut c = Command::new(HELPER_PATH);
+        c.args(["install-theme", "macos-glass"]);
+        c
+    } else if std::fs::read_to_string("/proc/cmdline")
+        .map(|s| s.contains("boot=casper"))
+        .unwrap_or(false)
+    {
+        let mut c = Command::new("sudo");
+        c.args(["-n", HELPER_PATH, "install-theme", "macos-glass"]);
+        c
+    } else {
+        let mut c = Command::new("pkexec");
+        c.args([HELPER_PATH, "install-theme", "macos-glass"]);
+        c
     };
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed starting theme pack installer: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let tail = stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("Theme pack installation cancelled or failed.");
+        Err(tail.trim().to_string())
+    }
+}
+
+fn handle_macos_layout_or_download(inner: &Rc<SettingsInner>) {
+    if inner.state.borrow().macos_pack_installing {
+        return;
+    }
+    if is_macos_pack_installed() {
+        apply_desktop_ui_change(inner, |cfg| {
+            cfg.desktop_layout = DesktopLayout::MacosDock;
+        });
+        return;
+    }
+
+    {
+        let mut st = inner.state.borrow_mut();
+        st.macos_pack_installing = true;
+        st.desktop_save_err = None;
+    }
+    sync_desktop_ui_section(inner);
+
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let _ = std::thread::Builder::new()
+        .name("mutara-macos-pack".to_string())
+        .spawn(move || {
+            let _ = tx.send(run_install_macos_theme_pack_blocking());
+        });
+
+    let wk = Rc::downgrade(inner);
+    gtk4::glib::timeout_add_local(std::time::Duration::from_millis(25), move || {
+        let Some(rc) = wk.upgrade() else {
+            return gtk4::glib::ControlFlow::Break;
+        };
+        match rx.try_recv() {
+            Ok(Ok(())) => {
+                rc.state.borrow_mut().macos_pack_installing = false;
+                apply_desktop_ui_change(&rc, |cfg| {
+                    cfg.desktop_layout = DesktopLayout::MacosDock;
+                });
+                gtk4::glib::ControlFlow::Break
+            }
+            Ok(Err(err_msg)) => {
+                {
+                    let mut st = rc.state.borrow_mut();
+                    st.macos_pack_installing = false;
+                    st.desktop_save_err = Some(err_msg);
+                }
+                sync_desktop_ui_section(&rc);
+                gtk4::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk4::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                {
+                    let mut st = rc.state.borrow_mut();
+                    st.macos_pack_installing = false;
+                    st.desktop_save_err =
+                        Some("Theme pack installer exited unexpectedly.".to_string());
+                }
+                sync_desktop_ui_section(&rc);
+                gtk4::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn sync_desktop_ui_section(inner: &SettingsInner) {
+    let (raw_cfg, save_err, pack_installing) = {
+        let st = inner.state.borrow();
+        (
+            st.desktop_cfg.clone(),
+            st.desktop_save_err.clone(),
+            st.macos_pack_installing,
+        )
+    };
+    let pack_installed = is_macos_pack_installed();
     let prof = read_active_profile_name(&active_profile_path());
     let eff = resolve_effective_desktop_ui(&raw_cfg, &prof);
 
@@ -1174,17 +1331,42 @@ fn sync_desktop_ui_section(inner: &SettingsInner) {
     );
     set_active_cls(&inner.gest_on_btn, raw_cfg.touchpad_gestures);
     set_active_cls(&inner.gest_off_btn, !raw_cfg.touchpad_gestures);
+    set_active_cls(
+        &inner.layout_top_btn,
+        eff.desktop_layout == DesktopLayout::MutaraTop,
+    );
+    set_active_cls(
+        &inner.layout_macos_btn,
+        pack_installed && eff.desktop_layout == DesktopLayout::MacosDock,
+    );
+
+    if pack_installing {
+        inner.layout_macos_btn.set_label("Installing...");
+    } else if pack_installed {
+        inner.layout_macos_btn.set_label("macOS Top + Dock");
+    } else {
+        inner.layout_macos_btn.set_label("Download macOS Pack");
+    }
 
     inner.style_solid_btn.set_sensitive(true);
     inner.style_glass_btn.set_sensitive(true);
     inner.sw_compact_btn.set_sensitive(true);
     inner.sw_live_btn.set_sensitive(true);
+    inner.layout_top_btn.set_sensitive(!pack_installing);
+    inner.layout_macos_btn.set_sensitive(!pack_installing);
     inner
         .reset_desktop_btn
-        .set_sensitive(raw_cfg != DesktopUiConfig::default());
+        .set_sensitive(!pack_installing && raw_cfg != DesktopUiConfig::default());
     inner.syncing.set(false);
 
-    if let Some(err_txt) = save_err {
+    if pack_installing {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Info, "Downloading Pack");
+        inner
+            .desktop_note_lbl
+            .set_text("Downloading macOS Top + Dock theme pack (Plank + Mutara Launchpad)...");
+    } else if let Some(err_txt) = save_err {
         inner
             .desktop_badge
             .set_state(BadgeTone::Warning, "Save Error");
@@ -1241,6 +1423,8 @@ fn build_desktop_pair_row(
     lbl.set_hexpand(true);
     lbl.set_halign(gtk4::Align::Start);
     lbl.set_valign(gtk4::Align::Center);
+    lbl.set_xalign(0.0);
+    lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
 
     let grp = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     grp.set_valign(gtk4::Align::Center);

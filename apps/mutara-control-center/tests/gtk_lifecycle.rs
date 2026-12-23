@@ -3846,7 +3846,8 @@ fn verify_software_updates_page_tabs_modes_bluetooth_and_900x600_fit() {
 fn verify_desktop_appearance_and_multitasking_settings() {
     use mutara_control_center::config_desktop::{
         load_desktop_ui_config_from, read_active_profile_name, resolve_effective_desktop_ui,
-        save_desktop_ui_config_atomic, DesktopUiConfig, SwitcherMode, VisualStyle,
+        resolve_effective_desktop_ui_with_pack, save_desktop_ui_config_atomic, DesktopLayout,
+        DesktopUiConfig, SwitcherMode, VisualStyle,
     };
     use mutara_control_center::ui::theme::is_glass_css_active_for_test;
     use std::fs;
@@ -3887,14 +3888,25 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     assert_eq!(def_cfg.visual_style, VisualStyle::Solid);
     assert_eq!(def_cfg.switcher_mode, SwitcherMode::Compact);
     assert!(def_cfg.touchpad_gestures);
+    assert_eq!(def_cfg.desktop_layout, DesktopLayout::MutaraTop);
 
     let glass_cfg = DesktopUiConfig {
         visual_style: VisualStyle::Glass,
         switcher_mode: SwitcherMode::LivePreview,
         touchpad_gestures: true,
+        desktop_layout: DesktopLayout::MacosDock,
     };
     save_desktop_ui_config_atomic(&ui_conf, &glass_cfg).unwrap();
     assert_eq!(load_desktop_ui_config_from(&ui_conf), glass_cfg);
+
+    assert_eq!(
+        resolve_effective_desktop_ui_with_pack(&glass_cfg, "daily", false).desktop_layout,
+        DesktopLayout::MutaraTop
+    );
+    assert_eq!(
+        resolve_effective_desktop_ui_with_pack(&glass_cfg, "daily", true).desktop_layout,
+        DesktopLayout::MacosDock
+    );
 
     let eff_rs = resolve_effective_desktop_ui(&glass_cfg, "ram-saver");
     assert_eq!(eff_rs.style, VisualStyle::Solid);
@@ -3907,6 +3919,7 @@ fn verify_desktop_appearance_and_multitasking_settings() {
             visual_style: VisualStyle::Solid,
             switcher_mode: SwitcherMode::LivePreview,
             touchpad_gestures: true,
+            desktop_layout: DesktopLayout::MutaraTop,
         },
         "daily",
     );
@@ -3919,10 +3932,27 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     save_desktop_ui_config_atomic(&ui_conf, &DesktopUiConfig::default()).unwrap();
     fs::write(&active_prof, "daily\n").unwrap();
 
+    let fake_plank = sb.join("fake-plank");
+    let helper_log = sb.join("helper-theme.log");
+    let fake_helper = sb.join("fake-sysadmin-helper");
+    fs::write(
+        &fake_helper,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nprintf '#!/bin/sh\\nexit 0\\n' > '{}'\nchmod +x '{}'\nexit 0\n",
+            helper_log.display(),
+            fake_plank.display(),
+            fake_plank.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake_helper, fs::Permissions::from_mode(0o755)).unwrap();
+
     std::env::set_var("MUTARA_DESKTOP_UI_CONF", &ui_conf);
     std::env::set_var("MUTARA_ACTIVE_PROFILE_FILE", &active_prof);
     std::env::set_var("MUTARA_GLASS_GTK4_CSS", &glass_css);
     std::env::set_var("MUTARA_OSD_BIN", &fake_osd);
+    std::env::set_var("MUTARA_PLANK_BIN", &fake_plank);
+    std::env::set_var("MUTARA_SYSADMIN_HELPER_BIN", &fake_helper);
 
     assert_eq!(read_active_profile_name(&active_prof), "daily");
 
@@ -3946,6 +3976,37 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     let st_page = shell.settings_page().expect("SettingsPage built");
     assert!(!st_page.is_dirty());
     assert!(!is_glass_css_active_for_test());
+    assert_eq!(
+        st_page.macos_layout_button_label_for_test(),
+        "Download macOS Pack",
+        "Before plank is downloaded, macOS layout button must gate with Download macOS Pack"
+    );
+
+    // Triggering Download macOS Pack runs Polkit helper `install-theme macos-glass`, updates button label, and activates macos_dock
+    st_page.trigger_macos_layout_or_download_for_test();
+    let dl_deadline = Instant::now() + Duration::from_secs(3);
+    while st_page.macos_layout_button_label_for_test() != "macOS Top + Dock"
+        && Instant::now() < dl_deadline
+    {
+        while ctx.iteration(false) {}
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    while ctx.iteration(false) {}
+    assert_eq!(
+        st_page.macos_layout_button_label_for_test(),
+        "macOS Top + Dock"
+    );
+    assert!(
+        fs::read_to_string(&helper_log)
+            .unwrap_or_default()
+            .contains("install-theme macos-glass"),
+        "Download macOS Pack must invoke sysadmin helper install-theme macos-glass"
+    );
+    assert_eq!(
+        load_desktop_ui_config_from(&ui_conf).desktop_layout,
+        DesktopLayout::MacosDock
+    );
+    assert!(!st_page.is_dirty());
 
     // Instant-apply Frosted Glass + Live Preview + Touchpad Gestures toggle without dirtying settings.conf!
     st_page.set_visual_style_instant_for_test(VisualStyle::Glass);
@@ -4019,6 +4080,8 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     assert!(!is_glass_css_active_for_test());
     assert!(!st_page.is_dirty());
 
+    std::env::remove_var("MUTARA_SYSADMIN_HELPER_BIN");
+    std::env::remove_var("MUTARA_PLANK_BIN");
     std::env::remove_var("MUTARA_OSD_BIN");
     std::env::remove_var("MUTARA_GLASS_GTK4_CSS");
     std::env::remove_var("MUTARA_ACTIVE_PROFILE_FILE");

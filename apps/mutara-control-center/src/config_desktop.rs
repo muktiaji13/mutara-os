@@ -42,11 +42,27 @@ impl SwitcherMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopLayout {
+    MutaraTop,
+    MacosDock,
+}
+
+impl DesktopLayout {
+    pub fn as_conf_str(self) -> &'static str {
+        match self {
+            Self::MutaraTop => "mutara_top",
+            Self::MacosDock => "macos_dock",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopUiConfig {
     pub visual_style: VisualStyle,
     pub switcher_mode: SwitcherMode,
     pub touchpad_gestures: bool,
+    pub desktop_layout: DesktopLayout,
 }
 
 impl Default for DesktopUiConfig {
@@ -55,6 +71,7 @@ impl Default for DesktopUiConfig {
             visual_style: VisualStyle::Solid,
             switcher_mode: SwitcherMode::Compact,
             touchpad_gestures: true,
+            desktop_layout: DesktopLayout::MutaraTop,
         }
     }
 }
@@ -63,6 +80,7 @@ impl Default for DesktopUiConfig {
 pub struct EffectiveDesktopUi {
     pub style: VisualStyle,
     pub switcher_mode: SwitcherMode,
+    pub desktop_layout: DesktopLayout,
     pub needs_compositing: bool,
     pub ram_saver_active: bool,
 }
@@ -77,47 +95,47 @@ window.mutara-appcenter-window {
 }
 
 .mutara-sidebar {
-  background-color: rgba(17, 24, 39, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(17, 24, 39, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mc-sidebar {
-  background-color: rgba(11, 15, 25, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(11, 15, 25, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mc-topbar {
-  background-color: rgba(17, 24, 39, 0.84);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.68);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .mutara-canvas {
-  background-color: rgba(11, 15, 25, 0.94);
+  background-color: rgba(11, 15, 25, 0.78);
 }
 
 .mc-workspace {
-  background-color: rgba(17, 24, 39, 0.94);
+  background-color: rgba(17, 24, 39, 0.78);
 }
 
 .surface-card,
 .surface-panel,
 .st-card,
 .st-action-bar {
-  background-color: rgba(17, 24, 39, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .mc-card,
 .mc-modal-card {
-  background-color: rgba(24, 34, 53, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(24, 34, 53, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 popover.background > contents,
 window.dialog,
 dialog > box {
-  background-color: rgba(17, 24, 39, 0.90);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background-color: rgba(17, 24, 39, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 10px;
 }
 "#;
@@ -190,6 +208,13 @@ pub fn parse_desktop_ui_text(text: &str) -> DesktopUiConfig {
                     || val == "0"
                     || val.eq_ignore_ascii_case("no"));
             }
+            "desktop_layout" => {
+                cfg.desktop_layout = if val.eq_ignore_ascii_case("macos_dock") {
+                    DesktopLayout::MacosDock
+                } else {
+                    DesktopLayout::MutaraTop
+                };
+            }
             _ => {}
         }
     }
@@ -252,14 +277,15 @@ pub fn save_desktop_ui_config_atomic(path: &Path, cfg: &DesktopUiConfig) -> Resu
 
     let pid = std::process::id();
     let body = format!(
-        "visual_style={}\nswitcher_mode={}\ntouchpad_gestures={}\n",
+        "visual_style={}\nswitcher_mode={}\ntouchpad_gestures={}\ndesktop_layout={}\n",
         cfg.visual_style.as_conf_str(),
         cfg.switcher_mode.as_conf_str(),
         if cfg.touchpad_gestures {
             "true"
         } else {
             "false"
-        }
+        },
+        cfg.desktop_layout.as_conf_str()
     );
 
     let mut tmp_path = None;
@@ -321,15 +347,41 @@ pub fn read_active_profile_name(path: &Path) -> String {
     }
 }
 
-pub fn resolve_effective_desktop_ui(
+pub fn is_macos_pack_installed() -> bool {
+    if let Ok(ov) = std::env::var("MUTARA_MACOS_PACK_INSTALLED") {
+        let t = ov.trim();
+        if t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes") {
+            return true;
+        }
+        if t == "0" || t.eq_ignore_ascii_case("false") || t.eq_ignore_ascii_case("no") {
+            return false;
+        }
+    }
+    if let Ok(plank_ov) = std::env::var("MUTARA_PLANK_BIN") {
+        let t = plank_ov.trim();
+        if !t.is_empty() {
+            return Path::new(t).is_file();
+        }
+    }
+    Path::new("/usr/bin/plank").is_file()
+}
+
+pub fn resolve_effective_desktop_ui_with_pack(
     cfg: &DesktopUiConfig,
     active_profile: &str,
+    macos_pack_installed: bool,
 ) -> EffectiveDesktopUi {
     let ram_saver = active_profile.trim().eq_ignore_ascii_case("ram-saver");
+    let desktop_layout = if cfg.desktop_layout == DesktopLayout::MacosDock && macos_pack_installed {
+        DesktopLayout::MacosDock
+    } else {
+        DesktopLayout::MutaraTop
+    };
     if ram_saver {
         EffectiveDesktopUi {
             style: VisualStyle::Solid,
             switcher_mode: SwitcherMode::Compact,
+            desktop_layout,
             needs_compositing: false,
             ram_saver_active: true,
         }
@@ -337,11 +389,19 @@ pub fn resolve_effective_desktop_ui(
         EffectiveDesktopUi {
             style: cfg.visual_style,
             switcher_mode: cfg.switcher_mode,
+            desktop_layout,
             needs_compositing: cfg.visual_style == VisualStyle::Glass
                 || cfg.switcher_mode == SwitcherMode::LivePreview,
             ram_saver_active: false,
         }
     }
+}
+
+pub fn resolve_effective_desktop_ui(
+    cfg: &DesktopUiConfig,
+    active_profile: &str,
+) -> EffectiveDesktopUi {
+    resolve_effective_desktop_ui_with_pack(cfg, active_profile, is_macos_pack_installed())
 }
 
 pub fn load_effective_desktop_ui() -> (DesktopUiConfig, EffectiveDesktopUi) {
@@ -507,6 +567,7 @@ mod tests {
             visual_style: VisualStyle::Glass,
             switcher_mode: SwitcherMode::LivePreview,
             touchpad_gestures: false,
+            desktop_layout: DesktopLayout::MacosDock,
         };
         save_desktop_ui_config_atomic(&p, &cfg).unwrap();
         assert_eq!(load_desktop_ui_config_from(&p), cfg);
@@ -519,9 +580,13 @@ mod tests {
             DesktopUiConfig::default()
         );
 
-        let eff_daily = resolve_effective_desktop_ui(&cfg, "daily");
+        let eff_no_plank = resolve_effective_desktop_ui_with_pack(&cfg, "daily", false);
+        assert_eq!(eff_no_plank.desktop_layout, DesktopLayout::MutaraTop);
+
+        let eff_daily = resolve_effective_desktop_ui_with_pack(&cfg, "daily", true);
         assert_eq!(eff_daily.style, VisualStyle::Glass);
         assert_eq!(eff_daily.switcher_mode, SwitcherMode::LivePreview);
+        assert_eq!(eff_daily.desktop_layout, DesktopLayout::MacosDock);
         assert!(eff_daily.needs_compositing);
         assert!(!eff_daily.ram_saver_active);
 
@@ -529,6 +594,7 @@ mod tests {
             visual_style: VisualStyle::Solid,
             switcher_mode: SwitcherMode::LivePreview,
             touchpad_gestures: true,
+            desktop_layout: DesktopLayout::MutaraTop,
         };
         let eff_solid_live = resolve_effective_desktop_ui(&solid_live, "daily");
         assert_eq!(eff_solid_live.style, VisualStyle::Solid);
