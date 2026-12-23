@@ -56,6 +56,7 @@ fn main() {
     verify_dashboard_and_page_scoped_timers();
     verify_system_tuner_page_async_workflow_profiles_preview_rollback_and_benchmark();
     verify_software_updates_page_tabs_modes_bluetooth_and_900x600_fit();
+    verify_desktop_appearance_and_multitasking_settings();
     verify_linux_desktop_identity_icons_and_launcher_metadata();
     println!("gtk_lifecycle: all Stage 0–9 + System Tuner GTK4 UI, virtualization, settings, theme, and lifecycle checks ok");
 }
@@ -3837,6 +3838,161 @@ fn verify_software_updates_page_tabs_modes_bluetooth_and_900x600_fit() {
     win_900.close();
     shell.shutdown();
     drop(page);
+    drop(shell);
+    while ctx.iteration(false) {}
+    let _ = fs::remove_dir_all(&sb);
+}
+
+fn verify_desktop_appearance_and_multitasking_settings() {
+    use mutara_control_center::config_desktop::{
+        load_desktop_ui_config_from, read_active_profile_name, resolve_effective_desktop_ui,
+        save_desktop_ui_config_atomic, DesktopUiConfig, SwitcherMode, VisualStyle,
+    };
+    use mutara_control_center::ui::theme::is_glass_css_active_for_test;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    let ctx = glib::MainContext::default();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let sb = std::env::temp_dir().join(format!("mutara-cc-desktop-ui-{nanos}"));
+    fs::create_dir_all(&sb).unwrap();
+
+    let ui_conf = sb.join("desktop-ui.conf");
+    let active_prof = sb.join("active-profile");
+    let glass_css = sb.join("mutara-glass-gtk4.css");
+    let osd_log = sb.join("osd-apply.log");
+    let fake_osd = sb.join("fake-mutara-osd");
+
+    fs::write(
+        &glass_css,
+        "window.mutara-window { background-color: transparent; }\n.mutara-sidebar { background-color: rgba(17, 24, 39, 0.80); }\n",
+    )
+    .unwrap();
+    fs::write(
+        &fake_osd,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n",
+            osd_log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake_osd, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Pure config unit contract: defaults, atomic write, symlink safety & RAM Saver override
+    let def_cfg = load_desktop_ui_config_from(&ui_conf);
+    assert_eq!(def_cfg.visual_style, VisualStyle::Solid);
+    assert_eq!(def_cfg.switcher_mode, SwitcherMode::Compact);
+    assert!(def_cfg.touchpad_gestures);
+
+    let glass_cfg = DesktopUiConfig {
+        visual_style: VisualStyle::Glass,
+        switcher_mode: SwitcherMode::LivePreview,
+        touchpad_gestures: true,
+    };
+    save_desktop_ui_config_atomic(&ui_conf, &glass_cfg).unwrap();
+    assert_eq!(load_desktop_ui_config_from(&ui_conf), glass_cfg);
+
+    let eff_rs = resolve_effective_desktop_ui(&glass_cfg, "ram-saver");
+    assert_eq!(eff_rs.style, VisualStyle::Solid);
+    assert_eq!(eff_rs.switcher_mode, SwitcherMode::Compact);
+    assert!(!eff_rs.needs_compositing);
+    assert!(eff_rs.ram_saver_active);
+
+    // Reset to Solid Slate before mounting UI
+    save_desktop_ui_config_atomic(&ui_conf, &DesktopUiConfig::default()).unwrap();
+    fs::write(&active_prof, "daily\n").unwrap();
+
+    std::env::set_var("MUTARA_DESKTOP_UI_CONF", &ui_conf);
+    std::env::set_var("MUTARA_ACTIVE_PROFILE_FILE", &active_prof);
+    std::env::set_var("MUTARA_GLASS_GTK4_CSS", &glass_css);
+    std::env::set_var("MUTARA_OSD_BIN", &fake_osd);
+
+    assert_eq!(read_active_profile_name(&active_prof), "daily");
+
+    let shell = MutaraShell::new(AppConfig::default());
+    let win_860 = gtk4::Window::builder()
+        .default_width(860)
+        .default_height(600)
+        .child(shell.widget())
+        .build();
+    win_860.present();
+    shell.navigate_to(PageId::Settings);
+    for _ in 0..8 {
+        while ctx.iteration(false) {}
+    }
+
+    assert!(
+        win_860.width() <= 860,
+        "Settings with DESKTOP APPEARANCE & MULTITASKING card must fit 860px width (got {})",
+        win_860.width()
+    );
+    let st_page = shell.settings_page().expect("SettingsPage built");
+    assert!(!st_page.is_dirty());
+    assert!(!is_glass_css_active_for_test());
+
+    // Instant-apply Frosted Glass + Live Preview + Touchpad Gestures toggle without dirtying settings.conf!
+    st_page.set_visual_style_instant_for_test(VisualStyle::Glass);
+    st_page.set_switcher_mode_instant_for_test(SwitcherMode::LivePreview);
+    st_page.set_touchpad_gestures_instant_for_test(false);
+    while ctx.iteration(false) {}
+
+    assert!(
+        !st_page.is_dirty(),
+        "Instant-apply Desktop UI toggles must NEVER mark settings.conf as dirty"
+    );
+    assert!(is_glass_css_active_for_test());
+    assert!(st_page
+        .desktop_ui_badge_text_for_test()
+        .contains("Frosted Glass"));
+
+    let persisted = load_desktop_ui_config_from(&ui_conf);
+    assert_eq!(persisted.visual_style, VisualStyle::Glass);
+    assert_eq!(persisted.switcher_mode, SwitcherMode::LivePreview);
+    assert!(!persisted.touchpad_gestures);
+
+    let osd_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < osd_deadline {
+        if fs::read_to_string(&osd_log)
+            .unwrap_or_default()
+            .contains("--apply-desktop-style")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        fs::read_to_string(&osd_log)
+            .unwrap_or_default()
+            .contains("--apply-desktop-style"),
+        "Toggling Desktop Appearance must invoke mutara-osd --apply-desktop-style asynchronously"
+    );
+
+    // RAM Saver temporarily forces Solid + Compact in UI & CSS without erasing saved desktop-ui.conf
+    fs::write(&active_prof, "ram-saver\n").unwrap();
+    st_page.refresh_active_mode_summary();
+    while ctx.iteration(false) {}
+    assert!(!is_glass_css_active_for_test());
+    assert!(st_page
+        .desktop_ui_badge_text_for_test()
+        .contains("RAM Saver"));
+    assert_eq!(
+        load_desktop_ui_config_from(&ui_conf).visual_style,
+        VisualStyle::Glass,
+        "RAM Saver override must never overwrite saved visual_style=glass preference"
+    );
+
+    std::env::remove_var("MUTARA_OSD_BIN");
+    std::env::remove_var("MUTARA_GLASS_GTK4_CSS");
+    std::env::remove_var("MUTARA_ACTIVE_PROFILE_FILE");
+    std::env::remove_var("MUTARA_DESKTOP_UI_CONF");
+
+    win_860.close();
+    shell.shutdown();
+    drop(st_page);
     drop(shell);
     while ctx.iteration(false) {}
     let _ = fs::remove_dir_all(&sb);

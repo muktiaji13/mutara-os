@@ -1334,3 +1334,21 @@ button.st-env-btn.active {
 .st-action-bar {
     padding: 8px 14px;
 }
+
+scrolledwindow.st-workspace-scroll,
+scrolledwindow.st-workspace-scroll > viewport {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+}
+
+.st-desktop-row {
+    border-bottom: 1px solid @border_subtle;
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+.st-desktop-row-last {
+    padding-top: 5px;
+    padding-bottom: 2px;
+}

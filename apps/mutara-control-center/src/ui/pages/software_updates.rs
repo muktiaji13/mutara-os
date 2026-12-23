@@ -1121,6 +1121,7 @@ fn apply_completion(inner: &Rc<SoftwareUpdatesInner>, done: SoftwareActionComple
         rebuild_apt_rows(inner);
     }
     sync_ui(inner);
+    let _ = crate::ui::theme::reload_desktop_glass_css();
 
     if done.delayed_fast_refresh {
         let wk = Rc::downgrade(inner);

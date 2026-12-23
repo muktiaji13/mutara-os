@@ -9,10 +9,15 @@ use crate::config::{
     ConfigLoadStatus, ThemePreference, APP_ID, APP_NAME, APP_VERSION, DEVELOPER, DEVELOPER_DOMAIN,
     MAX_POLL_INTERVAL_SECS, MIN_POLL_INTERVAL_SECS, SECURITY_CONTACT, SUPPORT_CONTACT,
 };
+use crate::config_desktop::{
+    active_profile_path, desktop_ui_config_path, load_desktop_ui_config, read_active_profile_name,
+    resolve_effective_desktop_ui, save_desktop_ui_config_atomic, trigger_apply_desktop_style_async,
+    DesktopUiConfig, SwitcherMode, VisualStyle,
+};
 use crate::system::software_updates::read_persisted_os_mode;
 use crate::ui::components::page_header::PageHeader;
 use crate::ui::components::status_badge::{BadgeTone, StatusBadge};
-use crate::ui::theme::ResolvedTheme;
+use crate::ui::theme::{reload_desktop_glass_css, ResolvedTheme};
 use crate::utils::format::sanitize_display_text;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -40,6 +45,8 @@ struct MutableSettingsState {
     startup_warnings: Vec<String>,
     resolved_theme: ResolvedTheme,
     env_status_txt: String,
+    desktop_cfg: DesktopUiConfig,
+    desktop_save_err: Option<String>,
     status_tone: BadgeTone,
     status_badge_txt: String,
     status_msg_txt: String,
@@ -55,6 +62,14 @@ struct SettingsInner {
     nm_1s_btn: gtk4::Button,
     nm_2s_btn: gtk4::Button,
     nm_5s_btn: gtk4::Button,
+    desktop_badge: StatusBadge,
+    style_solid_btn: gtk4::Button,
+    style_glass_btn: gtk4::Button,
+    sw_compact_btn: gtk4::Button,
+    sw_live_btn: gtk4::Button,
+    gest_on_btn: gtk4::Button,
+    gest_off_btn: gtk4::Button,
+    desktop_note_lbl: gtk4::Label,
     theme_active_badge: StatusBadge,
     open_sw_btn: gtk4::Button,
     env_status_lbl: gtk4::Label,
@@ -176,9 +191,53 @@ impl SettingsPage {
         ev_note_box.append(&ev_note_lbl);
         left_card.append(&ev_note_box);
 
+        // Card L2: Desktop Appearance & Multitasking (Instant-apply -> ~/.config/mutara/desktop-ui.conf)
+        let desktop_card = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        desktop_card.add_css_class("surface-card");
+        desktop_card.add_css_class("st-card");
+
+        let d_top = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let d_hdr = gtk4::Label::new(Some("DESKTOP APPEARANCE & MULTITASKING"));
+        d_hdr.add_css_class("inspector-section-label");
+        d_hdr.set_hexpand(true);
+        d_hdr.set_halign(gtk4::Align::Start);
+        let desktop_badge = StatusBadge::new(BadgeTone::Info, true, "Solid Slate");
+        d_top.append(&d_hdr);
+        d_top.append(desktop_badge.widget());
+        desktop_card.append(&d_top);
+
+        let (style_row, style_solid_btn, style_glass_btn) =
+            build_desktop_pair_row("Visual Style", "Solid Slate", "Frosted Glass", false);
+        let (sw_row, sw_compact_btn, sw_live_btn) = build_desktop_pair_row(
+            "Alt + Tab Switcher",
+            "Compact (Icons)",
+            "Live Preview",
+            false,
+        );
+        let (gest_row, gest_on_btn, gest_off_btn) =
+            build_desktop_pair_row("3-Finger Touchpad Swipe", "Enabled", "Disabled", true);
+        desktop_card.append(&style_row);
+        desktop_card.append(&sw_row);
+        desktop_card.append(&gest_row);
+
+        let desktop_note_lbl = gtk4::Label::new(Some(
+            "Instant-apply overlay (Super+Tab overview, Alt+Tab, 3-finger workspace gestures).",
+        ));
+        desktop_note_lbl.add_css_class("mono-xs-muted");
+        desktop_note_lbl.set_halign(gtk4::Align::Fill);
+        desktop_note_lbl.set_xalign(0.0);
+        desktop_note_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        desktop_card.append(&desktop_note_lbl);
+
+        let left_col = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+        left_col.set_hexpand(true);
+        left_col.set_valign(gtk4::Align::Start);
+        left_col.append(&left_card);
+        left_col.append(&desktop_card);
+
         // Right Column: Design System & OS Environment + Application Metadata
         let right_col = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-        right_col.set_size_request(380, -1);
+        right_col.set_size_request(340, -1);
         right_col.set_hexpand(false);
         right_col.set_valign(gtk4::Align::Start);
 
@@ -259,9 +318,18 @@ impl SettingsPage {
         about_card.append(&cfg_row);
         right_col.append(&about_card);
 
-        workspace.append(&left_card);
+        workspace.append(&left_col);
         workspace.append(&right_col);
-        root.append(&workspace);
+        let workspace_scroll = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Never)
+            .vscrollbar_policy(gtk4::PolicyType::Automatic)
+            .propagate_natural_height(false)
+            .vexpand(true)
+            .hexpand(true)
+            .child(&workspace)
+            .build();
+        workspace_scroll.add_css_class("st-workspace-scroll");
+        root.append(&workspace_scroll);
 
         // Bottom Action & Feedback Bar
         let action_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
@@ -292,6 +360,8 @@ impl SettingsPage {
         action_bar.append(&discard_btn);
         action_bar.append(&save_btn);
         root.append(&action_bar);
+
+        let init_desktop_cfg = load_desktop_ui_config();
 
         let startup_warnings: Vec<String> = startup_report
             .warnings
@@ -333,6 +403,14 @@ impl SettingsPage {
             nm_1s_btn,
             nm_2s_btn,
             nm_5s_btn,
+            desktop_badge,
+            style_solid_btn,
+            style_glass_btn,
+            sw_compact_btn,
+            sw_live_btn,
+            gest_on_btn,
+            gest_off_btn,
+            desktop_note_lbl,
             theme_active_badge,
             open_sw_btn,
             env_status_lbl,
@@ -350,6 +428,8 @@ impl SettingsPage {
                 startup_warnings,
                 resolved_theme,
                 env_status_txt: init_env_status,
+                desktop_cfg: init_desktop_cfg,
+                desktop_save_err: None,
                 status_tone: init_tone,
                 status_badge_txt: init_badge,
                 status_msg_txt: init_msg,
@@ -360,6 +440,7 @@ impl SettingsPage {
 
         wire_settings_controls(&inner);
         refresh_settings_ui(&inner);
+        sync_desktop_ui_section(&inner);
 
         Self { root, inner }
     }
@@ -479,12 +560,34 @@ impl SettingsPage {
     pub fn refresh_active_mode_summary(&self) {
         let mode = read_persisted_os_mode();
         let txt = format!("Active OS Mode: {} — {}", mode.label(), mode.summary());
-        self.inner.state.borrow_mut().env_status_txt = txt;
+        {
+            let mut st = self.inner.state.borrow_mut();
+            st.env_status_txt = txt;
+            st.desktop_cfg = load_desktop_ui_config();
+        }
+        let _ = reload_desktop_glass_css();
         refresh_settings_ui(&self.inner);
+        sync_desktop_ui_section(&self.inner);
     }
 
     pub fn environment_profile_status_for_test(&self) -> String {
         self.inner.state.borrow().env_status_txt.clone()
+    }
+
+    pub fn set_visual_style_instant_for_test(&self, style: VisualStyle) {
+        apply_desktop_ui_change(&self.inner, |cfg| cfg.visual_style = style);
+    }
+
+    pub fn set_switcher_mode_instant_for_test(&self, mode: SwitcherMode) {
+        apply_desktop_ui_change(&self.inner, |cfg| cfg.switcher_mode = mode);
+    }
+
+    pub fn set_touchpad_gestures_instant_for_test(&self, enabled: bool) {
+        apply_desktop_ui_change(&self.inner, |cfg| cfg.touchpad_gestures = enabled);
+    }
+
+    pub fn desktop_ui_badge_text_for_test(&self) -> String {
+        self.inner.desktop_badge.label_text()
     }
 
     pub fn trigger_save_for_test(&self) {
@@ -767,6 +870,25 @@ fn wire_settings_controls(inner: &Rc<SettingsInner>) {
         });
     }
 
+    wire_desktop_toggle_btn(inner, &inner.style_solid_btn, |cfg| {
+        cfg.visual_style = VisualStyle::Solid;
+    });
+    wire_desktop_toggle_btn(inner, &inner.style_glass_btn, |cfg| {
+        cfg.visual_style = VisualStyle::Glass;
+    });
+    wire_desktop_toggle_btn(inner, &inner.sw_compact_btn, |cfg| {
+        cfg.switcher_mode = SwitcherMode::Compact;
+    });
+    wire_desktop_toggle_btn(inner, &inner.sw_live_btn, |cfg| {
+        cfg.switcher_mode = SwitcherMode::LivePreview;
+    });
+    wire_desktop_toggle_btn(inner, &inner.gest_on_btn, |cfg| {
+        cfg.touchpad_gestures = true;
+    });
+    wire_desktop_toggle_btn(inner, &inner.gest_off_btn, |cfg| {
+        cfg.touchpad_gestures = false;
+    });
+
     {
         let wk = Rc::downgrade(inner);
         inner.save_btn.connect_clicked(move |_| {
@@ -963,4 +1085,133 @@ fn make_kv_row(key: &str, value: &str, is_path: bool) -> (gtk4::Box, gtk4::Label
     row.append(&k);
     row.append(&v);
     (row, v)
+}
+
+fn wire_desktop_toggle_btn<F>(inner: &Rc<SettingsInner>, btn: &gtk4::Button, mutator: F)
+where
+    F: Fn(&mut DesktopUiConfig) + 'static,
+{
+    let wk = Rc::downgrade(inner);
+    btn.connect_clicked(move |_| {
+        if let Some(rc) = wk.upgrade() {
+            if !rc.syncing.get() {
+                apply_desktop_ui_change(&rc, &mutator);
+            }
+        }
+    });
+}
+
+fn apply_desktop_ui_change<F>(inner: &SettingsInner, mutator: F)
+where
+    F: FnOnce(&mut DesktopUiConfig),
+{
+    let (cfg, save_res) = {
+        let mut st = inner.state.borrow_mut();
+        mutator(&mut st.desktop_cfg);
+        let snap = st.desktop_cfg.clone();
+        let res = save_desktop_ui_config_atomic(&desktop_ui_config_path(), &snap);
+        st.desktop_save_err = res.as_ref().err().cloned();
+        (snap, res)
+    };
+    let _ = cfg;
+    if save_res.is_ok() {
+        let _ = reload_desktop_glass_css();
+        trigger_apply_desktop_style_async(None);
+    }
+    sync_desktop_ui_section(inner);
+}
+
+fn sync_desktop_ui_section(inner: &SettingsInner) {
+    let (raw_cfg, save_err) = {
+        let st = inner.state.borrow();
+        (st.desktop_cfg.clone(), st.desktop_save_err.clone())
+    };
+    let prof = read_active_profile_name(&active_profile_path());
+    let eff = resolve_effective_desktop_ui(&raw_cfg, &prof);
+
+    inner.syncing.set(true);
+    set_active_cls(&inner.style_solid_btn, eff.style == VisualStyle::Solid);
+    set_active_cls(&inner.style_glass_btn, eff.style == VisualStyle::Glass);
+    set_active_cls(
+        &inner.sw_compact_btn,
+        eff.switcher_mode == SwitcherMode::Compact,
+    );
+    set_active_cls(
+        &inner.sw_live_btn,
+        eff.switcher_mode == SwitcherMode::LivePreview,
+    );
+    set_active_cls(&inner.gest_on_btn, raw_cfg.touchpad_gestures);
+    set_active_cls(&inner.gest_off_btn, !raw_cfg.touchpad_gestures);
+
+    let editable = !eff.ram_saver_active;
+    inner.style_solid_btn.set_sensitive(editable);
+    inner.style_glass_btn.set_sensitive(editable);
+    inner.sw_compact_btn.set_sensitive(editable);
+    inner.sw_live_btn.set_sensitive(editable);
+    inner.syncing.set(false);
+
+    if let Some(err_txt) = save_err {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Warning, "Save Error");
+        inner
+            .desktop_note_lbl
+            .set_text(&sanitize_display_text(&err_txt));
+    } else if eff.ram_saver_active {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Warning, "Solid (RAM Saver)");
+        inner.desktop_note_lbl.set_text(
+            "Temporarily forced to Solid + Compact by RAM Saver mode (saved preference preserved).",
+        );
+    } else if eff.style == VisualStyle::Glass {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Info, "Frosted Glass");
+        inner.desktop_note_lbl.set_text(
+            "Instant-apply Frosted Glass overlay & XRender compositing (Super+Tab, Alt+Tab, swipes).",
+        );
+    } else {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Success, "Solid Slate");
+        inner
+            .desktop_note_lbl
+            .set_text("Instant-apply Solid Slate mode (0 compositing overhead, lowest idle RAM).");
+    }
+}
+
+fn build_desktop_pair_row(
+    label: &str,
+    left_title: &str,
+    right_title: &str,
+    is_last: bool,
+) -> (gtk4::Box, gtk4::Button, gtk4::Button) {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.add_css_class(if is_last {
+        "st-desktop-row-last"
+    } else {
+        "st-desktop-row"
+    });
+    row.set_hexpand(true);
+
+    let lbl = gtk4::Label::new(Some(label));
+    lbl.add_css_class("title-sm");
+    lbl.set_hexpand(true);
+    lbl.set_halign(gtk4::Align::Start);
+    lbl.set_valign(gtk4::Align::Center);
+
+    let grp = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    grp.set_valign(gtk4::Align::Center);
+
+    let b1 = gtk4::Button::with_label(left_title);
+    b1.add_css_class("st-env-btn");
+    let b2 = gtk4::Button::with_label(right_title);
+    b2.add_css_class("st-env-btn");
+    grp.append(&b1);
+    grp.append(&b2);
+
+    row.append(&lbl);
+    row.append(&grp);
+    (row, b1, b2)
 }

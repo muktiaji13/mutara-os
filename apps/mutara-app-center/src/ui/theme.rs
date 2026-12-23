@@ -4,10 +4,65 @@
 // Centralized Mutara OS Design System token loader (Slate Dark) with safe fallback.
 
 use gtk4::gdk;
+use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT_TOKENS_CSS_PATH: &str = "/usr/share/mutara/design-system/tokens.css";
+pub const DEFAULT_GLASS_GTK4_CSS_PATH: &str =
+    "/usr/share/mutara/design-system/mutara-glass-gtk4.css";
+
+const FALLBACK_MUTARA_GLASS_GTK4_CSS: &str = r#"/* MutaraOS Optional Frosted Glass Overlay (GTK4 Native Shells) */
+window.mutara-window,
+window.mutara-appcenter-window {
+  background-color: transparent;
+}
+
+.mutara-sidebar {
+  background-color: rgba(17, 24, 39, 0.80);
+  border-right: 1px solid rgba(148, 163, 184, 0.20);
+}
+
+.mc-sidebar {
+  background-color: rgba(11, 15, 25, 0.80);
+  border-right: 1px solid rgba(148, 163, 184, 0.20);
+}
+
+.mc-topbar {
+  background-color: rgba(17, 24, 39, 0.84);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.mutara-canvas {
+  background-color: rgba(11, 15, 25, 0.94);
+}
+
+.mc-workspace {
+  background-color: rgba(17, 24, 39, 0.94);
+}
+
+.surface-card,
+.surface-panel,
+.st-card,
+.st-action-bar {
+  background-color: rgba(17, 24, 39, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.mc-card,
+.mc-modal-card {
+  background-color: rgba(24, 34, 53, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+popover.background > contents,
+window.dialog,
+dialog > box {
+  background-color: rgba(17, 24, 39, 0.90);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+}
+"#;
 
 const FALLBACK_MUTARA_TOKENS_CSS: &str = r#"
 @define-color bg_primary #0B0F19;
@@ -69,6 +124,168 @@ pub fn resolve_tokens_css() -> (String, bool) {
     (FALLBACK_MUTARA_TOKENS_CSS.to_string(), false)
 }
 
+thread_local! {
+    static APP_GLASS_PROVIDER: RefCell<Option<gtk4::CssProvider>> = const { RefCell::new(None) };
+    static APP_GLASS_ACTIVE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn resolve_mutara_config_dir() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        let s = xdg.to_string_lossy().trim().to_string();
+        if !s.is_empty() {
+            return PathBuf::from(s).join("mutara");
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let s = home.to_string_lossy().trim().to_string();
+        if !s.is_empty() {
+            return PathBuf::from(s).join(".config").join("mutara");
+        }
+    }
+    PathBuf::from("/tmp/mutara-config")
+}
+
+fn read_desktop_glass_requested() -> bool {
+    let conf_path = if let Ok(ov) = std::env::var("MUTARA_DESKTOP_UI_CONF") {
+        let t = ov.trim();
+        if !t.is_empty() {
+            PathBuf::from(t)
+        } else {
+            resolve_mutara_config_dir().join("desktop-ui.conf")
+        }
+    } else {
+        resolve_mutara_config_dir().join("desktop-ui.conf")
+    };
+    let Ok(meta) = fs::symlink_metadata(&conf_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return false;
+    }
+    let Ok(txt) = fs::read_to_string(&conf_path) else {
+        return false;
+    };
+    for raw in txt.lines() {
+        let line = raw.trim();
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim() == "visual_style" {
+                return v.trim().eq_ignore_ascii_case("glass");
+            }
+        }
+    }
+    false
+}
+
+fn read_ram_saver_active() -> bool {
+    let prof_path = if let Ok(ov) = std::env::var("MUTARA_ACTIVE_PROFILE_FILE") {
+        let t = ov.trim();
+        if !t.is_empty() {
+            PathBuf::from(t)
+        } else {
+            resolve_mutara_config_dir().join("active-profile")
+        }
+    } else {
+        resolve_mutara_config_dir().join("active-profile")
+    };
+    let Ok(meta) = fs::symlink_metadata(&prof_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > 4096 {
+        return false;
+    }
+    fs::read_to_string(&prof_path)
+        .map(|s| {
+            s.lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("ram-saver")
+        })
+        .unwrap_or(false)
+}
+
+fn resolve_glass_gtk4_css_source() -> String {
+    if let Ok(ov) = std::env::var("MUTARA_GLASS_GTK4_CSS") {
+        let p = Path::new(ov.trim());
+        if p.is_file() {
+            if let Ok(txt) = fs::read_to_string(p) {
+                if !txt.trim().is_empty() {
+                    return txt;
+                }
+            }
+        }
+    }
+    if let Some(data_dir) = std::env::var_os("XDG_DATA_HOME") {
+        let p = PathBuf::from(data_dir)
+            .join("mutara")
+            .join("design-system")
+            .join("mutara-glass-gtk4.css");
+        if p.is_file() {
+            if let Ok(txt) = fs::read_to_string(&p) {
+                if !txt.trim().is_empty() {
+                    return txt;
+                }
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let p = PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("mutara")
+            .join("design-system")
+            .join("mutara-glass-gtk4.css");
+        if p.is_file() {
+            if let Ok(txt) = fs::read_to_string(&p) {
+                if !txt.trim().is_empty() {
+                    return txt;
+                }
+            }
+        }
+    }
+    let sys = Path::new(DEFAULT_GLASS_GTK4_CSS_PATH);
+    if sys.is_file() {
+        if let Ok(txt) = fs::read_to_string(sys) {
+            if !txt.trim().is_empty() {
+                return txt;
+            }
+        }
+    }
+    FALLBACK_MUTARA_GLASS_GTK4_CSS.to_string()
+}
+
+pub fn resolve_effective_glass_css() -> Option<String> {
+    if read_desktop_glass_requested() && !read_ram_saver_active() {
+        Some(resolve_glass_gtk4_css_source())
+    } else {
+        None
+    }
+}
+
+pub fn reload_mutara_app_center_glass_css() -> bool {
+    let glass_opt = resolve_effective_glass_css();
+    let active = glass_opt.is_some();
+    APP_GLASS_ACTIVE.set(active);
+    let Some(display) = gdk::Display::default() else {
+        return active;
+    };
+    APP_GLASS_PROVIDER.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let provider = guard.get_or_insert_with(|| {
+            let p = gtk4::CssProvider::new();
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &p,
+                gtk4::STYLE_PROVIDER_PRIORITY_USER + 2,
+            );
+            p
+        });
+        #[allow(deprecated)]
+        provider.load_from_data(glass_opt.as_deref().unwrap_or(""));
+    });
+    active
+}
+
 pub fn load_mutara_app_center_css() {
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_gtk_application_prefer_dark_theme(true);
@@ -96,4 +313,60 @@ pub fn load_mutara_app_center_css() {
         &app_provider,
         gtk4::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
+
+    let _ = reload_mutara_app_center_glass_css();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn glass_overlay_tracks_desktop_ui_and_ram_saver() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let sb = std::env::temp_dir().join(format!("mutara-app-glass-test-{nanos}"));
+        fs::create_dir_all(&sb).unwrap();
+
+        let conf = sb.join("desktop-ui.conf");
+        let prof = sb.join("active-profile");
+        let glass_css_file = sb.join("mutara-glass-gtk4.css");
+        fs::write(
+            &glass_css_file,
+            ".mc-sidebar { background-color: rgba(11, 15, 25, 0.80); }\n",
+        )
+        .unwrap();
+
+        std::env::set_var("MUTARA_DESKTOP_UI_CONF", &conf);
+        std::env::set_var("MUTARA_ACTIVE_PROFILE_FILE", &prof);
+        std::env::set_var("MUTARA_GLASS_GTK4_CSS", &glass_css_file);
+
+        // 1. Missing config defaults to Solid (no glass overlay)
+        assert!(resolve_effective_glass_css().is_none());
+
+        // 2. Enabling visual_style=glass under daily profile returns compiled glass CSS
+        fs::write(
+            &conf,
+            "visual_style=glass\nswitcher_mode=live_preview\ntouchpad_gestures=true\n",
+        )
+        .unwrap();
+        fs::write(&prof, "daily\n").unwrap();
+        let css = resolve_effective_glass_css().expect("glass mode must return CSS overlay");
+        assert!(css.contains("rgba(11, 15, 25, 0.80)"));
+
+        // 3. RAM Saver temporarily forces Solid (disables glass CSS without erasing desktop-ui.conf)
+        fs::write(&prof, "ram-saver\n").unwrap();
+        assert!(resolve_effective_glass_css().is_none());
+        assert!(fs::read_to_string(&conf)
+            .unwrap()
+            .contains("visual_style=glass"));
+
+        std::env::remove_var("MUTARA_GLASS_GTK4_CSS");
+        std::env::remove_var("MUTARA_ACTIVE_PROFILE_FILE");
+        std::env::remove_var("MUTARA_DESKTOP_UI_CONF");
+        let _ = fs::remove_dir_all(&sb);
+    }
 }
