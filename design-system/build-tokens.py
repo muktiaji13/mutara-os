@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 from boot_assets import compile_grub, compile_plymouth, rasterize_svg_file
@@ -1054,6 +1056,179 @@ show_app_icon=true
         write_xpm_button(xfwm_dir / f"{kind}-pressed.xpm", kind, act_bg, "#F8FAFC", press_circle)
 
 
+def hex_to_rgb_bytes(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def write_rgba_png(path: Path, w: int, h: int, rows: list[list[tuple[int, int, int, int]]]) -> None:
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)  # filter type 0 (None)
+        for r, g, b, a in rows[y]:
+            raw.extend((r, g, b, a))
+
+    def png_chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), level=9)
+    data = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", idat) + png_chunk(b"IEND", b"")
+    path.write_bytes(data)
+
+
+def write_glass_png_rect(
+    path: Path,
+    w: int,
+    h: int,
+    fill_rgba: tuple[int, int, int, int],
+    top_highlight: tuple[int, int, int, int] | None = None,
+    left_rim: tuple[int, int, int, int] | None = None,
+    right_rim: tuple[int, int, int, int] | None = None,
+    bottom_rim: tuple[int, int, int, int] | None = None,
+) -> None:
+    rows: list[list[tuple[int, int, int, int]]] = []
+    for y in range(h):
+        row: list[tuple[int, int, int, int]] = []
+        for x in range(w):
+            px = fill_rgba
+            if top_highlight and y == 0:
+                px = top_highlight
+            elif bottom_rim and y == h - 1:
+                px = bottom_rim
+            if left_rim and x == 0:
+                px = left_rim
+            elif right_rim and x == w - 1:
+                px = right_rim
+            row.append(px)
+        rows.append(row)
+    write_rgba_png(path, w, h, rows)
+
+
+def write_glass_png_button(
+    path: Path,
+    kind: str,
+    bg_rgba: tuple[int, int, int, int],
+    fg_rgba: tuple[int, int, int, int],
+    top_highlight: tuple[int, int, int, int],
+    circle_rgba: tuple[int, int, int, int] | None = None,
+) -> None:
+    w, h = 28, 30
+    rows = [[bg_rgba for _ in range(w)] for _ in range(h)]
+    for x in range(w):
+        rows[0][x] = top_highlight
+    if circle_rgba:
+        cx, cy = 13.5, 14.5
+        for y in range(1, h):
+            for x in range(w):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= 9.2 ** 2:
+                    rows[y][x] = circle_rgba
+    if kind == "close":
+        for i in range(-4, 5):
+            rows[15 + i][14 + i] = fg_rgba
+            rows[15 + i][14 - i] = fg_rgba
+    elif kind == "maximize":
+        for x in range(10, 19):
+            rows[11][x] = fg_rgba
+            rows[19][x] = fg_rgba
+        for y in range(11, 20):
+            rows[y][10] = fg_rgba
+            rows[y][18] = fg_rgba
+    elif kind == "hide":
+        for x in range(10, 19):
+            rows[18][x] = fg_rgba
+    elif kind == "menu":
+        for r_y in (12, 15, 18):
+            for x in range(10, 19):
+                rows[r_y][x] = fg_rgba
+    write_rgba_png(path, w, h, rows)
+
+
+def compile_xfwm4_glass(xfwm_dir: Path, t: dict) -> None:
+    xfwm_dir.mkdir(parents=True, exist_ok=True)
+    c = t["color"]
+    act_hex = c["bg"]["surface"]
+    inact_hex = c["bg"]["primary"]
+    rim_act_hex = c["border"]["control"]
+    rim_inact_hex = c["border"]["subtle"]
+    fg_act_hex = c["text"]["primary"]
+    fg_inact_hex = c["text"]["secondary"]
+
+    (xfwm_dir / "themerc").write_text(
+        f"""active_text_color={fg_act_hex}
+inactive_text_color={fg_inact_hex}
+title_vertical_offset_active=0
+title_vertical_offset_inactive=0
+button_offset=4
+button_spacing=2
+full_width_title=true
+title_horizontal_offset=8
+show_app_icon=true
+""",
+        encoding="utf-8",
+    )
+
+    act_rgba = (*hex_to_rgb_bytes(act_hex), 184)
+    inact_rgba = (*hex_to_rgb_bytes(inact_hex), 168)
+    spec_act = (148, 163, 184, 96)
+    spec_inact = (148, 163, 184, 54)
+    rim_act_outer = (148, 163, 184, 108)
+    rim_act_inner = (*hex_to_rgb_bytes(rim_act_hex), 196)
+    rim_inact_outer = (100, 116, 139, 76)
+    rim_inact_inner = (*hex_to_rgb_bytes(rim_inact_hex), 168)
+
+    for idx in range(1, 6):
+        write_xpm_rect(xfwm_dir / f"title-{idx}-active.xpm", 8, 30, act_hex, rim_act_hex)
+        write_xpm_rect(xfwm_dir / f"title-{idx}-inactive.xpm", 8, 30, inact_hex, rim_inact_hex)
+        write_glass_png_rect(xfwm_dir / f"title-{idx}-active.png", 8, 30, act_rgba, top_highlight=spec_act)
+        write_glass_png_rect(xfwm_dir / f"title-{idx}-inactive.png", 8, 30, inact_rgba, top_highlight=spec_inact)
+
+    write_xpm_rect(xfwm_dir / "top-left-active.xpm", 6, 30, act_hex, rim_act_hex)
+    write_xpm_rect(xfwm_dir / "top-left-inactive.xpm", 6, 30, inact_hex, rim_inact_hex)
+    write_glass_png_rect(xfwm_dir / "top-left-active.png", 6, 30, act_rgba, top_highlight=spec_act, left_rim=rim_act_outer)
+    write_glass_png_rect(xfwm_dir / "top-left-inactive.png", 6, 30, inact_rgba, top_highlight=spec_inact, left_rim=rim_inact_outer)
+
+    write_xpm_rect(xfwm_dir / "top-right-active.xpm", 6, 30, act_hex, rim_act_hex)
+    write_xpm_rect(xfwm_dir / "top-right-inactive.xpm", 6, 30, inact_hex, rim_inact_hex)
+    write_glass_png_rect(xfwm_dir / "top-right-active.png", 6, 30, act_rgba, top_highlight=spec_act, right_rim=rim_act_outer)
+    write_glass_png_rect(xfwm_dir / "top-right-inactive.png", 6, 30, inact_rgba, top_highlight=spec_inact, right_rim=rim_inact_outer)
+
+    for side in ("left", "right"):
+        write_xpm_rect(xfwm_dir / f"{side}-active.xpm", 2, 16, rim_act_hex)
+        write_xpm_rect(xfwm_dir / f"{side}-inactive.xpm", 2, 16, rim_inact_hex)
+        if side == "left":
+            write_glass_png_rect(xfwm_dir / "left-active.png", 2, 16, rim_act_inner, left_rim=rim_act_outer)
+            write_glass_png_rect(xfwm_dir / "left-inactive.png", 2, 16, rim_inact_inner, left_rim=rim_inact_outer)
+        else:
+            write_glass_png_rect(xfwm_dir / "right-active.png", 2, 16, rim_act_inner, right_rim=rim_act_outer)
+            write_glass_png_rect(xfwm_dir / "right-inactive.png", 2, 16, rim_inact_inner, right_rim=rim_inact_outer)
+
+    for bot in ("bottom", "bottom-left", "bottom-right"):
+        write_xpm_rect(xfwm_dir / f"{bot}-active.xpm", 6, 2, rim_act_hex)
+        write_xpm_rect(xfwm_dir / f"{bot}-inactive.xpm", 6, 2, rim_inact_hex)
+        write_glass_png_rect(xfwm_dir / f"{bot}-active.png", 6, 2, rim_act_inner, bottom_rim=rim_act_outer)
+        write_glass_png_rect(xfwm_dir / f"{bot}-inactive.png", 6, 2, rim_inact_inner, bottom_rim=rim_inact_outer)
+
+    fg_act_rgba = (*hex_to_rgb_bytes(fg_act_hex), 255)
+    fg_inact_rgba = (*hex_to_rgb_bytes(fg_inact_hex), 210)
+    fg_hi_rgba = (248, 250, 252, 255)
+    for kind in ("close", "maximize", "hide", "menu"):
+        hover_hex = c["semantic"]["danger"] if kind == "close" else c["bg"]["hover"]
+        press_hex = c["semantic"]["danger_hover"] if kind == "close" else c["bg"]["active"]
+        write_xpm_button(xfwm_dir / f"{kind}-active.xpm", kind, act_hex, fg_act_hex)
+        write_xpm_button(xfwm_dir / f"{kind}-inactive.xpm", kind, inact_hex, fg_inact_hex)
+        write_xpm_button(xfwm_dir / f"{kind}-prelight.xpm", kind, act_hex, "#F8FAFC", hover_hex)
+        write_xpm_button(xfwm_dir / f"{kind}-pressed.xpm", kind, act_hex, "#F8FAFC", press_hex)
+
+        hover_rgba = (*hex_to_rgb_bytes(hover_hex), 228)
+        press_rgba = (*hex_to_rgb_bytes(press_hex), 240)
+        write_glass_png_button(xfwm_dir / f"{kind}-active.png", kind, act_rgba, fg_act_rgba, spec_act)
+        write_glass_png_button(xfwm_dir / f"{kind}-inactive.png", kind, inact_rgba, fg_inact_rgba, spec_inact)
+        write_glass_png_button(xfwm_dir / f"{kind}-prelight.png", kind, act_rgba, fg_hi_rgba, spec_act, hover_rgba)
+        write_glass_png_button(xfwm_dir / f"{kind}-pressed.png", kind, act_rgba, fg_hi_rgba, spec_act, press_rgba)
+
+
 def compile_icons(icons_dir: Path) -> None:
     for sub in ("apps", "places", "mimetypes", "devices", "actions", "status"):
         (icons_dir / "scalable" / sub).mkdir(parents=True, exist_ok=True)
@@ -1112,6 +1287,7 @@ MaxSize=64
     shutil.copyfile(ICONS_SRC / "mutara-app-center.svg", icons_dir / "scalable/apps/org.mutara.AppCenter.svg")
     shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/mutara-remote.svg")
     shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/org.mutara.Remote.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-launchpad.svg", icons_dir / "scalable/apps/mutara-launchpad.svg")
     shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
     shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.kde.dolphin.svg")
     shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
@@ -1140,14 +1316,16 @@ def build_qt5_qss(t: dict, glass: bool = False) -> str:
     c = t["color"]
     r = t["radius"]
     ver = t["meta"]["version"]
-    surface_bg = "rgba(17, 24, 39, 0.90)" if glass else c["bg"]["surface"]
-    menu_bg = "rgba(17, 24, 39, 0.94)" if glass else c["bg"]["surface"]
-    surface_border = "rgba(148, 163, 184, 0.20)" if glass else c["border"]["subtle"]
+    win_bg = "rgba(17, 24, 39, 0.78)" if glass else c["bg"]["surface"]
+    surface_bg = "rgba(17, 24, 39, 0.72)" if glass else c["bg"]["surface"]
+    view_bg = "rgba(11, 15, 25, 0.82)" if glass else c["bg"]["primary"]
+    menu_bg = "rgba(17, 24, 39, 0.76)" if glass else c["bg"]["surface"]
+    surface_border = "rgba(148, 163, 184, 0.24)" if glass else c["border"]["subtle"]
     mode_name = "Frosted Glass" if glass else "Solid Slate"
     return f"""/* MutaraOS Qt5 / KDE Dolphin Stylesheet ({mode_name}) — tokens.json v{ver} */
 QMainWindow,
 QDialog {{
-    background-color: {c['bg']['surface']};
+    background-color: {win_bg};
     color: {c['text']['primary']};
 }}
 
@@ -1337,7 +1515,7 @@ QAbstractItemView,
 QListView,
 QTreeView,
 QTableView {{
-    background-color: {c['bg']['primary']};
+    background-color: {view_bg};
     alternate-background-color: #0F1522;
     color: {c['text']['primary']};
     border: none;
@@ -1711,36 +1889,40 @@ def build_glass_gtk3_css(t: dict) -> str:
     return f"""/* MutaraOS Optional Frosted Glass Overlay (GTK3 / XFCE Shells) */
 .xfce4-panel,
 .xfce4-panel.background {{
-  background-color: rgba(11, 15, 25, 0.80);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  background-color: rgba(11, 15, 25, 0.58);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
 }}
 
 .xfce4-panel menu,
 window.popup menu,
 menu,
+.menu,
+.context-menu,
 .csd menu,
 popover,
 popover.background {{
-  background-color: rgba(17, 24, 39, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(17, 24, 39, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   border-radius: {r['lg']}px;
 }}
 
-#whiskermenu-window {{
-  background-color: rgba(11, 15, 25, 0.84);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: {r['lg']}px;
+#whiskermenu-window,
+#whiskermenu-window.background {{
+  background-color: rgba(11, 15, 25, 0.66);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: {r['xl']}px;
 }}
 
 #whiskermenu-window scrolledwindow,
 #whiskermenu-window treeview,
-#whiskermenu-window iconview {{
-  background-color: rgba(17, 24, 39, 0.72);
+#whiskermenu-window iconview,
+#whiskermenu-window entry {{
+  background-color: rgba(24, 34, 53, 0.50);
 }}
 
 #XfceNotifyWindow {{
-  background-color: rgba(11, 15, 25, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background-color: rgba(17, 24, 39, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   border-radius: {r['lg']}px;
 }}
 """
@@ -1755,50 +1937,243 @@ window.mutara-appcenter-window {{
 }}
 
 .mutara-sidebar {{
-  background-color: rgba(17, 24, 39, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(17, 24, 39, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }}
 
 .mc-sidebar {{
-  background-color: rgba(11, 15, 25, 0.80);
-  border-right: 1px solid rgba(148, 163, 184, 0.20);
+  background-color: rgba(11, 15, 25, 0.64);
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
 }}
 
 .mc-topbar {{
-  background-color: rgba(17, 24, 39, 0.84);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.68);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }}
 
 .mutara-canvas {{
-  background-color: rgba(11, 15, 25, 0.94);
+  background-color: rgba(11, 15, 25, 0.78);
 }}
 
 .mc-workspace {{
-  background-color: rgba(17, 24, 39, 0.94);
+  background-color: rgba(17, 24, 39, 0.78);
 }}
 
 .surface-card,
 .surface-panel,
 .st-card,
 .st-action-bar {{
-  background-color: rgba(17, 24, 39, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(17, 24, 39, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }}
 
 .mc-card,
 .mc-modal-card {{
-  background-color: rgba(24, 34, 53, 0.86);
-  border-color: rgba(148, 163, 184, 0.18);
+  background-color: rgba(24, 34, 53, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
 }}
 
 popover.background > contents,
 window.dialog,
 dialog > box {{
-  background-color: rgba(17, 24, 39, 0.90);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background-color: rgba(17, 24, 39, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: {r['lg']}px;
 }}
 """
+
+
+def compile_picom_configs(xdg_mutara_dir: Path) -> None:
+    xdg_mutara_dir.mkdir(parents=True, exist_ok=True)
+    (xdg_mutara_dir / "picom-glass-glx.conf").write_text(
+        """# MutaraOS Frosted Glass Compositor Profile (GLX + Dual-Kawase Blur + 12px Rounded Borders)
+backend = "glx";
+vsync = true;
+glx-no-stencil = true;
+glx-no-rebind-pixmap = true;
+use-damage = true;
+
+corner-radius = 12;
+round-borders = 1;
+frame-opacity = 0.74;
+
+rounded-corners-exclude = [
+  "window_type = 'dock'",
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_NET_WM_STATE@:32a *= '_NET_WM_STATE_FULLSCREEN'"
+];
+
+blur: {
+  method = "dual_kawase";
+  strength = 6;
+  background = true;
+  background-frame = true;
+  background-fixed = false;
+};
+
+blur-background-exclude = [
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Xfce4-screenshooter'",
+  "class_g = 'Mutara-osd'"
+];
+
+shadow = true;
+shadow-radius = 16;
+shadow-opacity = 0.28;
+shadow-offset-x = -14;
+shadow-offset-y = -10;
+shadow-exclude = [
+  "window_type = 'dock'",
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_GTK_FRAME_EXTENTS@:c"
+];
+
+fading = false;
+detect-rounded-corners = true;
+detect-client-opacity = true;
+detect-transient = true;
+wintypes: {
+  tooltip = { fade = false; shadow = false; opacity = 0.94; focus = true; full-shadow = false; };
+  dock = { shadow = false; clip-shadow-above = true; };
+  dnd = { shadow = false; };
+  popup_menu = { opacity = 1.0; shadow = true; };
+  dropdown_menu = { opacity = 1.0; shadow = true; };
+};
+""",
+        encoding="utf-8",
+    )
+
+    (xdg_mutara_dir / "picom-glass-xrender.conf").write_text(
+        """# MutaraOS Frosted Glass Compositor Profile (Safe XRender Software Fallback)
+backend = "xrender";
+vsync = false;
+use-damage = true;
+
+corner-radius = 12;
+frame-opacity = 0.82;
+
+rounded-corners-exclude = [
+  "window_type = 'dock'",
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_NET_WM_STATE@:32a *= '_NET_WM_STATE_FULLSCREEN'"
+];
+
+shadow = false;
+fading = false;
+detect-rounded-corners = true;
+detect-client-opacity = true;
+detect-transient = true;
+""",
+        encoding="utf-8",
+    )
+
+
+def compile_kitty_config(kitty_dir: Path, t: dict) -> None:
+    kitty_dir.mkdir(parents=True, exist_ok=True)
+    c = t["color"]
+    ansi = c["terminal_ansi"]
+    ansi_lines = "\n".join(f"color{i} {ansi[i]}" for i in range(16))
+    (kitty_dir / "kitty.conf").write_text(
+        f"""# MutaraOS Primary Terminal Configuration (compiled from design-system/tokens.json v{t['meta']['version']})
+font_family {t['typography']['font_mono']}
+bold_font auto
+italic_font auto
+bold_italic_font auto
+font_size 10.5
+
+cursor {c['accent']['primary_hover']}
+cursor_text_color {c['bg']['primary']}
+cursor_shape beam
+
+scrollback_lines 6000
+wheel_scroll_multiplier 4.0
+
+enable_audio_bell no
+visual_bell_duration 0.0
+confirm_os_window_close 0
+remember_window_size no
+initial_window_width 104c
+initial_window_height 28c
+window_padding_width 10
+placement_strategy top-left
+
+foreground {c['text']['primary']}
+background {c['bg']['primary']}
+selection_foreground {c['text']['on_accent']}
+selection_background {c['accent']['primary']}
+url_color {c['accent']['secondary']}
+
+{ansi_lines}
+
+dynamic_background_opacity yes
+background_opacity 1.0
+include mutara-glass-active.conf
+""",
+        encoding="utf-8",
+    )
+    (kitty_dir / "mutara-glass-active.conf").write_text(
+        "# Managed live by mutara-profile sync-ui (0.74 in Frosted Glass, 1.0 in Solid Slate / RAM Saver)\n"
+        "background_opacity 1.0\n",
+        encoding="utf-8",
+    )
+
+
+def compile_plank_themes(plank_themes_dir: Path) -> None:
+    glass_dir = plank_themes_dir / "Mutara-MacGlass"
+    solid_dir = plank_themes_dir / "Mutara-MacSolid"
+    glass_dir.mkdir(parents=True, exist_ok=True)
+    solid_dir.mkdir(parents=True, exist_ok=True)
+
+    common_body = """[PlankTheme]
+TopRoundness=14
+BottomRoundness=14
+LineWidth=1
+OuterStrokeColor=148;;163;;184;;76
+FillStartColor={fill}
+FillEndColor={fill}
+InnerStrokeColor=241;;245;;249;;28
+
+[PlankDockTheme]
+HorizPadding=6
+TopPadding=4
+BottomPadding=4
+ItemPadding=4
+IndicatorSize=5
+IconShadowSize=0
+UrgentBounceHeight=1.4
+LaunchBounceHeight=0.55
+FadeOpacity=1
+ClickTime=250
+UrgentBounceTime=500
+LaunchBounceTime=500
+ActiveTime=250
+SlideTime=250
+FadeTime=200
+HideTime=200
+ItemMoveTime=300
+AutoPinning=true
+OuterStrokeRgba=148;;163;;184;;76
+StrokeRgba=148;;163;;184;;76
+FillRgba={fill}
+IndicatorRgba=59;;130;;246;;245
+UrgentHueShift=0
+Roundness=14
+"""
+    (glass_dir / "dock.theme").write_text(
+        common_body.format(fill="17;;24;;39;;168"),
+        encoding="utf-8",
+    )
+    (solid_dir / "dock.theme").write_text(
+        common_body.format(fill="17;;24;;39;;245"),
+        encoding="utf-8",
+    )
 
 
 def compile_all(out_dir: Path) -> None:
@@ -1841,8 +2216,35 @@ ButtonLayout=:minimize,maximize,close
     (theme_root / "gtk-4.0/gtk.css").write_text(gtk4_css, encoding="utf-8")
 
     compile_xfwm4(theme_root / "xfwm4", tokens)
+
+    glass_theme_root = out_dir / "usr/share/themes/Mutara-Glass"
+    (glass_theme_root / "gtk-3.0").mkdir(parents=True, exist_ok=True)
+    (glass_theme_root / "gtk-4.0").mkdir(parents=True, exist_ok=True)
+    (glass_theme_root / "index.theme").write_text(
+        """[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Mutara-Glass
+Comment=MutaraOS Frosted Glass & Rounded Window Border Theme
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Mutara-Glass
+MetacityTheme=Mutara-Glass
+IconTheme=Mutara-Icons
+CursorTheme=Adwaita
+ButtonLayout=:minimize,maximize,close
+""",
+        encoding="utf-8",
+    )
+    (glass_theme_root / "gtk-3.0/gtk.css").write_text(gtk3_css + "\n" + glass_gtk3_css, encoding="utf-8")
+    (glass_theme_root / "gtk-4.0/gtk.css").write_text(gtk4_css + "\n" + glass_gtk4_css, encoding="utf-8")
+    compile_xfwm4_glass(glass_theme_root / "xfwm4", tokens)
+
     compile_icons(out_dir / "usr/share/icons/Mutara-Icons")
     compile_qt5ct_assets(out_dir / "usr/share/qt5ct", tokens)
+    compile_picom_configs(out_dir / "etc/xdg/mutara")
+    compile_kitty_config(out_dir / "etc/skel/.config/kitty", tokens)
+    compile_plank_themes(out_dir / "usr/share/plank/themes")
 
     bg_dir = out_dir / "usr/share/backgrounds/mutara"
     render_svg_png(ICONS_SRC / "wallpaper/mutara-slate.svg", bg_dir / "mutara-slate-1080p.png", 1920, 1080)

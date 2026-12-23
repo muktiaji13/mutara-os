@@ -93,8 +93,16 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/themes/Mutara-Dark/xfwm4/themerc",
                 "usr/share/themes/Mutara-Dark/xfwm4/close-active.xpm",
                 "usr/share/themes/Mutara-Dark/xfwm4/title-1-active.xpm",
+                "usr/share/themes/Mutara-Glass/index.theme",
+                "usr/share/themes/Mutara-Glass/gtk-3.0/gtk.css",
+                "usr/share/themes/Mutara-Glass/gtk-4.0/gtk.css",
+                "usr/share/themes/Mutara-Glass/xfwm4/themerc",
+                "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.xpm",
+                "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.png",
+                "usr/share/themes/Mutara-Glass/xfwm4/left-active.png",
                 "usr/share/icons/Mutara-Icons/index.theme",
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/mutara-launchpad.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.FileManager.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/inode-directory.svg",
@@ -145,6 +153,12 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "etc/skel/.config/gtk-4.0/settings.ini",
                 "etc/skel/.config/gtk-4.0/gtk.css",
                 "etc/skel/.config/gtk-4.0/mutara-glass-active.css",
+                "etc/skel/.config/kitty/kitty.conf",
+                "etc/skel/.config/kitty/mutara-glass-active.conf",
+                "etc/xdg/mutara/picom-glass-glx.conf",
+                "etc/xdg/mutara/picom-glass-xrender.conf",
+                "usr/share/plank/themes/Mutara-MacGlass/dock.theme",
+                "usr/share/plank/themes/Mutara-MacSolid/dock.theme",
                 "etc/skel/.config/xfce4/terminal/terminalrc",
                 "etc/calamares/branding/mutara/branding.desc",
                 "etc/calamares/branding/mutara/stylesheet.qss",
@@ -287,7 +301,16 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 self.assertNotIn("filter: blur(", css_text, f"Forbidden filter blur in {gtk_rel}")
 
             glass_gtk3_txt = (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk3.css").read_text(encoding="utf-8")
-            for sel in (".xfce4-panel", "#whiskermenu-window", "#XfceNotifyWindow", "rgba(11, 15, 25,"):
+            for sel in (
+                ".xfce4-panel",
+                "#whiskermenu-window",
+                "#whiskermenu-window entry",
+                "#XfceNotifyWindow",
+                "rgba(11, 15, 25, 0.58)",
+                "rgba(11, 15, 25, 0.66)",
+                "rgba(24, 34, 53, 0.50)",
+                "rgba(17, 24, 39, 0.72)",
+            ):
                 self.assertIn(sel, glass_gtk3_txt)
 
             glass_gtk4_txt = (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk4.css").read_text(encoding="utf-8")
@@ -302,10 +325,54 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 ".mc-workspace",
                 ".mc-card",
                 "popover.background > contents",
-                "rgba(11, 15, 25, 0.94)",
-                "rgba(17, 24, 39, 0.94)",
+                "rgba(17, 24, 39, 0.64)",
+                "rgba(11, 15, 25, 0.64)",
+                "rgba(17, 24, 39, 0.68)",
+                "rgba(11, 15, 25, 0.78)",
+                "rgba(17, 24, 39, 0.78)",
+                "rgba(17, 24, 39, 0.72)",
+                "rgba(24, 34, 53, 0.72)",
             ):
                 self.assertIn(sel, glass_gtk4_txt)
+
+            picom_glx = (out_dir / "etc/xdg/mutara/picom-glass-glx.conf").read_text(encoding="utf-8")
+            for p_needle in (
+                'backend = "glx";',
+                "corner-radius = 12;",
+                "round-borders = 1;",
+                "frame-opacity = 0.74;",
+                'method = "dual_kawase";',
+                "strength = 6;",
+                "window_type = 'dock'",
+                "class_g = 'Plank'",
+                "class_g = 'Mutara-osd'",
+            ):
+                self.assertIn(p_needle, picom_glx)
+
+            picom_xr = (out_dir / "etc/xdg/mutara/picom-glass-xrender.conf").read_text(encoding="utf-8")
+            for px_needle in ('backend = "xrender";', "corner-radius = 12;", "frame-opacity = 0.82;"):
+                self.assertIn(px_needle, picom_xr)
+
+            kitty_conf = (out_dir / "etc/skel/.config/kitty/kitty.conf").read_text(encoding="utf-8")
+            for k_needle in (
+                "font_family JetBrains Mono",
+                "background #0B0F19",
+                "foreground #F1F5F9",
+                "dynamic_background_opacity yes",
+                "include mutara-glass-active.conf",
+            ):
+                self.assertIn(k_needle, kitty_conf)
+            kitty_glass = (out_dir / "etc/skel/.config/kitty/mutara-glass-active.conf").read_text(encoding="utf-8")
+            self.assertEqual(kitty_glass.strip().splitlines()[-1], "background_opacity 1.0")
+
+            plank_glass = (out_dir / "usr/share/plank/themes/Mutara-MacGlass/dock.theme").read_text(encoding="utf-8")
+            self.assertIn("Roundness=14", plank_glass)
+            self.assertIn("FillRgba=17;;24;;39;;168", plank_glass)
+            plank_solid = (out_dir / "usr/share/plank/themes/Mutara-MacSolid/dock.theme").read_text(encoding="utf-8")
+            self.assertIn("FillRgba=17;;24;;39;;245", plank_solid)
+
+            glass_png_hdr = (out_dir / "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.png").read_bytes()[:8]
+            self.assertEqual(glass_png_hdr, b"\x89PNG\r\n\x1a\n")
 
             skel3_css = (out_dir / "etc/skel/.config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn('@import url("mutara-glass-active.css");', skel3_css)
@@ -321,7 +388,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
             )
 
             for p in list(out_dir.rglob("*")) + list((REPO_ROOT / "design-system").rglob("*")):
-                if p.is_file() and p.suffix in {".css", ".svg", ".qss", ".desc", ".theme", ".json", ".xpm"}:
+                if p.is_file() and p.suffix in {".css", ".svg", ".qss", ".desc", ".theme", ".json", ".xpm", ".conf"}:
                     txt = p.read_text(encoding="utf-8")
                     self.assertIsNone(
                         EMOJI_RE.search(txt), f"Forbidden emoji character found in {p}"

@@ -56,6 +56,22 @@ def build_remote_svg(accent_primary: str, accent_hover: str, accent_cyan: str, b
 """
 
 
+def build_launchpad_svg(accent_primary: str, accent_hover: str, accent_cyan: str, bg_elevated: str) -> str:
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="{bg_elevated}" stroke="{accent_hover}" stroke-width="1.5" stroke-opacity="0.45"/>
+  <rect x="14" y="14" width="9" height="9" rx="2.5" fill="{accent_primary}"/>
+  <rect x="27.5" y="14" width="9" height="9" rx="2.5" fill="{accent_cyan}"/>
+  <rect x="41" y="14" width="9" height="9" rx="2.5" fill="#F1F5F9" fill-opacity="0.88"/>
+  <rect x="14" y="27.5" width="9" height="9" rx="2.5" fill="{accent_hover}"/>
+  <rect x="27.5" y="27.5" width="9" height="9" rx="2.5" fill="#F1F5F9" fill-opacity="0.92"/>
+  <rect x="41" y="27.5" width="9" height="9" rx="2.5" fill="{accent_primary}"/>
+  <rect x="14" y="41" width="9" height="9" rx="2.5" fill="#94A3B8"/>
+  <rect x="27.5" y="41" width="9" height="9" rx="2.5" fill="{accent_hover}"/>
+  <rect x="41" y="41" width="9" height="9" rx="2.5" fill="{accent_cyan}"/>
+</svg>
+"""
+
+
 def build_folder_svg(bg_elevated: str, bg_hover: str, border_ctrl: str, accent: str, glyph_d: str = "") -> str:
     glyph = ""
     if glyph_d:
@@ -247,6 +263,10 @@ def materialize_source_svgs() -> None:
     )
     (ICONS_SRC / "mutara-remote.svg").write_text(
         build_remote_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
+        encoding="utf-8",
+    )
+    (ICONS_SRC / "mutara-launchpad.svg").write_text(
+        build_launchpad_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
         encoding="utf-8",
     )
 
