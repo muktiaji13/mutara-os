@@ -38,7 +38,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
     def test_tokens_schema_and_wcag_contrast(self) -> None:
         self.assertTrue(TOKENS_PATH.is_file(), f"Missing {TOKENS_PATH}")
         data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(data["meta"]["version"], "0.3.0")
+        self.assertEqual(data["meta"]["version"], "0.4.0")
 
         colors = data["color"]
         self.assertEqual(colors["bg"]["primary"], "#0B0F19")
@@ -97,8 +97,43 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.FileManager.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/inode-directory.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-home.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-desktop.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-documents.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-download.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-music.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-pictures.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-videos.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder-code.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-templates.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-publicshare.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-trash.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-trash-full.svg",
+                "usr/share/icons/Mutara-Icons/scalable/devices/drive-harddisk.svg",
+                "usr/share/icons/Mutara-Icons/scalable/devices/drive-removable-media.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/text-plain.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/text-markdown.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-x-shellscript.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-pdf.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-zip.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/image-x-generic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/audio-x-generic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/video-x-generic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-vnd.android.package-archive.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-x-ms-dos-executable.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-x-deb.svg",
+                "usr/share/icons/Mutara-Icons/scalable/mimetypes/application-x-cd-image.svg",
                 "usr/share/icons/Mutara-Icons/scalable/actions/system-search-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/object-select-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/pan-end-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/network-wireless-signal-excellent-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/folder-new-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/view-list-details-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/actions/view-split-left-right-symbolic.svg",
+                "usr/share/qt5ct/colors/Mutara-Slate-Dark.conf",
+                "usr/share/qt5ct/qss/mutara-slate-dark.qss",
+                "usr/share/qt5ct/qss/mutara-glass-dark.qss",
                 "usr/share/backgrounds/mutara/mutara-slate-1080p.png",
                 "usr/share/backgrounds/mutara/mutara-slate-768p.png",
                 "etc/gtk-3.0/settings.ini",
@@ -145,13 +180,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
             self.assertNotIn("pcie_aspm=off", grub_cfg)
             self.assertIn("modprobe.blacklist=rtw88_8821ce,rtw88_pci", grub_cfg)
             self.assertIn("mutara_autologin=1", grub_cfg)
-            self.assertIn("MutaraOS 0.3.0", grub_cfg)
+            self.assertIn("MutaraOS 0.4.0", grub_cfg)
 
             cal_desc = (out_dir / "etc/calamares/branding/mutara/branding.desc").read_text(encoding="utf-8")
             self.assertIn("sidebarBackground:", cal_desc)
             self.assertIn("sidebarText:", cal_desc)
             self.assertIn("sidebarTextSelect:", cal_desc)
-            self.assertIn("MutaraOS 0.3.0 LTS (Slate)", cal_desc)
+            self.assertIn("MutaraOS 0.4.0 LTS (Slate)", cal_desc)
             cal_qss = (out_dir / "etc/calamares/branding/mutara/stylesheet.qss").read_text(encoding="utf-8")
             self.assertIn("#sidebarApp", cal_qss)
 
@@ -197,6 +232,35 @@ class MutaraDesignSystemTests(unittest.TestCase):
             self.assertIn("button.mutara-flat-close:focus-visible", gtk4_css_txt)
             self.assertIn("gridview > child", gtk4_css_txt)
             self.assertNotIn("gridview child:selected .bx-icon-card", gtk4_css_txt)
+
+            # v0.4.0: GTK3 menu checkmarks/radios/disabled headers & Dolphin Qt5 Slate QSS
+            for gtk3_menu_rule in (
+                "menuitem check",
+                "menuitem radio",
+                "menuitem:disabled",
+                "menuitem arrow",
+                '-gtk-icontheme("object-select-symbolic")',
+            ):
+                self.assertIn(gtk3_menu_rule, gtk3_css_txt)
+
+            dolphin_qss = (out_dir / "usr/share/qt5ct/qss/mutara-slate-dark.qss").read_text(encoding="utf-8")
+            for qss_needle in (
+                "QToolBar",
+                "QTabBar::tab:selected",
+                "#3B82F6",
+                "QAbstractItemView",
+                "QScrollBar:vertical",
+                "QMenu",
+                "#0B0F19",
+            ):
+                self.assertIn(qss_needle, dolphin_qss)
+            dolphin_glass_qss = (out_dir / "usr/share/qt5ct/qss/mutara-glass-dark.qss").read_text(encoding="utf-8")
+            self.assertIn("rgba(17, 24, 39,", dolphin_glass_qss)
+
+            icon_idx_txt = (out_dir / "usr/share/icons/Mutara-Icons/index.theme").read_text(encoding="utf-8")
+            self.assertIn("Inherits=Papirus-Dark,Adwaita,hicolor", icon_idx_txt)
+            self.assertIn("scalable/mimetypes", icon_idx_txt)
+            self.assertIn("scalable/devices", icon_idx_txt)
 
             # GRUB theme.txt item_font must match embedded PFF2NAME in mutara_14.pf2
             pf2_bytes = (out_dir / "boot/grub/themes/mutara/mutara_14.pf2").read_bytes()

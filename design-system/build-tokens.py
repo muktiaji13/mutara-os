@@ -415,27 +415,53 @@ combobox button.combo {{
 }}
 
 checkbutton check,
-radiobutton radio {{
+menuitem check,
+radiobutton radio,
+menuitem radio {{
   background-image: none;
   background-color: @bg_primary;
   border: 1px solid @border_control;
   min-width: 16px;
   min-height: 16px;
+  -gtk-icon-source: none;
 }}
 
-checkbutton check {{
+menuitem check,
+menuitem radio {{
+  margin-right: 6px;
+}}
+
+checkbutton check,
+menuitem check {{
   border-radius: {r['sm']}px;
 }}
 
-radiobutton radio {{
+radiobutton radio,
+menuitem radio {{
   border-radius: 99px;
 }}
 
 checkbutton check:checked,
-radiobutton radio:checked {{
+menuitem check:checked {{
   background-color: @accent_primary;
   border-color: @accent_primary_hover;
   color: @fg_on_accent;
+  -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+}}
+
+radiobutton radio:checked,
+menuitem radio:checked {{
+  background-color: @accent_primary;
+  border-color: @accent_primary_hover;
+  color: @fg_on_accent;
+  -gtk-icon-source: -gtk-icontheme("radio-checked-symbolic");
+}}
+
+menuitem:hover check:checked,
+menuitem:hover radio:checked {{
+  background-color: @fg_on_accent;
+  border-color: @fg_on_accent;
+  color: @accent_primary;
 }}
 
 switch {{
@@ -556,6 +582,32 @@ menuitem {{
 menuitem:hover {{
   background-color: @accent_primary;
   color: @fg_on_accent;
+}}
+
+menuitem:disabled,
+menuitem:disabled:hover {{
+  background-color: transparent;
+  color: @fg_disabled;
+}}
+
+menuitem arrow {{
+  min-width: 14px;
+  min-height: 14px;
+  margin-left: 6px;
+  color: @fg_secondary;
+  -gtk-icon-source: -gtk-icontheme("pan-end-symbolic");
+}}
+
+menuitem arrow:dir(rtl) {{
+  -gtk-icon-source: -gtk-icontheme("pan-start-symbolic");
+}}
+
+menuitem:hover arrow {{
+  color: @fg_on_accent;
+}}
+
+menuitem:disabled arrow {{
+  color: @fg_disabled;
 }}
 
 separator {{
@@ -1003,7 +1055,7 @@ show_app_icon=true
 
 
 def compile_icons(icons_dir: Path) -> None:
-    for sub in ("apps", "places", "actions", "status"):
+    for sub in ("apps", "places", "mimetypes", "devices", "actions", "status"):
         (icons_dir / "scalable" / sub).mkdir(parents=True, exist_ok=True)
 
     (icons_dir / "index.theme").write_text(
@@ -1011,7 +1063,7 @@ def compile_icons(icons_dir: Path) -> None:
 Name=Mutara-Icons
 Comment=MutaraOS Unified Pure-Vector SVG Icon Theme
 Inherits=Papirus-Dark,Adwaita,hicolor
-Directories=scalable/apps,scalable/places,scalable/actions,scalable/status
+Directories=scalable/apps,scalable/places,scalable/mimetypes,scalable/devices,scalable/actions,scalable/status
 
 [scalable/apps]
 Size=48
@@ -1020,6 +1072,18 @@ MinSize=16
 MaxSize=256
 
 [scalable/places]
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/mimetypes]
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/devices]
 Size=64
 Type=Scalable
 MinSize=16
@@ -1044,16 +1108,441 @@ MaxSize=64
     shutil.copyfile(ICONS_SRC / "mutara-logo.svg", icons_dir / "scalable/apps/distributor-logo.svg")
     shutil.copyfile(ICONS_SRC / "mutara-control-center.svg", icons_dir / "scalable/apps/mutara-control-center.svg")
     shutil.copyfile(ICONS_SRC / "mutara-control-center.svg", icons_dir / "scalable/apps/org.mutara.ControlCenter.svg")
-    shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
-    shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-app-center.svg", icons_dir / "scalable/apps/mutara-app-center.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-app-center.svg", icons_dir / "scalable/apps/org.mutara.AppCenter.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/mutara-remote.svg")
+    shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/org.mutara.Remote.svg")
+    shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
+    shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.kde.dolphin.svg")
+    shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
 
-    for place_svg in ("folder.svg", "folder-code.svg", "folder-documents.svg", "folder-download.svg", "user-home.svg"):
-        shutil.copyfile(ICONS_SRC / place_svg, icons_dir / "scalable/places" / place_svg)
-    shutil.copyfile(ICONS_SRC / "folder.svg", icons_dir / "scalable/places/inode-directory.svg")
+    for place_file in (ICONS_SRC / "places").glob("*.svg"):
+        shutil.copyfile(place_file, icons_dir / "scalable/places" / place_file.name)
+
+    for mime_file in (ICONS_SRC / "mimetypes").glob("*.svg"):
+        shutil.copyfile(mime_file, icons_dir / "scalable/mimetypes" / mime_file.name)
+
+    for dev_file in (ICONS_SRC / "devices").glob("*.svg"):
+        shutil.copyfile(dev_file, icons_dir / "scalable/devices" / dev_file.name)
 
     for sym_file in (ICONS_SRC / "symbolic").glob("*.svg"):
         shutil.copyfile(sym_file, icons_dir / "scalable/actions" / sym_file.name)
         shutil.copyfile(sym_file, icons_dir / "scalable/status" / sym_file.name)
+        # Also expose non-symbolic action/status aliases for KDE KIconLoader toolbar lookups
+        if sym_file.name.endswith("-symbolic.svg"):
+            base_name = sym_file.name[: -len("-symbolic.svg")] + ".svg"
+            if not base_name.startswith("mutara-"):
+                shutil.copyfile(sym_file, icons_dir / "scalable/actions" / base_name)
+                shutil.copyfile(sym_file, icons_dir / "scalable/status" / base_name)
+
+
+def build_qt5_qss(t: dict, glass: bool = False) -> str:
+    c = t["color"]
+    r = t["radius"]
+    ver = t["meta"]["version"]
+    surface_bg = "rgba(17, 24, 39, 0.90)" if glass else c["bg"]["surface"]
+    menu_bg = "rgba(17, 24, 39, 0.94)" if glass else c["bg"]["surface"]
+    surface_border = "rgba(148, 163, 184, 0.20)" if glass else c["border"]["subtle"]
+    mode_name = "Frosted Glass" if glass else "Solid Slate"
+    return f"""/* MutaraOS Qt5 / KDE Dolphin Stylesheet ({mode_name}) — tokens.json v{ver} */
+QMainWindow,
+QDialog {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['primary']};
+}}
+
+QWidget {{
+    color: {c['text']['primary']};
+    selection-background-color: {c['accent']['primary']};
+    selection-color: {c['text']['on_accent']};
+}}
+
+QToolBar {{
+    background-color: {surface_bg};
+    border: none;
+    border-bottom: 1px solid {surface_border};
+    spacing: 6px;
+    padding: 5px 8px;
+}}
+
+QToolBar::handle,
+QToolBar::separator {{
+    background-color: {c['border']['subtle']};
+    width: 1px;
+    height: 18px;
+    margin: 4px 4px;
+}}
+
+QToolBar QToolButton {{
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['md']}px;
+    min-height: 28px;
+    min-width: 28px;
+    padding: 2px 10px;
+}}
+
+QToolBar QToolButton:hover {{
+    background-color: {c['bg']['hover']};
+    border-color: {c['text']['secondary']};
+}}
+
+QToolBar QToolButton:pressed,
+QToolBar QToolButton:checked {{
+    background-color: {c['bg']['active']};
+    border-color: {c['accent']['primary_hover']};
+    color: {c['text']['on_accent']};
+}}
+
+QToolBar QToolButton:disabled {{
+    background-color: {c['bg']['surface']};
+    border-color: {c['border']['subtle']};
+    color: {c['text']['disabled']};
+}}
+
+KUrlNavigator {{
+    background-color: {c['bg']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['md']}px;
+    min-height: 30px;
+    padding: 1px 4px;
+}}
+
+KUrlNavigator QToolButton,
+KUrlNavigator QPushButton {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: {r['sm']}px;
+    color: {c['text']['primary']};
+    min-height: 24px;
+    min-width: 18px;
+    padding: 1px 6px;
+}}
+
+KUrlNavigator QToolButton:hover,
+KUrlNavigator QPushButton:hover {{
+    background-color: {c['bg']['hover']};
+    border-color: transparent;
+    color: {c['text']['on_accent']};
+}}
+
+QPushButton {{
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['md']}px;
+    min-height: 28px;
+    padding: 2px 14px;
+}}
+
+QPushButton:hover {{
+    background-color: {c['bg']['hover']};
+    border-color: {c['accent']['primary_hover']};
+}}
+
+QPushButton:pressed,
+QPushButton:checked {{
+    background-color: {c['bg']['active']};
+    border-color: {c['accent']['primary_hover']};
+}}
+
+QPushButton:disabled {{
+    background-color: {c['bg']['surface']};
+    border-color: {c['border']['subtle']};
+    color: {c['text']['disabled']};
+}}
+
+QLineEdit,
+QComboBox,
+QAbstractSpinBox {{
+    background-color: {c['bg']['primary']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['md']}px;
+    min-height: 28px;
+    padding: 2px 10px;
+    selection-background-color: {c['accent']['primary']};
+    selection-color: {c['text']['on_accent']};
+}}
+
+QLineEdit:focus,
+QComboBox:focus,
+QAbstractSpinBox:focus {{
+    border: 1px solid {c['accent']['primary_hover']};
+}}
+
+QTabWidget::pane {{
+    border: none;
+    background-color: {c['bg']['primary']};
+}}
+
+QTabBar {{
+    background-color: {surface_bg};
+    qproperty-drawBase: 0;
+}}
+
+QTabBar::tab {{
+    background-color: transparent;
+    color: {c['text']['secondary']};
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 6px 14px;
+    margin-right: 2px;
+}}
+
+QTabBar::tab:hover {{
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['primary']};
+    border-top-left-radius: {r['md']}px;
+    border-top-right-radius: {r['md']}px;
+}}
+
+QTabBar::tab:selected {{
+    background-color: {c['bg']['primary']};
+    color: {c['text']['primary']};
+    border-bottom: 2px solid {c['accent']['primary_hover']};
+    border-top-left-radius: {r['md']}px;
+    border-top-right-radius: {r['md']}px;
+}}
+
+QDockWidget {{
+    background-color: {surface_bg};
+    color: {c['text']['secondary']};
+}}
+
+QDockWidget::title {{
+    background-color: {surface_bg};
+    color: {c['text']['secondary']};
+    padding: 6px 10px;
+    border-bottom: 1px solid {surface_border};
+}}
+
+QDockWidget > QWidget,
+PlacesPanel,
+QDockWidget KItemListContainer,
+QDockWidget QAbstractScrollArea,
+QDockWidget QListView,
+QDockWidget QTreeView {{
+    background-color: {surface_bg};
+    color: {c['text']['primary']};
+    border: none;
+}}
+
+DolphinViewContainer,
+DolphinView,
+DolphinView KItemListContainer,
+DolphinView QAbstractScrollArea,
+QAbstractItemView,
+QListView,
+QTreeView,
+QTableView {{
+    background-color: {c['bg']['primary']};
+    alternate-background-color: #0F1522;
+    color: {c['text']['primary']};
+    border: none;
+    outline: none;
+}}
+
+QAbstractItemView::item,
+QListView::item,
+QTreeView::item {{
+    border: 1px solid transparent;
+    border-radius: {r['md']}px;
+    padding: 4px 6px;
+    margin: 1px 2px;
+}}
+
+QAbstractItemView::item:hover,
+QListView::item:hover,
+QTreeView::item:hover {{
+    background-color: rgba(30, 41, 59, 0.85);
+    border: 1px solid {c['border']['subtle']};
+    border-radius: {r['md']}px;
+}}
+
+QAbstractItemView::item:selected,
+QListView::item:selected,
+QTreeView::item:selected {{
+    background-color: rgba(37, 99, 235, 0.22);
+    border: 1px solid {c['accent']['primary_hover']};
+    border-radius: {r['md']}px;
+    color: {c['text']['on_accent']};
+}}
+
+QHeaderView::section {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['secondary']};
+    border: none;
+    border-bottom: 1px solid {c['border']['subtle']};
+    border-right: 1px solid {c['border']['subtle']};
+    min-height: 26px;
+    padding: 2px 10px;
+}}
+
+QSplitter::handle {{
+    background-color: {c['border']['subtle']};
+}}
+
+QSplitter::handle:horizontal {{
+    width: 1px;
+}}
+
+QSplitter::handle:vertical {{
+    height: 1px;
+}}
+
+QStatusBar,
+DolphinStatusBar {{
+    background-color: {surface_bg};
+    color: {c['text']['secondary']};
+    border-top: 1px solid {surface_border};
+    min-height: 26px;
+}}
+
+QStatusBar::item {{
+    border: none;
+}}
+
+QProgressBar {{
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['sm']}px;
+    text-align: center;
+    max-height: 16px;
+}}
+
+QProgressBar::chunk {{
+    background-color: {c['accent']['primary']};
+    border-radius: 3px;
+}}
+
+QScrollBar:vertical {{
+    background: transparent;
+    width: 8px;
+    margin: 2px 1px;
+}}
+
+QScrollBar::handle:vertical {{
+    background-color: {c['border']['control']};
+    border-radius: 3px;
+    min-height: 24px;
+}}
+
+QScrollBar::handle:vertical:hover {{
+    background-color: {c['text']['disabled']};
+}}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0px;
+    border: none;
+}}
+
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 8px;
+    margin: 1px 2px;
+}}
+
+QScrollBar::handle:horizontal {{
+    background-color: {c['border']['control']};
+    border-radius: 3px;
+    min-width: 24px;
+}}
+
+QScrollBar::handle:horizontal:hover {{
+    background-color: {c['text']['disabled']};
+}}
+
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {{
+    background: none;
+    width: 0px;
+    border: none;
+}}
+
+QMenuBar {{
+    background-color: {c['bg']['surface']};
+    color: {c['text']['primary']};
+    border-bottom: 1px solid {c['border']['subtle']};
+}}
+
+QMenuBar::item {{
+    background-color: transparent;
+    padding: 4px 10px;
+    border-radius: {r['sm']}px;
+}}
+
+QMenuBar::item:selected {{
+    background-color: {c['bg']['hover']};
+    color: {c['text']['on_accent']};
+}}
+
+QMenu {{
+    background-color: {menu_bg};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: 8px;
+    padding: 5px;
+}}
+
+QMenu::item {{
+    background-color: transparent;
+    color: {c['text']['primary']};
+    border-radius: {r['md']}px;
+    padding: 5px 24px 5px 12px;
+    margin: 1px 2px;
+}}
+
+QMenu::item:selected {{
+    background-color: {c['accent']['primary']};
+    color: {c['text']['on_accent']};
+}}
+
+QMenu::item:disabled {{
+    background-color: transparent;
+    color: {c['text']['disabled']};
+}}
+
+QMenu::separator {{
+    height: 1px;
+    background-color: {c['border']['subtle']};
+    margin: 4px 8px;
+}}
+
+QToolTip {{
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['primary']};
+    border: 1px solid {c['border']['control']};
+    border-radius: {r['md']}px;
+    padding: 4px 8px;
+}}
+"""
+
+
+def compile_qt5ct_assets(qt5ct_dir: Path, t: dict) -> None:
+    colors_dir = qt5ct_dir / "colors"
+    qss_dir = qt5ct_dir / "qss"
+    colors_dir.mkdir(parents=True, exist_ok=True)
+    qss_dir.mkdir(parents=True, exist_ok=True)
+
+    (colors_dir / "Mutara-Slate-Dark.conf").write_text(
+        """[ColorScheme]
+active_colors=#fff1f5f9, #ff182235, #ff1e293b, #ff141c2c, #ff0b0f19, #ff151e30, #fff1f5f9, #fff8fafc, #fff1f5f9, #ff0b0f19, #ff111827, #ff080c14, #ff2563eb, #fff8fafc, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+disabled_colors=#ff64748b, #ff141c2c, #ff1e293b, #ff111827, #ff0b0f19, #ff111827, #ff64748b, #ff94a3b8, #ff64748b, #ff0b0f19, #ff111827, #ff080c14, #ff1e3a8a, #ff94a3b8, #ff3b82f6, #ff64748b, #ff0f1522, #ff0b0f19, #ff141c2c, #ff64748b, #8064748b
+inactive_colors=#ffcbd5e1, #ff182235, #ff1e293b, #ff141c2c, #ff0b0f19, #ff151e30, #ffcbd5e1, #fff8fafc, #ffcbd5e1, #ff0b0f19, #ff111827, #ff080c14, #ff1d4ed8, #fff1f5f9, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+""",
+        encoding="utf-8",
+    )
+    (qss_dir / "mutara-slate-dark.qss").write_text(build_qt5_qss(t, glass=False), encoding="utf-8")
+    (qss_dir / "mutara-glass-dark.qss").write_text(build_qt5_qss(t, glass=True), encoding="utf-8")
 
 
 def render_svg_png(svg_path: Path, png_path: Path, w: int, h: int) -> None:
@@ -1067,6 +1556,7 @@ def compile_calamares(cal_dir: Path, t: dict) -> None:
     render_svg_png(ICONS_SRC / "mutara-logo.svg", cal_dir / "logo.png", 128, 128)
     render_svg_png(ICONS_SRC / "wallpaper" / "mutara-slate.svg", cal_dir / "welcome.png", 800, 320)
 
+    ver = t["meta"]["version"]
     (cal_dir / "branding.desc").write_text(
         f"""---
 componentName: mutara
@@ -1081,13 +1571,13 @@ navigation: widget
 strings:
     productName:         MutaraOS
     shortProductName:    MutaraOS
-    version:             0.3.0 LTS
-    shortVersion:        0.3.0
-    versionedName:       MutaraOS 0.3.0 LTS (Slate)
-    shortVersionedName:  MutaraOS 0.3.0
+    version:             {ver} LTS
+    shortVersion:        {ver}
+    versionedName:       MutaraOS {ver} LTS (Slate)
+    shortVersionedName:  MutaraOS {ver}
     bootloaderEntryName: MutaraOS
-    productUrl:          https://github.com/muktiaji13
-    supportUrl:          https://github.com/muktiaji13
+    productUrl:          https://github.com/muktiaji13/mutara-os
+    supportUrl:          https://github.com/muktiaji13/mutara-os
 
 images:
     productLogo:         "logo.png"
@@ -1111,23 +1601,23 @@ style:
     )
 
     (cal_dir / "show.qml").write_text(
-        """import QtQuick 2.0;
+        f"""import QtQuick 2.0;
 import calamares.slideshow 1.0;
-Presentation {
+Presentation {{
     id: presentation
-    Slide {
-        Rectangle {
+    Slide {{
+        Rectangle {{
             anchors.fill: parent
             color: "#0B0F19"
-            Text {
+            Text {{
                 anchors.centerIn: parent
-                text: "MutaraOS 0.3.0 — Lightweight. Cohesive. Ready."
+                text: "MutaraOS {ver} — Lightweight. Cohesive. Ready."
                 color: "#F1F5F9"
                 font.pixelSize: 20
-            }
-        }
-    }
-}
+            }}
+        }}
+    }}
+}}
 """,
         encoding="utf-8",
     )
@@ -1347,6 +1837,7 @@ ButtonLayout=:minimize,maximize,close
 
     compile_xfwm4(theme_root / "xfwm4", tokens)
     compile_icons(out_dir / "usr/share/icons/Mutara-Icons")
+    compile_qt5ct_assets(out_dir / "usr/share/qt5ct", tokens)
 
     bg_dir = out_dir / "usr/share/backgrounds/mutara"
     render_svg_png(ICONS_SRC / "wallpaper/mutara-slate.svg", bg_dir / "mutara-slate-1080p.png", 1920, 1080)
