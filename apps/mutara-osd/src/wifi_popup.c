@@ -1034,10 +1034,12 @@ static void position_and_show_wifi_popup(
     GdkRectangle mon;
     mutara_get_active_monitor_geometry(&mon);
 
-    GtkRequisition req = {0, 0};
-    gtk_widget_get_preferred_size(wp->root_box, NULL, &req);
-    int total_w = WIFI_CARD_W + MUTARA_GLASS_PAD * 2;
-    int total_h = (req.height > 160 ? req.height : 280) + MUTARA_GLASS_PAD * 2;
+    GtkRequisition min_req = {0, 0};
+    GtkRequisition nat_req = {0, 0};
+    gtk_widget_get_preferred_size(wp->win, &min_req, &nat_req);
+    int min_total_w = WIFI_CARD_W + MUTARA_GLASS_PAD * 2;
+    int total_w = nat_req.width > min_total_w ? nat_req.width : min_total_w;
+    int total_h = nat_req.height > 180 ? nat_req.height : 240;
 
     int wx = mon.x + mon.width - total_w - 10;
     int wy = mon.y + 34;
@@ -1049,11 +1051,11 @@ static void position_and_show_wifi_popup(
             wy = icon_rect.y + icon_rect.height + 4;
         }
     }
-    if (wx < mon.x + 6) {
-        wx = mon.x + 6;
+    if (wx < mon.x + 8) {
+        wx = mon.x + 8;
     }
-    if (wx + total_w > mon.x + mon.width - 6) {
-        wx = mon.x + mon.width - total_w - 6;
+    if (wx + total_w > mon.x + mon.width - 8) {
+        wx = mon.x + mon.width - total_w - 8;
     }
 
     if (wp->style == MUTARA_STYLE_GLASS) {
@@ -1136,7 +1138,7 @@ MutaraWifiPopup *mutara_wifi_popup_create(void) {
 
     int pad = MUTARA_GLASS_PAD + 14;
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_size_request(root, WIFI_CARD_W, -1);
+    gtk_widget_set_size_request(root, WIFI_CARD_W - 28, -1);
     gtk_widget_set_margin_start(root, pad);
     gtk_widget_set_margin_end(root, pad);
     gtk_widget_set_margin_top(root, pad - 2);
@@ -1229,6 +1231,8 @@ MutaraWifiPopup *mutara_wifi_popup_create(void) {
     gtk_style_context_add_class(gtk_widget_get_style_context(off_hdr), "mutara-wifi-title");
     wp->off_sub_lbl = gtk_label_new("");
     gtk_label_set_line_wrap(GTK_LABEL(wp->off_sub_lbl), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(wp->off_sub_lbl), 38);
+    gtk_widget_set_size_request(wp->off_sub_lbl, WIFI_CARD_W - 56, -1);
     gtk_label_set_justify(GTK_LABEL(wp->off_sub_lbl), GTK_JUSTIFY_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(wp->off_sub_lbl), "mutara-wifi-sub");
     gtk_box_pack_start(GTK_BOX(wp->off_box), off_hdr, FALSE, FALSE, 0);
