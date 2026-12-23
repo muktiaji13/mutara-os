@@ -92,6 +92,7 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
             "tests/test_storage_guard.sh",
             "apps/mutara-greeter",
             "apps/mutara-osd",
+            "python3-gi-cairo",
             "wmctrl",
             "xdotool",
         ):

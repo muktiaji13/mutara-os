@@ -23,9 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config rsync \
-            python3 python3-yaml python3-gi python3-pil \
+            python3 python3-yaml python3-gi python3-gi-cairo python3-cairo python3-pil \
             gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-gdkpixbuf-2.0 \
-            librsvg2-bin grub-common desktop-file-utils hicolor-icon-theme adwaita-icon-theme \
+            librsvg2-bin grub-common desktop-file-utils hicolor-icon-theme adwaita-icon-theme fonts-inter \
             libgtk-3-dev liblightdm-gobject-1-dev \
             libx11-dev libxi-dev libxcomposite-dev libxrender-dev \
             xvfb xauth dbus-x11 dbus-user-session xfwm4 xfconf x11-utils mesa-utils libgl1-mesa-dri wmctrl xdotool
