@@ -1889,8 +1889,15 @@ def build_glass_gtk3_css(t: dict) -> str:
     return f"""/* MutaraOS Optional Frosted Glass Overlay (GTK3 / XFCE Shells) */
 .xfce4-panel,
 .xfce4-panel.background {{
-  background-color: rgba(11, 15, 25, 0.58);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  background-color: rgba(24, 36, 58, 0.34);
+  background-image: linear-gradient(180deg, rgba(71, 98, 138, 0.44), rgba(15, 23, 42, 0.30));
+  border-bottom: 1px solid rgba(226, 232, 240, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}}
+
+.xfce4-panel button:hover {{
+  background-color: rgba(241, 245, 249, 0.12);
+  border-color: rgba(226, 232, 240, 0.22);
 }}
 
 .xfce4-panel menu,
@@ -1901,15 +1908,15 @@ menu,
 .csd menu,
 popover,
 popover.background {{
-  background-color: rgba(17, 24, 39, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.26);
+  background-color: rgba(17, 24, 39, 0.66);
+  border: 1px solid rgba(226, 232, 240, 0.26);
   border-radius: {r['lg']}px;
 }}
 
 #whiskermenu-window,
 #whiskermenu-window.background {{
-  background-color: rgba(11, 15, 25, 0.66);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  background-color: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(226, 232, 240, 0.28);
   border-radius: {r['xl']}px;
 }}
 
@@ -1917,12 +1924,12 @@ popover.background {{
 #whiskermenu-window treeview,
 #whiskermenu-window iconview,
 #whiskermenu-window entry {{
-  background-color: rgba(24, 34, 53, 0.50);
+  background-color: rgba(24, 34, 53, 0.46);
 }}
 
 #XfceNotifyWindow {{
-  background-color: rgba(17, 24, 39, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.26);
+  background-color: rgba(17, 24, 39, 0.66);
+  border: 1px solid rgba(226, 232, 240, 0.26);
   border-radius: {r['lg']}px;
 }}
 """
@@ -1998,7 +2005,7 @@ round-borders = 1;
 frame-opacity = 0.74;
 
 rounded-corners-exclude = [
-  "window_type = 'dock'",
+  "window_type = 'dock' && class_g != 'Mutara-dock'",
   "window_type = 'desktop'",
   "class_g = 'Plank'",
   "class_g = 'Mutara-osd'",
@@ -2007,10 +2014,10 @@ rounded-corners-exclude = [
 
 blur: {
   method = "dual_kawase";
-  strength = 6;
+  strength = 8;
   background = true;
   background-frame = true;
-  background-fixed = false;
+  background-fixed = true;
 };
 
 blur-background-exclude = [
@@ -2058,7 +2065,7 @@ corner-radius = 12;
 frame-opacity = 0.82;
 
 rounded-corners-exclude = [
-  "window_type = 'dock'",
+  "window_type = 'dock' && class_g != 'Mutara-dock'",
   "window_type = 'desktop'",
   "class_g = 'Plank'",
   "class_g = 'Mutara-osd'",
@@ -2132,13 +2139,13 @@ def compile_plank_themes(plank_themes_dir: Path) -> None:
     solid_dir.mkdir(parents=True, exist_ok=True)
 
     common_body = """[PlankTheme]
-TopRoundness=14
-BottomRoundness=14
+TopRoundness=16
+BottomRoundness=16
 LineWidth=1
-OuterStrokeColor=148;;163;;184;;76
-FillStartColor={fill}
-FillEndColor={fill}
-InnerStrokeColor=241;;245;;249;;28
+OuterStrokeColor={outer}
+FillStartColor={fill_start}
+FillEndColor={fill_end}
+InnerStrokeColor={inner}
 
 [PlankDockTheme]
 HorizPadding=6
@@ -2159,19 +2166,24 @@ FadeTime=200
 HideTime=200
 ItemMoveTime=300
 AutoPinning=true
-OuterStrokeRgba=148;;163;;184;;76
-StrokeRgba=148;;163;;184;;76
-FillRgba={fill}
-IndicatorRgba=59;;130;;246;;245
 UrgentHueShift=0
-Roundness=14
 """
     (glass_dir / "dock.theme").write_text(
-        common_body.format(fill="17;;24;;39;;168"),
+        common_body.format(
+            outer="226;;232;;240;;78",
+            fill_start="24;;36;;58;;112",
+            fill_end="15;;23;;42;;128",
+            inner="255;;255;;255;;42",
+        ),
         encoding="utf-8",
     )
     (solid_dir / "dock.theme").write_text(
-        common_body.format(fill="17;;24;;39;;245"),
+        common_body.format(
+            outer="51;;65;;85;;255",
+            fill_start="17;;24;;39;;245",
+            fill_end="17;;24;;39;;245",
+            inner="148;;163;;184;;32",
+        ),
         encoding="utf-8",
     )
 

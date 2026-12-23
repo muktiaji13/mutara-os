@@ -136,8 +136,30 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
       install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
         "${OVERLAY}/etc/skel/${urel}" "${USER_HOME}/${urel}"
     done
+    if [[ -f "${USER_HOME}/.local/bin/mutara-osd" ]]; then
+      install -D -o "${USER_UID}" -g "${USER_GID}" -m 0755 \
+        /usr/bin/mutara-osd "${USER_HOME}/.local/bin/mutara-osd"
+    fi
+    if [[ -f "${USER_HOME}/.local/bin/mutara-profile" ]]; then
+      install -D -o "${USER_UID}" -g "${USER_GID}" -m 0755 \
+        /usr/local/bin/mutara-profile "${USER_HOME}/.local/bin/mutara-profile"
+    fi
+    if [[ -d "${USER_HOME}/.local/share/mutara/design-system" ]]; then
+      for css_f in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gtk4.css; do
+        install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
+          "/usr/share/mutara/design-system/${css_f}" "${USER_HOME}/.local/share/mutara/design-system/${css_f}"
+      done
+    fi
+    if [[ -f "${USER_HOME}/.config/mutara/picom-glass-glx.conf" ]]; then
+      install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
+        /etc/xdg/mutara/picom-glass-glx.conf "${USER_HOME}/.config/mutara/picom-glass-glx.conf"
+      install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
+        /etc/xdg/mutara/picom-glass-xrender.conf "${USER_HOME}/.config/mutara/picom-glass-xrender.conf"
+    fi
     BUS_SOCK="/run/user/${USER_UID}/bus"
     if [[ -S "${BUS_SOCK}" ]] && command -v xfconf-query >/dev/null 2>&1; then
+      su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfwm4 -p '/general/scroll_workspaces' -n -t bool -s false" 2>/dev/null || \
+        su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfwm4 -p '/general/scroll_workspaces' -s false" 2>/dev/null || true
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>Return' -n -t string -s kitty" 2>/dev/null || \
         su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>Return' -s kitty" 2>/dev/null || true
       su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Primary><Alt>t' -n -t string -s kitty" 2>/dev/null || \

@@ -306,10 +306,12 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "#whiskermenu-window",
                 "#whiskermenu-window entry",
                 "#XfceNotifyWindow",
-                "rgba(11, 15, 25, 0.58)",
-                "rgba(11, 15, 25, 0.66)",
-                "rgba(24, 34, 53, 0.50)",
-                "rgba(17, 24, 39, 0.72)",
+                "rgba(24, 36, 58, 0.34)",
+                "linear-gradient(180deg, rgba(71, 98, 138, 0.44), rgba(15, 23, 42, 0.30))",
+                "border-bottom: 1px solid rgba(226, 232, 240, 0.28)",
+                "rgba(15, 23, 42, 0.58)",
+                "rgba(24, 34, 53, 0.46)",
+                "rgba(17, 24, 39, 0.66)",
             ):
                 self.assertIn(sel, glass_gtk3_txt)
 
@@ -342,15 +344,23 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "round-borders = 1;",
                 "frame-opacity = 0.74;",
                 'method = "dual_kawase";',
-                "strength = 6;",
-                "window_type = 'dock'",
+                "strength = 8;",
+                "background-fixed = true;",
+                "window_type = 'dock' && class_g != 'Mutara-dock'",
                 "class_g = 'Plank'",
                 "class_g = 'Mutara-osd'",
             ):
                 self.assertIn(p_needle, picom_glx)
+            blur_excl_block = picom_glx.split("blur-background-exclude", 1)[1].split("];", 1)[0]
+            self.assertNotIn("Mutara-dock", blur_excl_block)
 
             picom_xr = (out_dir / "etc/xdg/mutara/picom-glass-xrender.conf").read_text(encoding="utf-8")
-            for px_needle in ('backend = "xrender";', "corner-radius = 12;", "frame-opacity = 0.82;"):
+            for px_needle in (
+                'backend = "xrender";',
+                "corner-radius = 12;",
+                "frame-opacity = 0.82;",
+                "window_type = 'dock' && class_g != 'Mutara-dock'",
+            ):
                 self.assertIn(px_needle, picom_xr)
 
             kitty_conf = (out_dir / "etc/skel/.config/kitty/kitty.conf").read_text(encoding="utf-8")
@@ -366,10 +376,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
             self.assertEqual(kitty_glass.strip().splitlines()[-1], "background_opacity 1.0")
 
             plank_glass = (out_dir / "usr/share/plank/themes/Mutara-MacGlass/dock.theme").read_text(encoding="utf-8")
-            self.assertIn("Roundness=14", plank_glass)
-            self.assertIn("FillRgba=17;;24;;39;;168", plank_glass)
+            self.assertIn("TopRoundness=16", plank_glass)
+            self.assertIn("BottomRoundness=16", plank_glass)
+            self.assertIn("FillStartColor=24;;36;;58;;112", plank_glass)
+            self.assertNotIn("FillRgba=", plank_glass)
             plank_solid = (out_dir / "usr/share/plank/themes/Mutara-MacSolid/dock.theme").read_text(encoding="utf-8")
-            self.assertIn("FillRgba=17;;24;;39;;245", plank_solid)
+            self.assertIn("FillStartColor=17;;24;;39;;245", plank_solid)
+            self.assertNotIn("FillRgba=", plank_solid)
 
             glass_png_hdr = (out_dir / "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.png").read_bytes()[:8]
             self.assertEqual(glass_png_hdr, b"\x89PNG\r\n\x1a\n")

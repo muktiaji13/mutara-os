@@ -12,6 +12,7 @@
       <value type="string" value="4"/>
     </property>
     <property name="use_compositing" type="bool" value="false"/>
+    <property name="scroll_workspaces" type="bool" value="false"/>
     <property name="show_frame_shadow" type="bool" value="false"/>
     <property name="show_popup_shadow" type="bool" value="false"/>
     <property name="show_dock_shadow" type="bool" value="false"/>

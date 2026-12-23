@@ -18,11 +18,13 @@ for spec in \
   "--preview-switcher-compact:glass:${SANDBOX}/sw-compact.png" \
   "--preview-switcher-live:glass:${SANDBOX}/sw-live.png" \
   "--preview-launchpad:glass:${SANDBOX}/lp-glass.png" \
-  "--preview-launchpad:solid:${SANDBOX}/lp-solid.png"; do
+  "--preview-launchpad:solid:${SANDBOX}/lp-solid.png" \
+  "--preview-dock:glass:${SANDBOX}/dock-glass.png" \
+  "--preview-dock:solid:${SANDBOX}/dock-solid.png"; do
   IFS=: read -r flag mode out_png <<< "${spec}"
   NO_AT_BRIDGE=1 GTK_A11Y=none timeout 10 xvfb-run -a -s "-screen 0 1366x768x24" \
     "${BIN}" "${flag}" "${mode}" "${out_png}"
-  python3 - "${out_png}" <<'PY'
+  python3 - "${out_png}" "${flag}" <<'PY'
 import sys
 import gi
 gi.require_version("GdkPixbuf", "2.0")
@@ -30,6 +32,14 @@ from gi.repository import GdkPixbuf
 
 pb = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1])
 assert pb.get_width() == 1366 and pb.get_height() == 768, (pb.get_width(), pb.get_height())
+if sys.argv[2] == "--preview-dock":
+    # Verify bottom 10px gap (y=759..767) at screen center (x=683) remains pure backdrop (#0E1117), not covered by dock!
+    rs, nch, pix = pb.get_rowstride(), pb.get_n_channels(), pb.get_pixels()
+    idx_gap = 764 * rs + 683 * nch
+    r_gap, g_gap, b_gap = pix[idx_gap], pix[idx_gap + 1], pix[idx_gap + 2]
+    assert abs(r_gap - 14) <= 6 and abs(g_gap - 17) <= 6 and abs(b_gap - 23) <= 6, (
+        f"Expected unoccluded 12px bottom gap below floating dock, got RGB={(r_gap, g_gap, b_gap)}"
+    )
 PY
 done
 
@@ -306,6 +316,127 @@ assert_launchpad_visible 1 "after_super_tap_open"
 xdotool key Super_L
 sleep 0.35
 assert_launchpad_visible 0 "after_super_tap_close"
+
+# Verify native floating Mutara Dock maps in macos_dock with 12px bottom gap (y + h == 756 < 768),
+# intelligently auto-hides when an active-workspace window overlaps the bottom dock zone,
+# reveals when pointer touches bottom screen edge (y=767), and hides when switched back to mutara_top
+assert_dock_visible() {
+  local want="\$1"
+  local label="\$2"
+  python3 - "\${want}" "\${label}" <<'PY'
+import ctypes, sys, time
+
+want = int(sys.argv[1])
+label = sys.argv[2]
+x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XQueryTree.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong,
+    ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)), ctypes.POINTER(ctypes.c_uint),
+]
+x11.XFree.argtypes = [ctypes.c_void_p]
+x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+class XClassHint(ctypes.Structure):
+    _fields_ = [("res_name", ctypes.c_char_p), ("res_class", ctypes.c_char_p)]
+
+class XWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
+        ("c_class", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", ctypes.c_int),
+        ("screen", ctypes.c_void_p),
+    ]
+
+x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XWindowAttributes)]
+x11.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XClassHint)]
+dpy = x11.XOpenDisplay(None)
+root = x11.XDefaultRootWindow(dpy)
+vis = False
+dock_geom = None
+deadline = time.monotonic() + 2.5
+while True:
+    r_ret, p_ret = ctypes.c_ulong(), ctypes.c_ulong()
+    children = ctypes.POINTER(ctypes.c_ulong)()
+    nchild = ctypes.c_uint()
+    x11.XQueryTree(dpy, root, ctypes.byref(r_ret), ctypes.byref(p_ret), ctypes.byref(children), ctypes.byref(nchild))
+    vis = False
+    for i in range(nchild.value):
+        attr = XWindowAttributes()
+        if x11.XGetWindowAttributes(dpy, children[i], ctypes.byref(attr)) != 0 and attr.map_state == 2:
+            ch = XClassHint()
+            if x11.XGetClassHint(dpy, children[i], ctypes.byref(ch)) != 0:
+                rc = ch.res_class.decode("utf-8", "ignore") if ch.res_class else ""
+                if rc == "Mutara-dock":
+                    vis = True
+                    dock_geom = (attr.x, attr.y, attr.width, attr.height)
+                    break
+    if children:
+        x11.XFree(children)
+    if int(vis) == want or time.monotonic() >= deadline:
+        break
+    time.sleep(0.08)
+x11.XCloseDisplay(dpy)
+if int(vis) != want:
+    r_ret, p_ret = ctypes.c_ulong(), ctypes.c_ulong()
+    children = ctypes.POINTER(ctypes.c_ulong)()
+    nchild = ctypes.c_uint()
+    dpy2 = x11.XOpenDisplay(None)
+    x11.XQueryTree(dpy2, x11.XDefaultRootWindow(dpy2), ctypes.byref(r_ret), ctypes.byref(p_ret), ctypes.byref(children), ctypes.byref(nchild))
+    dbg = []
+    for i in range(nchild.value):
+        attr = XWindowAttributes()
+        if x11.XGetWindowAttributes(dpy2, children[i], ctypes.byref(attr)) != 0 and attr.map_state == 2:
+            ch = XClassHint()
+            rc = ""
+            if x11.XGetClassHint(dpy2, children[i], ctypes.byref(ch)) != 0 and ch.res_class:
+                rc = ch.res_class.decode("utf-8", "ignore")
+            dbg.append((hex(children[i]), rc, attr.x, attr.y, attr.width, attr.height, attr.override_redirect))
+    x11.XCloseDisplay(dpy2)
+    raise SystemExit(f"[{label}] Expected Mutara-dock visible={want}, got {int(vis)}; mapped={dbg}")
+if want == 1 and dock_geom is not None:
+    dx, dy, dw, dh = dock_geom
+    assert dy + dh == 768 - 12, f"[{label}] Expected floating dock bottom at y=756 (12px gap), got geom={dock_geom}"
+PY
+}
+
+wmctrl -s 0
+wmctrl -i -a "\${WIN_B}"
+xdotool mousemove 200 200
+sleep 0.35
+assert_dock_visible 1 "macos_dock_initial_floating"
+
+# Unfocused background window (Alpha App) overlapping bottom dock zone must NOT hide dock while focused window (Beta) is clear
+wmctrl -i -r "\${WIN_A}" -e 0,540,650,300,110
+sleep 0.45
+assert_dock_visible 1 "macos_dock_stays_visible_over_unfocused_overlap"
+
+# Focusing Alpha App at bottom dock zone -> intelligent auto-hide hides Mutara-dock
+wmctrl -i -a "\${WIN_A}"
+sleep 0.45
+assert_dock_visible 0 "macos_dock_autohide_on_focused_overlap"
+
+# Touch bottom monitor edge (x=683, y=767) -> dock reveals over overlapping window
+xdotool mousemove 683 767
+sleep 0.40
+assert_dock_visible 1 "macos_dock_bottom_edge_reveal"
+
+# Switch back to mutara_top -> Mutara-dock unmaps immediately
+sed -i 's/desktop_layout=macos_dock/desktop_layout=mutara_top/' "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf"
+sleep 0.35
+assert_dock_visible 0 "mutara_top_hides_dock"
 
 # Live toggle touchpad_gestures false -> true exercises dynamic XInput 2.4 ungrab/re-grab cleanly
 sed -i 's/touchpad_gestures=true/touchpad_gestures=false/' "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf"

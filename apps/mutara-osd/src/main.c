@@ -9,6 +9,7 @@
 #include "wifi_core.h"
 #include "wifi_popup.h"
 #include "launchpad.h"
+#include "dock.h"
 
 #include <cairo.h>
 #include <errno.h>
@@ -139,7 +140,12 @@ typedef struct {
     Display *wm_dpy;
     guint wm_io_source;
     Atom atom_cur_desktop;
+    Atom atom_client_list;
+    Atom atom_client_stack;
+    Atom atom_active_win;
+    Atom atom_showing_desk;
     MutaraWorkspaceHistory ws_hist;
+    int64_t last_swipe_fire_us;
 
     /* Single-instance lock & IPC channel */
     Display *lock_dpy;
@@ -153,6 +159,7 @@ typedef struct {
     MutaraSwitcher *switcher;
     MutaraWifiPopup *wifi_popup;
     MutaraLaunchpad *launchpad;
+    MutaraDock *dock;
 
     /* Preview helper flags */
     bool preview_mode;
@@ -1291,6 +1298,14 @@ static void sync_xi_swipe_grab(MutaraOsdApp *app, bool enable) {
     XSetErrorHandler(prev_err);
 }
 
+static bool on_dock_is_obscured_cb(void *user_data) {
+    const MutaraOsdApp *app = (const MutaraOsdApp *)user_data;
+    if (!app) {
+        return false;
+    }
+    return mutara_launchpad_is_open(app->launchpad) || mutara_overview_is_open(app->overview);
+}
+
 static void toggle_launchpad_overlay(MutaraOsdApp *app) {
     if (!app || !app->launchpad) {
         return;
@@ -1310,6 +1325,14 @@ static void toggle_launchpad_overlay(MutaraOsdApp *app) {
         }
     }
     mutara_launchpad_toggle(app->launchpad, app->eff_ui.style);
+    if (app->dock) {
+        Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+        mutara_dock_notify_wm_event(app->dock, dpy);
+    }
+}
+
+static void on_dock_launchpad_toggle_cb(void *user_data) {
+    toggle_launchpad_overlay((MutaraOsdApp *)user_data);
 }
 
 static void trigger_primary_app_menu(MutaraOsdApp *app) {
@@ -1487,6 +1510,10 @@ static void reload_desktop_ui_config(MutaraOsdApp *app) {
     if (app->launchpad) {
         mutara_launchpad_set_style(app->launchpad, app->eff_ui.style);
     }
+    if (app->dock) {
+        Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+        mutara_dock_apply_config(app->dock, dpy, &app->eff_ui);
+    }
 }
 
 static gboolean on_cfg_inotify(gint fd, GIOCondition cond, gpointer user_data) {
@@ -1579,6 +1606,11 @@ static void on_switcher_empty_cb(int current_ws, int ws_count, void *user_data) 
 static void on_gesture_action(MutaraSwipeAction action, void *user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     if (!app || app->preview_mode) {
+        return;
+    }
+    if (!mutara_swipe_debounce_allow(
+            &app->last_swipe_fire_us, (int64_t)g_get_monotonic_time(), 220000
+        )) {
         return;
     }
     Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
@@ -1686,21 +1718,32 @@ static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
     while (XPending(app->wm_dpy) > 0) {
         XEvent ev;
         XNextEvent(app->wm_dpy, &ev);
-        if (ev.type == PropertyNotify && ev.xproperty.atom == app->atom_cur_desktop) {
-            MutaraWorkspaceInfo info;
-            if (mutara_x11_query_workspaces(app->wm_dpy, &info)) {
-                int old_ws = app->ws_hist.initialized ? app->ws_hist.current_ws : info.current;
-                if (!app->ws_hist.initialized) {
-                    mutara_ws_history_init(&app->ws_hist, info.current);
-                } else if (info.current != old_ws) {
-                    mutara_ws_history_on_change(&app->ws_hist, info.current);
-                    show_workspace_pill(
-                        app,
-                        info.current,
-                        info.count,
-                        info.current < MUTARA_MAX_WORKSPACES ? info.names[info.current] : NULL
-                    );
+        if (ev.type == PropertyNotify) {
+            if (ev.xproperty.atom == app->atom_cur_desktop) {
+                MutaraWorkspaceInfo info;
+                if (mutara_x11_query_workspaces(app->wm_dpy, &info)) {
+                    int old_ws = app->ws_hist.initialized ? app->ws_hist.current_ws : info.current;
+                    if (!app->ws_hist.initialized) {
+                        mutara_ws_history_init(&app->ws_hist, info.current);
+                    } else if (info.current != old_ws) {
+                        mutara_ws_history_on_change(&app->ws_hist, info.current);
+                        show_workspace_pill(
+                            app,
+                            info.current,
+                            info.count,
+                            info.current < MUTARA_MAX_WORKSPACES ? info.names[info.current] : NULL
+                        );
+                    }
                 }
+                if (app->dock) {
+                    mutara_dock_notify_wm_event(app->dock, app->wm_dpy);
+                }
+            } else if (app->dock &&
+                       (ev.xproperty.atom == app->atom_client_list ||
+                        ev.xproperty.atom == app->atom_client_stack ||
+                        ev.xproperty.atom == app->atom_active_win ||
+                        ev.xproperty.atom == app->atom_showing_desk)) {
+                mutara_dock_notify_wm_event(app->dock, app->wm_dpy);
             }
         } else if (ev.type == KeyPress && app->tab_kc != 0 && ev.xkey.keycode == app->tab_kc) {
             XUngrabKeyboard(app->wm_dpy, CurrentTime);
@@ -1757,6 +1800,10 @@ static void start_wm_watch_and_grabs(MutaraOsdApp *app) {
     }
     app->wm_dpy = xdpy;
     app->atom_cur_desktop = XInternAtom(xdpy, "_NET_CURRENT_DESKTOP", False);
+    app->atom_client_list = XInternAtom(xdpy, "_NET_CLIENT_LIST", False);
+    app->atom_client_stack = XInternAtom(xdpy, "_NET_CLIENT_LIST_STACKING", False);
+    app->atom_active_win = XInternAtom(xdpy, "_NET_ACTIVE_WINDOW", False);
+    app->atom_showing_desk = XInternAtom(xdpy, "_NET_SHOWING_DESKTOP", False);
 
     MutaraWorkspaceInfo info;
     if (mutara_x11_query_workspaces(xdpy, &info)) {
@@ -1976,6 +2023,7 @@ static void init_osd_windows(MutaraOsdApp *app) {
     app->overview = mutara_overview_create(on_overview_switch_cb, app);
     app->switcher = mutara_switcher_create(on_switcher_empty_cb, app);
     app->launchpad = mutara_launchpad_create();
+    app->dock = mutara_dock_create(on_dock_launchpad_toggle_cb, on_dock_is_obscured_cb, app);
 }
 
 static bool acquire_single_instance_lock(Display **out_dpy, Window *out_holder) {
@@ -2276,6 +2324,8 @@ static int run_preview_screenshot(
         );
     } else if (strcmp(mode, "launchpad") == 0) {
         mutara_launchpad_populate_preview_mock(app.launchpad, style);
+    } else if (strcmp(mode, "dock") == 0) {
+        mutara_dock_populate_preview_mock(app.dock, style);
     }
 
     for (int i = 0; i < 40; i++) {
@@ -2289,6 +2339,7 @@ static int run_preview_screenshot(
     GdkPixbuf *pb = gdk_pixbuf_get_from_window(root, 0, 0, mon.width, mon.height);
     if (!pb) {
         fprintf(stderr, "mutara-osd: failed to capture preview screenshot\n");
+        mutara_dock_destroy(app.dock);
         mutara_launchpad_destroy(app.launchpad);
         mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
@@ -2307,6 +2358,7 @@ static int run_preview_screenshot(
             g_error_free(err);
         }
         g_object_unref(pb);
+        mutara_dock_destroy(app.dock);
         mutara_launchpad_destroy(app.launchpad);
         mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
@@ -2330,6 +2382,7 @@ static int run_preview_screenshot(
         cairo_surface_destroy(app.popup_blur_bg);
         app.popup_blur_bg = NULL;
     }
+    mutara_dock_destroy(app.dock);
     mutara_launchpad_destroy(app.launchpad);
     mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);
@@ -2416,6 +2469,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[1], "--launchpad") == 0) {
             return send_daemon_ipc_cmd(MUTARA_IPC_CMD_LAUNCHPAD) ? 0 : 1;
         }
+        if (strcmp(argv[1], "--reload-config") == 0) {
+            return send_daemon_ipc_cmd(MUTARA_IPC_CMD_RELOAD_CFG) ? 0 : 0;
+        }
         if (strcmp(argv[1], "--app-menu") == 0) {
             if (send_daemon_ipc_cmd(MUTARA_IPC_CMD_APP_MENU)) {
                 return 0;
@@ -2470,6 +2526,11 @@ int main(int argc, char **argv) {
             "launchpad", parse_preview_style(argv[2]), 0, false, argv[3]
         );
     }
+    if (argc >= 4 && strcmp(argv[1], "--preview-dock") == 0) {
+        return run_preview_screenshot(
+            "dock", parse_preview_style(argv[2]), 0, false, argv[3]
+        );
+    }
     if (argc >= 2 && strcmp(argv[1], "--daemon") != 0) {
         fprintf(stderr, "mutara-osd: unknown or incomplete option '%s'\n", argv[1]);
         return 2;
@@ -2488,16 +2549,17 @@ int main(int argc, char **argv) {
 
     start_backlight_watch(&app);
     start_pulse_watch(&app);
-    start_super_tap_watch(&app);
     init_osd_windows(&app);
-    start_desktop_ui_watch(&app);
-    start_ipc_listener(&app);
     start_wm_watch_and_grabs(&app);
-    if (!app.xi_swipe_supported) {
-        app.gesture_watcher = mutara_gesture_watcher_start(
-            on_gesture_action, &app, app.eff_ui.touchpad_gestures
-        );
-    }
+    start_desktop_ui_watch(&app);
+    start_super_tap_watch(&app);
+    sync_xi_swipe_grab(&app, app.eff_ui.touchpad_gestures);
+    start_ipc_listener(&app);
+    /* Always run direct libinput touchpad watcher alongside XInput 2.4 because
+     * xserver-xorg-input-libinput 1.2.x accepts XIGrabSwipeGestureBegin without emitting XI_GestureSwipe*. */
+    app.gesture_watcher = mutara_gesture_watcher_start(
+        on_gesture_action, &app, app.eff_ui.touchpad_gestures
+    );
 
     app.wifi_popup = mutara_wifi_popup_create();
     mutara_wifi_popup_start_tray(app.wifi_popup, app.eff_ui.style);
@@ -2518,6 +2580,7 @@ int main(int argc, char **argv) {
     gtk_main();
 
     mutara_gesture_watcher_stop(app.gesture_watcher);
+    mutara_dock_destroy(app.dock);
     mutara_launchpad_destroy(app.launchpad);
     mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);

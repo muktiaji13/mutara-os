@@ -22,8 +22,8 @@ extern "C" {
 #define MUTARA_BRIGHTNESS_MIN_PCT 5
 #define MUTARA_BRIGHTNESS_STEP_PCT 5
 
-#define MUTARA_SWIPE_THRESHOLD 42.0
-#define MUTARA_SWIPE_AXIS_RATIO 1.35
+#define MUTARA_SWIPE_THRESHOLD 32.0
+#define MUTARA_SWIPE_AXIS_RATIO 1.25
 
 typedef enum {
     MUTARA_SWIPE_NONE = 0,
@@ -61,6 +61,7 @@ MutaraSwipeAction mutara_swipe_update(
     double dy_unaccel
 );
 void mutara_swipe_end(MutaraSwipeTracker *tr, bool cancelled);
+bool mutara_swipe_debounce_allow(int64_t *last_fire_us, int64_t now_us, int64_t cooldown_us);
 
 int mutara_workspace_cycle(int current_ws, int ws_count, int step);
 void mutara_ws_history_init(MutaraWorkspaceHistory *hist, int initial_ws);

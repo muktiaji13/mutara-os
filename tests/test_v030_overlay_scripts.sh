@@ -200,8 +200,10 @@ run_prof() {
 MOCK_PLANK_OVERRIDE="/nonexistent/plank"
 run_prof apply daily --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "daily" ]] || fail "Expected active-profile=daily"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/scroll_workspaces -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 1"
 assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 1.0"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid mode must keep gtk3 glass empty"
 ! grep -Fq "window.mutara-window" "${MOCK_GTK4}/mutara-glass-active.css" || fail "Solid mode must keep gtk4 glass empty"
@@ -215,11 +217,13 @@ touchpad_gestures=true
 desktop_layout=mutara_top
 EOF
 run_prof sync-ui
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/scroll_workspaces -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Glass"
 assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 0"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r"
-assert_contains "${MOCK_LOG}" "-a -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s 0.58"
+assert_contains "${MOCK_LOG}" "-a -t double -s 0.0941 -t double -s 0.1412 -t double -s 0.2275 -t double -s 0.34"
 assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 0.74"
 assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
 assert_contains "${MOCK_GTK4}/mutara-glass-active.css" "window.mutara-window"
@@ -238,7 +242,9 @@ run_prof sync-ui
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 32"
 assert_contains "${MOCK_LOG}" "-t int -s 3"
 
-# With plank installed, macos_dock activates 28px status top bar, seeds dock launchers, sets Mutara-MacGlass, and starts plank
+# With macOS pack (plank gate) installed, macos_dock activates pure 28px status top bar [4..10]
+# (ZERO Whisker plugin-1, ZERO Tasklist plugin-3, ZERO top-left app menu plugin-11),
+# seeds dock launchers for native floating Mutara Dock, and does NOT launch external plank
 cat > "${MOCK_BIN}/mock-plank" <<EOF
 #!/usr/bin/env bash
 echo "plank \$*" >> "${MOCK_LOG}"
@@ -249,9 +255,15 @@ MOCK_PLANK_OVERRIDE="${MOCK_BIN}/mock-plank"
 : > "${MOCK_LOG}"
 run_prof sync-ui
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 28"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a -t int -s 4 -t int -s 5 -t int -s 6 -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10"
+if grep -Fq -- "-t int -s 1 " "${MOCK_LOG}" || grep -Fq -- "-t int -s 3 " "${MOCK_LOG}" || grep -Fq -- "-t int -s 11 " "${MOCK_LOG}"; then
+  fail "macos_dock top bar must remove Whisker (1), Tasklist (3), and top-left menu (11)"
+fi
+if grep -Fq "plank " "${MOCK_LOG}" || grep -qx "plank" "${MOCK_LOG}"; then
+  fail "macos_dock must use native floating Mutara Dock in mutara-osd without spawning external plank"
+fi
 assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/theme 'Mutara-MacGlass'"
 assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/zoom-enabled true"
-assert_contains "${MOCK_LOG}" "plank"
 assert_file "${MOCK_PLANK_CFG}/dock1/launchers/mutara-launchpad.dockitem"
 assert_file "${MOCK_PLANK_CFG}/dock1/launchers/org.kde.dolphin.dockitem"
 assert_file "${MOCK_PLANK_CFG}/dock1/launchers/kitty.dockitem"
@@ -433,9 +445,17 @@ PATH="${GLX_BIN}:${PATH}" DISPLAY=":0" \
   "${PROF_SCRIPT}" sync-ui
 assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
 
-# Case C: hardware GPU + _NET_WM_CM_S0 handoff wait -> polls xprop until _NET_WM_CM_S0 clears, then launches picom-glass-glx.conf
+# Case C: hardware GPU + >64KB xdpyinfo output (regression guard against SIGPIPE under set -o pipefail!)
+# + _NET_WM_CM_S0 handoff wait -> polls xprop until _NET_WM_CM_S0 clears, then launches picom-glass-glx.conf
 XPROP_CNT_FILE="${SANDBOX}/xprop-cnt"
 printf '0\n' > "${XPROP_CNT_FILE}"
+cat > "${GLX_BIN}/xdpyinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'number of extensions: 30\n    GLX  (opcode: 152)\n'
+for i in $(seq 1 3500); do
+  printf '    DUMMY_EXTENSION_PADDING_LINE_%04d_ABCDEFGHIJKLMNOPQRSTUVWXYZ\n' "${i}"
+done
+EOF
 cat > "${GLX_BIN}/glxinfo" <<'EOF'
 #!/usr/bin/env bash
 printf 'Extended renderer info:\nOpenGL renderer string: Mesa Intel(R) UHD Graphics 600 (GLK 2)\n'
@@ -670,6 +690,7 @@ assert_contains "${TOUCHPAD_RULES}" 'TAG+="uaccess"'
 
 assert_file "${XFWM4_XML}"
 assert_contains "${XFWM4_XML}" '<property name="use_compositing" type="bool" value="false"/>'
+assert_contains "${XFWM4_XML}" '<property name="scroll_workspaces" type="bool" value="false"/>'
 assert_file "${NOTIFYD_XML}"
 assert_contains "${NOTIFYD_XML}" '<property name="initial-opacity" type="double" value="1.0"/>'
 

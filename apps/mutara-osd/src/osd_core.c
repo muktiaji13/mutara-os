@@ -500,6 +500,17 @@ void mutara_swipe_end(MutaraSwipeTracker *tr, bool cancelled) {
     memset(tr, 0, sizeof(*tr));
 }
 
+bool mutara_swipe_debounce_allow(int64_t *last_fire_us, int64_t now_us, int64_t cooldown_us) {
+    if (!last_fire_us) {
+        return true;
+    }
+    if (*last_fire_us > 0 && now_us >= *last_fire_us && (now_us - *last_fire_us) < cooldown_us) {
+        return false;
+    }
+    *last_fire_us = now_us;
+    return true;
+}
+
 int mutara_workspace_cycle(int current_ws, int ws_count, int step) {
     if (ws_count <= 0) {
         return 0;

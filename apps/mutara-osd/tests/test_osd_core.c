@@ -265,25 +265,31 @@ static void test_swipe_3_finger_and_workspace_math(void) {
     assert(mutara_swipe_update(&tr, 3, 30.0, 28.0) == MUTARA_SWIPE_NONE);
     mutara_swipe_end(&tr, false);
 
-    /* Right swipe crosses 42.0 threshold once, then locks until SWIPE_END */
+    /* Right swipe crosses 32.0 threshold once, then locks until SWIPE_END */
     mutara_swipe_begin(&tr, 3);
-    assert(mutara_swipe_update(&tr, 3, 25.0, 2.0) == MUTARA_SWIPE_NONE);
-    assert(mutara_swipe_update(&tr, 3, 20.0, 1.0) == MUTARA_SWIPE_WS_NEXT);
+    assert(mutara_swipe_update(&tr, 3, 18.0, 2.0) == MUTARA_SWIPE_NONE);
+    assert(mutara_swipe_update(&tr, 3, 16.0, 1.0) == MUTARA_SWIPE_WS_NEXT);
     assert(mutara_swipe_update(&tr, 3, 60.0, 0.0) == MUTARA_SWIPE_NONE);
     mutara_swipe_end(&tr, false);
 
     /* Left, Up, Down directions (physical deltas) */
     mutara_swipe_begin(&tr, 3);
-    assert(mutara_swipe_update(&tr, 3, -44.0, 3.0) == MUTARA_SWIPE_WS_PREV);
+    assert(mutara_swipe_update(&tr, 3, -34.0, 3.0) == MUTARA_SWIPE_WS_PREV);
     mutara_swipe_end(&tr, true);
 
     mutara_swipe_begin(&tr, 3);
-    assert(mutara_swipe_update(&tr, 3, 2.0, -46.0) == MUTARA_SWIPE_OVERVIEW_OPEN);
+    assert(mutara_swipe_update(&tr, 3, 2.0, -35.0) == MUTARA_SWIPE_OVERVIEW_OPEN);
     mutara_swipe_end(&tr, false);
 
     mutara_swipe_begin(&tr, 3);
-    assert(mutara_swipe_update(&tr, 3, -1.0, 46.0) == MUTARA_SWIPE_DOWN);
+    assert(mutara_swipe_update(&tr, 3, -1.0, 35.0) == MUTARA_SWIPE_DOWN);
     mutara_swipe_end(&tr, false);
+
+    /* Cooldown debounce deduplicates simultaneous XInput2 + libinput swipe events */
+    int64_t last_us = 0;
+    assert(mutara_swipe_debounce_allow(&last_us, 1000000, 220000) == true);
+    assert(mutara_swipe_debounce_allow(&last_us, 1080000, 220000) == false);
+    assert(mutara_swipe_debounce_allow(&last_us, 1250000, 220000) == true);
 
     /* Cyclic workspace stepping 1..4..1 */
     assert(mutara_workspace_cycle(0, 4, +1) == 1);

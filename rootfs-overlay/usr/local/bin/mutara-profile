@@ -36,20 +36,20 @@ read_desktop_ui_value() {
 resolve_design_share_dir() {
   if [[ -n "${MUTARA_DESIGN_SHARE_DIR:-}" && -d "${MUTARA_DESIGN_SHARE_DIR}" ]]; then
     printf '%s' "${MUTARA_DESIGN_SHARE_DIR}"
+  elif [[ -d "${HOME}/.local/share/mutara/design-system" && ! -L "${HOME}/.local/share/mutara/design-system" ]]; then
+    printf '%s' "${HOME}/.local/share/mutara/design-system"
   elif [[ -d /usr/share/mutara/design-system ]]; then
     printf '/usr/share/mutara/design-system'
-  elif [[ -d "${HOME}/.local/share/mutara/design-system" ]]; then
-    printf '%s' "${HOME}/.local/share/mutara/design-system"
   fi
 }
 
 resolve_picom_config_dir() {
   if [[ -n "${MUTARA_PICOM_CONFIG_DIR:-}" && -d "${MUTARA_PICOM_CONFIG_DIR}" ]]; then
     printf '%s' "${MUTARA_PICOM_CONFIG_DIR}"
+  elif [[ -f "${HOME}/.config/mutara/picom-glass-glx.conf" && ! -L "${HOME}/.config/mutara/picom-glass-glx.conf" ]]; then
+    printf '%s/.config/mutara' "${HOME}"
   elif [[ -f /etc/xdg/mutara/picom-glass-glx.conf ]]; then
     printf '/etc/xdg/mutara'
-  elif [[ -f "${HOME}/.config/mutara/picom-glass-glx.conf" ]]; then
-    printf '%s/.config/mutara' "${HOME}"
   fi
 }
 
@@ -240,28 +240,14 @@ EOF
   fi
 }
 
-ensure_panel_launchpad_plugin() {
-  local panel_l_dir="${HOME}/.config/xfce4/panel/launcher-11"
-  if [[ ! -L "${HOME}/.config/xfce4" ]]; then
-    mkdir -p "${panel_l_dir}"
-    if [[ -f /usr/share/applications/mutara-launchpad.desktop ]]; then
-      cp -f /usr/share/applications/mutara-launchpad.desktop "${panel_l_dir}/mutara-launchpad.desktop"
-    elif [[ -f "${HOME}/.local/share/applications/mutara-launchpad.desktop" ]]; then
-      cp -f "${HOME}/.local/share/applications/mutara-launchpad.desktop" "${panel_l_dir}/mutara-launchpad.desktop"
-    fi
-  fi
-  xfconf-query -c xfce4-panel -p /plugins/plugin-11 -s launcher 2>/dev/null || \
-    xfconf-query -c xfce4-panel -p /plugins/plugin-11 -n -t string -s launcher 2>/dev/null || true
-  xfconf-query -c xfce4-panel -p /plugins/plugin-11/items -r 2>/dev/null || true
-  xfconf-query -c xfce4-panel -p /plugins/plugin-11/items -n -a -t string -s "mutara-launchpad.desktop" 2>/dev/null || true
-}
-
 display_supports_glx() {
   if [[ "${MUTARA_PICOM_FORCE_XRENDER:-0}" == "1" ]]; then
     return 1
   fi
   command -v xdpyinfo >/dev/null 2>&1 || return 1
-  xdpyinfo -queryExtensions 2>/dev/null | grep -q 'GLX' || return 1
+  local ext_out
+  ext_out="$(xdpyinfo -queryExtensions 2>/dev/null || true)"
+  grep -q 'GLX' <<< "${ext_out}" || return 1
   if command -v glxinfo >/dev/null 2>&1; then
     local renderer
     renderer="$(glxinfo -B 2>/dev/null | awk -F: '/OpenGL renderer string/{print $2}' || true)"
@@ -351,6 +337,35 @@ sync_picom_compositor() {
   fi
 }
 
+wait_for_xfce4_panel_stop() {
+  if is_test_sandbox; then
+    return 0
+  fi
+  for _ in $(seq 1 25); do
+    pgrep -u "$(id -u)" -x xfce4-panel >/dev/null 2>&1 || return 0
+    sleep 0.04
+  done
+}
+
+apply_panel_bg_xfconf() {
+  local eff_style="$1"
+  if [[ "${eff_style}" == "glass" ]]; then
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 0 2>/dev/null || \
+      xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 0 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n -a \
+      -t double -s 0.0941 -t double -s 0.1412 -t double -s 0.2275 -t double -s 0.34 \
+      2>/dev/null || true
+  else
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 1 2>/dev/null || \
+      xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 1 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n -a \
+      -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s 1.0 \
+      2>/dev/null || true
+  fi
+}
+
 sync_panel_and_dock_layout() {
   local eff_layout="$1"
   local eff_style="$2"
@@ -358,18 +373,39 @@ sync_panel_and_dock_layout() {
   local plank_bin="$4"
   local gtk3_changed="$5"
   local cur_plugins=""
+  local panel_was_running=0
   if ! is_test_sandbox; then
     cur_plugins="$(xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null || true)"
+    if pgrep -u "$(id -u)" -x xfce4-panel >/dev/null 2>&1; then
+      panel_was_running=1
+    fi
+    # Native floating frosted-glass Mutara Dock inside mutara-osd replaces external plank window
+    pkill -u "$(id -u)" -x plank 2>/dev/null || true
+  fi
+
+  local need_panel_rewrite=0
+  if [[ "${eff_layout}" == "macos_dock" && -n "${plank_bin}" ]]; then
+    if is_test_sandbox || grep -qEx '1|3|11' <<< "${cur_plugins}" || ! grep -qx '4' <<< "${cur_plugins}"; then
+      need_panel_rewrite=1
+    fi
+  else
+    if is_test_sandbox || ! grep -qx '1' <<< "${cur_plugins}" || ! grep -qx '3' <<< "${cur_plugins}" || grep -qx '11' <<< "${cur_plugins}"; then
+      need_panel_rewrite=1
+    fi
+  fi
+
+  if [[ "${need_panel_rewrite}" == "1" && "${panel_was_running}" == "1" ]] && ! is_test_sandbox; then
+    xfce4-panel --quit >/dev/null 2>&1 || pkill -u "$(id -u)" -x xfce4-panel 2>/dev/null || true
+    wait_for_xfce4_panel_stop
   fi
 
   if [[ "${eff_layout}" == "macos_dock" && -n "${plank_bin}" ]]; then
-    ensure_panel_launchpad_plugin
     xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 28 2>/dev/null || \
       xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t uint -s 28 2>/dev/null || true
-    if is_test_sandbox || ! grep -qx '11' <<< "${cur_plugins}" || grep -qx '3' <<< "${cur_plugins}"; then
+    if [[ "${need_panel_rewrite}" == "1" ]]; then
       xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -r 2>/dev/null || true
       xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
-        -t int -s 11 -t int -s 4 -t int -s 5 -t int -s 6 \
+        -t int -s 4 -t int -s 5 -t int -s 6 \
         -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10 2>/dev/null || true
     fi
 
@@ -387,21 +423,21 @@ sync_panel_and_dock_layout() {
       dconf write /net/launchpad/plank/docks/dock1/alignment "'center'" 2>/dev/null || true
       dconf write /net/launchpad/plank/docks/dock1/position "'bottom'" 2>/dev/null || true
     fi
-    if is_test_sandbox || ! pgrep -u "$(id -u)" -x plank >/dev/null 2>&1; then
-      nohup "${plank_bin}" >/dev/null 2>&1 &
-    fi
   else
-    if ! is_test_sandbox; then
-      pkill -u "$(id -u)" -x plank 2>/dev/null || true
-    fi
     xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 32 2>/dev/null || \
       xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t uint -s 32 2>/dev/null || true
-    if is_test_sandbox || ! grep -qx '3' <<< "${cur_plugins}" || grep -qx '11' <<< "${cur_plugins}"; then
+    if [[ "${need_panel_rewrite}" == "1" ]]; then
       xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -r 2>/dev/null || true
       xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
         -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 4 -t int -s 5 \
         -t int -s 6 -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10 2>/dev/null || true
     fi
+  fi
+
+  apply_panel_bg_xfconf "${eff_style}"
+
+  if [[ "${need_panel_rewrite}" == "1" && "${panel_was_running}" == "1" ]] && ! is_test_sandbox; then
+    nohup xfce4-panel --disable-wm-check >/dev/null 2>&1 &
   fi
 
   if [[ "${gtk3_changed}" == "1" ]] && ! is_test_sandbox; then
@@ -455,24 +491,25 @@ sync_desktop_ui() {
   fi
 
   if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
+    xfconf-query -c xfwm4 -p /general/scroll_workspaces -s false 2>/dev/null || \
+      xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
     sync_picom_compositor "$([[ "${eff_style}" == "glass" ]] && echo true || echo false)" "${eff_switcher}"
 
     local notify_op="1.0"
-    local panel_alpha="1.0"
     if [[ "${eff_style}" == "glass" ]]; then
       notify_op="0.88"
-      panel_alpha="0.58"
     fi
     xfconf-query -c xfce4-notifyd -p /initial-opacity -s "${notify_op}" 2>/dev/null || \
       xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s "${notify_op}" 2>/dev/null || true
-    xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 1 2>/dev/null || \
-      xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 1 2>/dev/null || true
-    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r 2>/dev/null || true
-    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n -a \
-      -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s "${panel_alpha}" \
-      2>/dev/null || true
 
     sync_panel_and_dock_layout "${eff_layout}" "${eff_style}" "${mode}" "${plank_bin}" "${gtk3_changed}"
+    if ! is_test_sandbox; then
+      if [[ -x "${HOME}/.local/bin/mutara-osd" ]]; then
+        "${HOME}/.local/bin/mutara-osd" --reload-config >/dev/null 2>&1 || true
+      elif command -v mutara-osd >/dev/null 2>&1; then
+        mutara-osd --reload-config >/dev/null 2>&1 || true
+      fi
+    fi
   fi
 }
 
