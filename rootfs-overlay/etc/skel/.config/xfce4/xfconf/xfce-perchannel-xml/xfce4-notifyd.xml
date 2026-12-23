@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-notifyd" version="1.0">
+  <property name="theme" type="string" value="Mutara-Dark"/>
+  <property name="initial-opacity" type="double" value="1.0"/>
+  <property name="expire-timeout" type="int" value="4"/>
+</channel>

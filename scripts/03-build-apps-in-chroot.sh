@@ -108,7 +108,7 @@ fi
 # Pin runtime shared libraries manually so purging -dev headers later never removes them
 apt-mark manual \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
-  librsvg2-2 librsvg2-common libx11-6 libxi6 \
+  librsvg2-2 librsvg2-common libx11-6 libxi6 libxcomposite1 libxrender1 libinput10 \
   bluez blueman rfkill pulseaudio-utils brightnessctl \
   build-essential pkg-config >/dev/null
 
@@ -117,7 +117,7 @@ dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-before-dev
 
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   libgtk-3-dev libgtk-4-dev liblightdm-gobject-1-dev \
-  librsvg2-dev libssl-dev libx11-dev libxi-dev
+  librsvg2-dev libssl-dev libx11-dev libxi-dev libxcomposite-dev libxrender-dev
 
 rustc --version
 cargo --version

@@ -135,22 +135,80 @@ echo "bluetoothctl \$*" >> "${MOCK_LOG}"
 EOF
 chmod +x "${MOCK_BIN}/xfconf-query" "${MOCK_BIN}/waydroid" "${MOCK_BIN}/bluetoothctl"
 
-PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
-  "${PROF_SCRIPT}" apply ram-saver --user-only
+MOCK_DESIGN="${SANDBOX}/design-share"
+MOCK_GTK3="${SANDBOX}/gtk-3.0"
+MOCK_GTK4="${SANDBOX}/gtk-4.0"
+UI_CONF="${SANDBOX}/desktop-ui.conf"
+mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}"
+printf '/* GTK3 Glass */\n.xfce4-panel { background-color: rgba(11, 15, 25, 0.80); }\n' > "${MOCK_DESIGN}/mutara-glass-gtk3.css"
+printf '/* GTK4 Glass */\nwindow.mutara-window { background-color: transparent; }\n' > "${MOCK_DESIGN}/mutara-glass-gtk4.css"
 
+cat > "${UI_CONF}" <<'EOF'
+visual_style=solid
+switcher_mode=compact
+touchpad_gestures=true
+EOF
+
+run_prof() {
+  PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" \
+    MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+    MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+    MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+    MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+    MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+    "${PROF_SCRIPT}" "$@"
+}
+
+run_prof apply daily --user-only
+[[ "$(cat "${ACTIVE_PROF}")" == "daily" ]] || fail "Expected active-profile=daily"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
+! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid mode must keep gtk3 glass empty"
+! grep -Fq "window.mutara-window" "${MOCK_GTK4}/mutara-glass-active.css" || fail "Solid mode must keep gtk4 glass empty"
+
+: > "${MOCK_LOG}"
+cat > "${UI_CONF}" <<'EOF'
+visual_style=glass
+switcher_mode=compact
+touchpad_gestures=true
+EOF
+run_prof sync-ui
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity"
+assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
+assert_contains "${MOCK_GTK4}/mutara-glass-active.css" "window.mutara-window"
+
+: > "${MOCK_LOG}"
+cat > "${UI_CONF}" <<'EOF'
+visual_style=solid
+switcher_mode=live_preview
+touchpad_gestures=true
+EOF
+run_prof sync-ui
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
+! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid+LivePreview must keep GTK3 glass off"
+
+: > "${MOCK_LOG}"
+cat > "${UI_CONF}" <<'EOF'
+visual_style=glass
+switcher_mode=live_preview
+touchpad_gestures=true
+EOF
+run_prof apply ram-saver --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "ram-saver" ]] || fail "Expected active-profile=ram-saver"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "waydroid session stop"
+assert_contains "${UI_CONF}" "visual_style=glass"
+assert_contains "${UI_CONF}" "switcher_mode=live_preview"
+! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "ram-saver must deactivate GTK3 glass CSS"
 if grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "mutara-profile --user-only must never touch or start bluetooth directly"
 fi
 
 : > "${MOCK_LOG}"
-PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
-  "${PROF_SCRIPT}" apply daily --user-only
-
+run_prof apply daily --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "daily" ]] || fail "Expected active-profile=daily"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
+assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
 if grep -Fq "waydroid" "${MOCK_LOG}" || grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "Switching to daily mode must NEVER auto-start Waydroid or Bluetooth"
 fi
@@ -319,9 +377,12 @@ grep -Fq "blueman-manager" "${BT_SCRIPT}" || fail "mutara-bluetooth off must als
 
 echo "[5/5] Checking VivoBook touchpad, backlight udev, Bluetooth zero-autostart, shortcuts, MIME .apk & 0.3.0 metadata..."
 TOUCHPAD_CONF="${OVERLAY}/etc/X11/xorg.conf.d/40-mutara-touchpad.conf"
+TOUCHPAD_RULES="${OVERLAY}/etc/udev/rules.d/70-mutara-touchpad-gesture.rules"
 BACKLIGHT_RULES="${OVERLAY}/etc/udev/rules.d/90-mutara-backlight.rules"
 BT_MAIN_CONF="${OVERLAY}/etc/bluetooth/main.conf"
 BLUEMAN_AUTO="${OVERLAY}/etc/skel/.config/autostart/blueman.desktop"
+XFWM4_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
+NOTIFYD_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml"
 SHORTCUTS_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml"
 MIMEAPPS="${OVERLAY}/etc/skel/.config/mimeapps.list"
 APK_DESKTOP="${OVERLAY}/usr/share/applications/mutara-apk-installer.desktop"
@@ -333,6 +394,16 @@ assert_file "${TOUCHPAD_CONF}"
 assert_contains "${TOUCHPAD_CONF}" 'Option "Tapping" "on"'
 assert_contains "${TOUCHPAD_CONF}" 'Option "NaturalScrolling" "true"'
 assert_contains "${TOUCHPAD_CONF}" 'Option "DisableWhileTyping" "true"'
+
+assert_file "${TOUCHPAD_RULES}"
+assert_contains "${TOUCHPAD_RULES}" 'ENV{ID_INPUT_TOUCHPAD}=="1"'
+assert_contains "${TOUCHPAD_RULES}" 'TAG+="uaccess"'
+! grep -Fq "ID_INPUT_KEYBOARD" "${TOUCHPAD_RULES}" || fail "Touchpad udev rule must never reference keyboard devices"
+
+assert_file "${XFWM4_XML}"
+assert_contains "${XFWM4_XML}" '<property name="use_compositing" type="bool" value="false"/>'
+assert_file "${NOTIFYD_XML}"
+assert_contains "${NOTIFYD_XML}" '<property name="initial-opacity" type="double" value="1.0"/>'
 
 assert_file "${BACKLIGHT_RULES}"
 assert_contains "${BACKLIGHT_RULES}" 'SUBSYSTEM=="backlight"'
@@ -364,10 +435,11 @@ assert cmds.get("<Alt>F1") == "xfce4-popup-whiskermenu", cmds
 assert cmds.get("XF86MonBrightnessUp") == "mutara-osd --brightness-up", cmds
 assert cmds.get("XF86MonBrightnessDown") == "mutara-osd --brightness-down", cmds
 assert "<Super>d" not in xfwm, xfwm
+assert "<Super>Tab" not in xfwm, xfwm
+assert "<Alt>Tab" not in xfwm, xfwm
+assert "<Alt><Shift>Tab" not in xfwm, xfwm
 assert xfwm.get("<Primary><Alt>d") == "show_desktop_key", xfwm
 assert xfwm.get("<Alt>F4") == "close_window_key", xfwm
-assert xfwm.get("<Alt>Tab") == "cycle_windows_key", xfwm
-assert xfwm.get("<Primary><Alt>d") == "show_desktop_key", xfwm
 PY
 assert_contains "${SHORTCUTS_XML}" '&lt;Primary&gt;&lt;Shift&gt;Escape'
 assert_contains "${SHORTCUTS_XML}" 'mutara-control-center --page task-manager'

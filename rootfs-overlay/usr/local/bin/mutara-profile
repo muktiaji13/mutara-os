@@ -4,6 +4,109 @@ set -euo pipefail
 
 HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
 ACTIVE_PROFILE_FILE="${MUTARA_ACTIVE_PROFILE_FILE:-${HOME}/.config/mutara/active-profile}"
+DESKTOP_UI_CONF="${MUTARA_DESKTOP_UI_CONF:-${HOME}/.config/mutara/desktop-ui.conf}"
+
+read_desktop_ui_value() {
+  local key="$1"
+  local default_val="$2"
+  if [[ -f "${DESKTOP_UI_CONF}" && ! -L "${DESKTOP_UI_CONF}" ]]; then
+    local val
+    val="$(awk -F= -v k="${key}" '
+      /^[[:space:]]*(#|$)/ { next }
+      {
+        kk=$1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", kk)
+        if (kk == k) {
+          vv=$2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", vv); found=vv
+        }
+      }
+      END { print found }
+    ' "${DESKTOP_UI_CONF}")"
+    if [[ -n "${val}" ]]; then
+      printf '%s' "${val,,}"
+      return 0
+    fi
+  fi
+  printf '%s' "${default_val}"
+}
+
+resolve_design_share_dir() {
+  if [[ -n "${MUTARA_DESIGN_SHARE_DIR:-}" && -d "${MUTARA_DESIGN_SHARE_DIR}" ]]; then
+    printf '%s' "${MUTARA_DESIGN_SHARE_DIR}"
+  elif [[ -d /usr/share/mutara/design-system ]]; then
+    printf '/usr/share/mutara/design-system'
+  elif [[ -d "${HOME}/.local/share/mutara/design-system" ]]; then
+    printf '%s' "${HOME}/.local/share/mutara/design-system"
+  fi
+}
+
+write_gtk_glass_file() {
+  local dst="$1"
+  local src="$2"
+  local enable="$3"
+  local dst_dir
+  dst_dir="$(dirname "${dst}")"
+  mkdir -p "${dst_dir}"
+  local tmp="${dst}.tmp.$$"
+  if [[ "${enable}" == "true" && -f "${src}" ]]; then
+    cp -f "${src}" "${tmp}"
+  else
+    cat > "${tmp}" <<'EOF'
+/* MutaraOS Optional Frosted Glass Overlay */
+/* Inactive in Solid Slate default mode */
+EOF
+  fi
+  mv -f "${tmp}" "${dst}"
+}
+
+sync_desktop_ui() {
+  local mode
+  mode="$(current_mode)"
+  local vis_style sw_mode
+  vis_style="$(read_desktop_ui_value visual_style solid)"
+  sw_mode="$(read_desktop_ui_value switcher_mode compact)"
+
+  local eff_style="solid"
+  local eff_switcher="compact"
+  if [[ "${mode}" != "ram-saver" ]]; then
+    [[ "${vis_style}" == "glass" ]] && eff_style="glass"
+    [[ "${sw_mode}" == "live_preview" ]] && eff_switcher="live_preview"
+  fi
+
+  local need_comp="false"
+  if [[ "${eff_style}" == "glass" || "${eff_switcher}" == "live_preview" ]]; then
+    need_comp="true"
+  fi
+
+  local share_dir gtk3_dir gtk4_dir
+  share_dir="$(resolve_design_share_dir || true)"
+  gtk3_dir="${MUTARA_GTK3_CONFIG_DIR:-${HOME}/.config/gtk-3.0}"
+  gtk4_dir="${MUTARA_GTK4_CONFIG_DIR:-${HOME}/.config/gtk-4.0}"
+
+  if [[ "${eff_style}" == "glass" ]]; then
+    write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk3.css" true
+    write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk4.css" true
+  else
+    write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "" false
+    write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "" false
+  fi
+
+  if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
+    xfconf-query -c xfwm4 -p /general/use_compositing -s "${need_comp}" 2>/dev/null || \
+      xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s "${need_comp}" 2>/dev/null || true
+
+    local notify_op="1.0"
+    local panel_alpha="1.0"
+    if [[ "${eff_style}" == "glass" ]]; then
+      notify_op="0.88"
+      panel_alpha="0.78"
+    fi
+    xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s "${notify_op}" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 1 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n \
+      -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s "${panel_alpha}" \
+      2>/dev/null || true
+  fi
+}
 
 run_helper() {
   if [[ -n "${MUTARA_SYSADMIN_HELPER_BIN:-}" ]]; then
@@ -72,9 +175,6 @@ case "${cmd}" in
         printf '%s\n' "${mode}" > "${ACTIVE_PROFILE_FILE}"
 
         if [[ "${mode}" == "ram-saver" ]]; then
-          if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
-            xfconf-query -c xfwm4 -p /general/use_compositing -s false 2>/dev/null || true
-          fi
           if command -v waydroid >/dev/null 2>&1; then
             waydroid session stop >/dev/null 2>&1 || true
           fi
@@ -93,10 +193,6 @@ case "${cmd}" in
           pkill -f "blueman-manager" 2>/dev/null || true
           pkill -f "blueman-adapters" 2>/dev/null || true
         else
-          # Restore XFWM4 compositing; NEVER auto-start Bluetooth or Waydroid!
-          if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
-            xfconf-query -c xfwm4 -p /general/use_compositing -s true 2>/dev/null || true
-          fi
           if [[ "${mode}" == "security" ]]; then
             if command -v waydroid >/dev/null 2>&1; then
               waydroid session stop >/dev/null 2>&1 || true
@@ -107,6 +203,8 @@ case "${cmd}" in
             pkill -f "blueman-adapters" 2>/dev/null || true
           fi
         fi
+
+        sync_desktop_ui
 
         if [[ "${user_only}" != "true" ]]; then
           helper_rc=0
@@ -125,6 +223,9 @@ case "${cmd}" in
         exit 2
         ;;
     esac
+    ;;
+  sync-ui)
+    sync_desktop_ui
     ;;
   install)
     prof="${2:-}"

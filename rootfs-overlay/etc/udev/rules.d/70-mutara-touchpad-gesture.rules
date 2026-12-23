@@ -1,0 +1,2 @@
+# MutaraOS 3-Finger Touchpad Gesture Device ACL (Touchpad nodes only, never keyboards)
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
