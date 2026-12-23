@@ -92,8 +92,10 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
             "tests/test_storage_guard.sh",
             "apps/mutara-greeter",
             "apps/mutara-osd",
+            "wmctrl",
+            "xdotool",
         ):
-            self.assertIn(suite, ci_txt, f"CI workflow missing test target: {suite}")
+            self.assertIn(suite, ci_txt, f"CI workflow missing test target or dependency: {suite}")
 
     def test_zero_emojis_and_identity_hygiene_across_repo_docs(self) -> None:
         targets = [
