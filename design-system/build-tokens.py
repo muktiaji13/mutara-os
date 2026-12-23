@@ -18,7 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from boot_assets import compile_grub, compile_plymouth
+from boot_assets import compile_grub, compile_plymouth, rasterize_svg_file
 from svg_catalog import DESIGN_DIR, ICONS_SRC, TOKENS_FILE, materialize_source_svgs
 
 
@@ -1057,11 +1057,7 @@ MaxSize=64
 
 
 def render_svg_png(svg_path: Path, png_path: Path, w: int, h: int) -> None:
-    png_path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["rsvg-convert", "-w", str(w), "-h", str(h), str(svg_path), "-o", str(png_path)],
-        check=True,
-    )
+    rasterize_svg_file(svg_path, png_path, w, h)
 
 
 def compile_calamares(cal_dir: Path, t: dict) -> None:
@@ -1215,6 +1211,101 @@ MiscDefaultGeometry=104x28
     )
 
 
+def build_glass_gtk3_css(t: dict) -> str:
+    r = t["radius"]
+    return f"""/* MutaraOS Optional Frosted Glass Overlay (GTK3 / XFCE Shells) */
+.xfce4-panel,
+.xfce4-panel.background {{
+  background-color: rgba(11, 15, 25, 0.80);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}}
+
+.xfce4-panel menu,
+window.popup menu,
+menu,
+.csd menu,
+popover,
+popover.background {{
+  background-color: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.20);
+  border-radius: {r['lg']}px;
+}}
+
+#whiskermenu-window {{
+  background-color: rgba(11, 15, 25, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: {r['lg']}px;
+}}
+
+#whiskermenu-window scrolledwindow,
+#whiskermenu-window treeview,
+#whiskermenu-window iconview {{
+  background-color: rgba(17, 24, 39, 0.72);
+}}
+
+#XfceNotifyWindow {{
+  background-color: rgba(11, 15, 25, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: {r['lg']}px;
+}}
+"""
+
+
+def build_glass_gtk4_css(t: dict) -> str:
+    r = t["radius"]
+    return f"""/* MutaraOS Optional Frosted Glass Overlay (GTK4 Native Shells) */
+window.mutara-window,
+window.mutara-appcenter-window {{
+  background-color: transparent;
+}}
+
+.mutara-sidebar {{
+  background-color: rgba(17, 24, 39, 0.80);
+  border-right: 1px solid rgba(148, 163, 184, 0.20);
+}}
+
+.mc-sidebar {{
+  background-color: rgba(11, 15, 25, 0.80);
+  border-right: 1px solid rgba(148, 163, 184, 0.20);
+}}
+
+.mc-topbar {{
+  background-color: rgba(17, 24, 39, 0.84);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}}
+
+.mutara-canvas {{
+  background-color: rgba(11, 15, 25, 0.94);
+}}
+
+.mc-workspace {{
+  background-color: rgba(17, 24, 39, 0.94);
+}}
+
+.surface-card,
+.surface-panel,
+.st-card,
+.st-action-bar {{
+  background-color: rgba(17, 24, 39, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+}}
+
+.mc-card,
+.mc-modal-card {{
+  background-color: rgba(24, 34, 53, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+}}
+
+popover.background > contents,
+window.dialog,
+dialog > box {{
+  background-color: rgba(17, 24, 39, 0.90);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: {r['lg']}px;
+}}
+"""
+
+
 def compile_all(out_dir: Path) -> None:
     materialize_source_svgs()
     tokens = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
@@ -1222,11 +1313,15 @@ def compile_all(out_dir: Path) -> None:
     tokens_css = build_tokens_css(tokens)
     gtk3_css = build_gtk3_css(tokens, tokens_css)
     gtk4_css = build_gtk4_css(tokens, tokens_css)
+    glass_gtk3_css = build_glass_gtk3_css(tokens)
+    glass_gtk4_css = build_glass_gtk4_css(tokens)
 
     ds_share = out_dir / "usr/share/mutara/design-system"
     ds_share.mkdir(parents=True, exist_ok=True)
     (ds_share / "tokens.css").write_text(tokens_css, encoding="utf-8")
     (ds_share / "mutara-gtk4.css").write_text(gtk4_css, encoding="utf-8")
+    (ds_share / "mutara-glass-gtk3.css").write_text(glass_gtk3_css, encoding="utf-8")
+    (ds_share / "mutara-glass-gtk4.css").write_text(glass_gtk4_css, encoding="utf-8")
 
     theme_root = out_dir / "usr/share/themes/Mutara-Dark"
     (theme_root / "gtk-3.0").mkdir(parents=True, exist_ok=True)
@@ -1280,9 +1375,26 @@ gtk-enable-animations=1
         ini_path.parent.mkdir(parents=True, exist_ok=True)
         ini_path.write_text(gtk_settings_ini, encoding="utf-8")
 
-    skel_gtk4_css = out_dir / "etc/skel/.config/gtk-4.0/gtk.css"
-    skel_gtk4_css.parent.mkdir(parents=True, exist_ok=True)
-    skel_gtk4_css.write_text(gtk4_css, encoding="utf-8")
+    inactive_glass_css = (
+        "/* MutaraOS Optional Frosted Glass Overlay */\n"
+        "/* Inactive in Solid Slate default mode */\n"
+    )
+    skel_gtk3_dir = out_dir / "etc/skel/.config/gtk-3.0"
+    skel_gtk3_dir.mkdir(parents=True, exist_ok=True)
+    (skel_gtk3_dir / "gtk.css").write_text(
+        '/* MutaraOS GTK3 Optional Glass Overlay Loader */\n@import url("mutara-glass-active.css");\n',
+        encoding="utf-8",
+    )
+    (skel_gtk3_dir / "mutara-glass-active.css").write_text(inactive_glass_css, encoding="utf-8")
+
+    skel_gtk4_dir = out_dir / "etc/skel/.config/gtk-4.0"
+    skel_gtk4_dir.mkdir(parents=True, exist_ok=True)
+    (skel_gtk4_dir / "gtk.css").write_text(
+        gtk4_css
+        + '\n/* MutaraOS GTK4 Optional Glass Overlay Loader */\n@import url("mutara-glass-active.css");\n',
+        encoding="utf-8",
+    )
+    (skel_gtk4_dir / "mutara-glass-active.css").write_text(inactive_glass_css, encoding="utf-8")
 
 
 def main() -> None:

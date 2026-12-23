@@ -85,6 +85,8 @@ class MutaraDesignSystemTests(unittest.TestCase):
             expected_files = [
                 "usr/share/mutara/design-system/tokens.css",
                 "usr/share/mutara/design-system/mutara-gtk4.css",
+                "usr/share/mutara/design-system/mutara-glass-gtk3.css",
+                "usr/share/mutara/design-system/mutara-glass-gtk4.css",
                 "usr/share/themes/Mutara-Dark/index.theme",
                 "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
                 "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
@@ -102,8 +104,11 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "etc/gtk-3.0/settings.ini",
                 "etc/gtk-4.0/settings.ini",
                 "etc/skel/.config/gtk-3.0/settings.ini",
+                "etc/skel/.config/gtk-3.0/gtk.css",
+                "etc/skel/.config/gtk-3.0/mutara-glass-active.css",
                 "etc/skel/.config/gtk-4.0/settings.ini",
                 "etc/skel/.config/gtk-4.0/gtk.css",
+                "etc/skel/.config/gtk-4.0/mutara-glass-active.css",
                 "etc/skel/.config/xfce4/terminal/terminalrc",
                 "etc/calamares/branding/mutara/branding.desc",
                 "etc/calamares/branding/mutara/stylesheet.qss",
@@ -205,12 +210,49 @@ class MutaraDesignSystemTests(unittest.TestCase):
             for gtk_rel in [
                 "usr/share/mutara/design-system/tokens.css",
                 "usr/share/mutara/design-system/mutara-gtk4.css",
+                "usr/share/mutara/design-system/mutara-glass-gtk3.css",
+                "usr/share/mutara/design-system/mutara-glass-gtk4.css",
                 "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
                 "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
             ]:
                 css_text = (out_dir / gtk_rel).read_text(encoding="utf-8")
                 self.assertNotIn("var(--", css_text, f"Forbidden CSS var(-- in {gtk_rel}")
                 self.assertNotIn("backdrop-filter", css_text, f"Forbidden blur in {gtk_rel}")
+                self.assertNotIn("filter: blur(", css_text, f"Forbidden filter blur in {gtk_rel}")
+
+            glass_gtk3_txt = (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk3.css").read_text(encoding="utf-8")
+            for sel in (".xfce4-panel", "#whiskermenu-window", "#XfceNotifyWindow", "rgba(11, 15, 25,"):
+                self.assertIn(sel, glass_gtk3_txt)
+
+            glass_gtk4_txt = (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk4.css").read_text(encoding="utf-8")
+            for sel in (
+                "window.mutara-window",
+                ".mutara-sidebar",
+                ".mutara-canvas",
+                ".surface-card",
+                "window.mutara-appcenter-window",
+                ".mc-sidebar",
+                ".mc-topbar",
+                ".mc-workspace",
+                ".mc-card",
+                "popover.background > contents",
+                "rgba(11, 15, 25, 0.94)",
+                "rgba(17, 24, 39, 0.94)",
+            ):
+                self.assertIn(sel, glass_gtk4_txt)
+
+            skel3_css = (out_dir / "etc/skel/.config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn('@import url("mutara-glass-active.css");', skel3_css)
+            skel4_css = (out_dir / "etc/skel/.config/gtk-4.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn('@import url("mutara-glass-active.css");', skel4_css)
+            self.assertEqual(
+                (out_dir / "etc/skel/.config/gtk-3.0/mutara-glass-active.css").read_text(encoding="utf-8").strip().splitlines()[-1],
+                "/* Inactive in Solid Slate default mode */",
+            )
+            self.assertEqual(
+                (out_dir / "etc/skel/.config/gtk-4.0/mutara-glass-active.css").read_text(encoding="utf-8").strip().splitlines()[-1],
+                "/* Inactive in Solid Slate default mode */",
+            )
 
             for p in list(out_dir.rglob("*")) + list((REPO_ROOT / "design-system").rglob("*")):
                 if p.is_file() and p.suffix in {".css", ".svg", ".qss", ".desc", ".theme", ".json", ".xpm"}:
@@ -258,6 +300,36 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 env=env,
             )
             self.assertIn("GTK4_CSS_OK", res4.stdout)
+
+            # Validate optional glass overlays concatenated with tokens.css in Xvfb GTK3 & GTK4
+            tokens_css = (out_dir / "usr/share/mutara/design-system/tokens.css").read_text(encoding="utf-8")
+            combined_g3 = Path(tmp) / "test-glass-gtk3.css"
+            combined_g3.write_text(
+                tokens_css + "\n" + (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk3.css").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            res_g3 = subprocess.run(
+                ["xvfb-run", "-a", sys.executable, "-c", check_script, str(combined_g3)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertIn("GTK3_CSS_OK", res_g3.stdout)
+
+            combined_g4 = Path(tmp) / "test-glass-gtk4.css"
+            combined_g4.write_text(
+                tokens_css + "\n" + (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk4.css").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            res_g4 = subprocess.run(
+                ["xvfb-run", "-a", sys.executable, "-c", check_gtk4, str(combined_g4)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertIn("GTK4_CSS_OK", res_g4.stdout)
 
 
 if __name__ == "__main__":

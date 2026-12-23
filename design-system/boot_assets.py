@@ -20,15 +20,33 @@ def hex_to_norm_rgb(hex_str: str) -> tuple[float, float, float]:
     return (round(r / 255.0, 4), round(g / 255.0, 4), round(b / 255.0, 4))
 
 
+def rasterize_svg_file(svg_path: Path, png_path: Path, w: int, h: int) -> None:
+    """Rasterize an SVG file to PNG via rsvg-convert with GdkPixbuf fallback."""
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    rsvg = shutil.which("rsvg-convert")
+    if rsvg:
+        subprocess.run(
+            [rsvg, "-w", str(w), "-h", str(h), str(svg_path), "-o", str(png_path)],
+            check=True,
+        )
+        return
+    import gi
+
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(svg_path), w, h, False)
+    if pb is None:
+        raise RuntimeError(f"Failed to rasterize SVG with GdkPixbuf: {svg_path}")
+    pb.savev(str(png_path), "png", [], [])
+
+
 def render_svg_to_png(svg_content: str, out_png: Path, w: int, h: int) -> None:
     out_png.parent.mkdir(parents=True, exist_ok=True)
     tmp_svg = out_png.with_suffix(".tmp.svg")
     tmp_svg.write_text(svg_content, encoding="utf-8")
     try:
-        subprocess.run(
-            ["rsvg-convert", "-w", str(w), "-h", str(h), str(tmp_svg), "-o", str(out_png)],
-            check=True,
-        )
+        rasterize_svg_file(tmp_svg, out_png, w, h)
     finally:
         tmp_svg.unlink(missing_ok=True)
 
@@ -217,10 +235,7 @@ def compile_plymouth(ply_dir: Path, t: dict) -> None:
     r_bg, g_bg, b_bg = hex_to_norm_rgb(c["bg"]["primary"])
 
     # 1. Emblem 72x72
-    subprocess.run(
-        ["rsvg-convert", "-w", "72", "-h", "72", str(ICONS_SRC / "mutara-logo.svg"), "-o", str(ply_dir / "emblem.png")],
-        check=True,
-    )
+    rasterize_svg_file(ICONS_SRC / "mutara-logo.svg", ply_dir / "emblem.png", 72, 72)
 
     # 2. Wordmark "MutaraOS" 220x36
     wordmark_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 36" width="220" height="36">
