@@ -39,12 +39,12 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
 for idx, (title, x, y, r, g, b) in enumerate([
-    ("Alpha App - Tab 1", 60, 60, 0.14, 0.39, 0.92),
-    ("Beta Player - YouTube", 160, 120, 0.02, 0.71, 0.83),
-    ("Gamma OtherWorkspace", 260, 160, 0.86, 0.15, 0.15),
+    ("Alpha App - Tab 1", 20, 20, 0.14, 0.39, 0.92),
+    ("Beta Player - YouTube", 260, 20, 0.02, 0.71, 0.83),
+    ("Gamma OtherWorkspace", 500, 20, 0.86, 0.15, 0.15),
 ]):
     w = Gtk.Window(title=title)
-    w.set_default_size(420, 260)
+    w.set_default_size(220, 160)
     w.move(x, y)
     da = Gtk.DrawingArea()
     def on_draw(widget, cr, col=(r, g, b)):
@@ -124,9 +124,38 @@ OSD_PID=\$!
 sleep 1.0
 
 # Test Alt+Tab cycles ONLY between Beta & Alpha on Workspace 0 (never Gamma on WS 1)
+# AND verify Live Preview renders real XComposite window pixels (blue Alpha + cyan Beta)
 BEFORE_ACTIVE=\$(xprop -root -f _NET_ACTIVE_WINDOW 32x ' \$0\n' _NET_ACTIVE_WINDOW | awk '{print tolower(\$2)}')
 xdotool keydown Alt_L key Tab
-sleep 0.35
+sleep 0.45
+python3 - "${SANDBOX}/live-alt-tab.png" <<'PY'
+import sys, gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk
+
+root = Gdk.get_default_root_window()
+pb = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
+assert pb is not None
+pb.savev(sys.argv[1], "png", [], [])
+
+w, h, rs, nch = pb.get_width(), pb.get_height(), pb.get_rowstride(), pb.get_n_channels()
+pixels = pb.get_pixels()
+# Sample center strip where Alt+Tab Live Preview switcher appears (~x 350..1016, y 280..480)
+blue_hits = 0
+cyan_hits = 0
+for y in range(280, min(h, 480), 4):
+    off = y * rs
+    for x in range(360, min(w, 1000), 4):
+        idx = off + x * nch
+        r, g, b = pixels[idx], pixels[idx + 1], pixels[idx + 2]
+        if abs(r - 36) < 20 and abs(g - 99) < 20 and abs(b - 235) < 20:
+            blue_hits += 1
+        elif abs(r - 5) < 20 and abs(g - 181) < 20 and abs(b - 212) < 20:
+            cyan_hits += 1
+print(f"LIVE_SWITCHER_THUMBNAIL_PIXELS blue={blue_hits} cyan={cyan_hits}")
+assert blue_hits >= 120 and cyan_hits >= 120, f"Live Preview missing real XComposite pixels (blue={blue_hits}, cyan={cyan_hits})"
+PY
 xdotool keyup Alt_L
 sleep 0.4
 AFTER_ACTIVE=\$(xprop -root -f _NET_ACTIVE_WINDOW 32x ' \$0\n' _NET_ACTIVE_WINDOW | awk '{print tolower(\$2)}')

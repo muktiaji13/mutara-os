@@ -553,6 +553,27 @@ bool mutara_x11_has_composite(Display *dpy) {
     return XCompositeQueryExtension(dpy, &ev, &err) != 0;
 }
 
+static Window resolve_toplevel_frame_window(Display *dpy, Window client_xid) {
+    Window cur = client_xid;
+    for (int hop = 0; hop < 8; hop++) {
+        Window root = None;
+        Window parent = None;
+        Window *children = NULL;
+        unsigned int nchild = 0;
+        if (!XQueryTree(dpy, cur, &root, &parent, &children, &nchild)) {
+            break;
+        }
+        if (children) {
+            XFree(children);
+        }
+        if (parent == root || parent == None) {
+            return cur;
+        }
+        cur = parent;
+    }
+    return client_xid;
+}
+
 cairo_surface_t *mutara_x11_capture_window_preview(
     Display *dpy,
     Window xid,
@@ -564,16 +585,54 @@ cairo_surface_t *mutara_x11_capture_window_preview(
     }
 
     MutaraX11ErrFn prev = push_x11_trap(dpy);
+    Window target_xid = resolve_toplevel_frame_window(dpy, xid);
     XWindowAttributes attr;
     memset(&attr, 0, sizeof(attr));
-    if (!XGetWindowAttributes(dpy, xid, &attr) || attr.map_state != IsViewable ||
-        attr.width <= 0 || attr.height <= 0) {
-        pop_x11_trap(dpy, prev);
-        return NULL;
+    Pixmap src_pix = None;
+    Window temp_redirect_win = None;
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+        Window cand = (attempt == 0) ? target_xid : xid;
+        if (attempt == 1 && cand == target_xid) {
+            break;
+        }
+        g_x11_error_caught = 0;
+        memset(&attr, 0, sizeof(attr));
+        if (!XGetWindowAttributes(dpy, cand, &attr) || attr.map_state != IsViewable ||
+            attr.width <= 0 || attr.height <= 0 || g_x11_error_caught) {
+            continue;
+        }
+        src_pix = XCompositeNameWindowPixmap(dpy, cand);
+        XSync(dpy, False);
+        if (!g_x11_error_caught && src_pix != None) {
+            break;
+        }
+        if (src_pix != None) {
+            XFreePixmap(dpy, src_pix);
+            src_pix = None;
+        }
+
+        /* Fallback when no XComposite compositor redirected root subwindows (e.g. Xvfb) */
+        g_x11_error_caught = 0;
+        XCompositeRedirectWindow(dpy, cand, CompositeRedirectAutomatic);
+        XSync(dpy, False);
+        if (!g_x11_error_caught) {
+            src_pix = XCompositeNameWindowPixmap(dpy, cand);
+            XSync(dpy, False);
+            if (!g_x11_error_caught && src_pix != None) {
+                temp_redirect_win = cand;
+                break;
+            }
+            if (src_pix != None) {
+                XFreePixmap(dpy, src_pix);
+                src_pix = None;
+            }
+            XCompositeUnredirectWindow(dpy, cand, CompositeRedirectAutomatic);
+            XSync(dpy, False);
+        }
     }
 
-    Pixmap src_pix = XCompositeNameWindowPixmap(dpy, xid);
-    if (g_x11_error_caught || src_pix == None) {
+    if (src_pix == None) {
         pop_x11_trap(dpy, prev);
         return NULL;
     }
@@ -582,37 +641,62 @@ cairo_surface_t *mutara_x11_capture_window_preview(
     XRenderPictFormat *dst_fmt = XRenderFindStandardFormat(dpy, PictStandardARGB32);
     if (!src_fmt || !dst_fmt) {
         XFreePixmap(dpy, src_pix);
+        if (temp_redirect_win != None) {
+            XCompositeUnredirectWindow(dpy, temp_redirect_win, CompositeRedirectAutomatic);
+        }
         pop_x11_trap(dpy, prev);
         return NULL;
+    }
+
+    double scale_w = (double)attr.width / (double)dst_w;
+    double scale_h = (double)attr.height / (double)dst_h;
+    double fit_scale = scale_w > scale_h ? scale_w : scale_h;
+    if (fit_scale <= 0.0) {
+        fit_scale = 1.0;
+    }
+    int fit_w = (int)lround((double)attr.width / fit_scale);
+    int fit_h = (int)lround((double)attr.height / fit_scale);
+    if (fit_w < 1) {
+        fit_w = 1;
+    } else if (fit_w > dst_w) {
+        fit_w = dst_w;
+    }
+    if (fit_h < 1) {
+        fit_h = 1;
+    } else if (fit_h > dst_h) {
+        fit_h = dst_h;
     }
 
     XRenderPictureAttributes pa;
     memset(&pa, 0, sizeof(pa));
     Picture src_pic = XRenderCreatePicture(dpy, src_pix, src_fmt, 0, &pa);
-    Pixmap dst_pix = XCreatePixmap(dpy, DefaultRootWindow(dpy), (unsigned)dst_w, (unsigned)dst_h, 32);
+    Pixmap dst_pix = XCreatePixmap(
+        dpy, DefaultRootWindow(dpy), (unsigned)fit_w, (unsigned)fit_h, 32
+    );
     Picture dst_pic = XRenderCreatePicture(dpy, dst_pix, dst_fmt, 0, &pa);
 
     XTransform xf;
     memset(&xf, 0, sizeof(xf));
-    double sx = (double)attr.width / (double)dst_w;
-    double sy = (double)attr.height / (double)dst_h;
-    xf.matrix[0][0] = XDoubleToFixed(sx);
-    xf.matrix[1][1] = XDoubleToFixed(sy);
+    xf.matrix[0][0] = XDoubleToFixed((double)attr.width / (double)fit_w);
+    xf.matrix[1][1] = XDoubleToFixed((double)attr.height / (double)fit_h);
     xf.matrix[2][2] = XDoubleToFixed(1.0);
     XRenderSetPictureTransform(dpy, src_pic, &xf);
     XRenderSetPictureFilter(dpy, src_pic, FilterBilinear, NULL, 0);
     XRenderComposite(
-        dpy, PictOpSrc, src_pic, None, dst_pic, 0, 0, 0, 0, 0, 0, (unsigned)dst_w, (unsigned)dst_h
+        dpy, PictOpSrc, src_pic, None, dst_pic, 0, 0, 0, 0, 0, 0, (unsigned)fit_w, (unsigned)fit_h
     );
 
     XImage *img = XGetImage(
-        dpy, dst_pix, 0, 0, (unsigned)dst_w, (unsigned)dst_h, AllPlanes, ZPixmap
+        dpy, dst_pix, 0, 0, (unsigned)fit_w, (unsigned)fit_h, AllPlanes, ZPixmap
     );
 
     XRenderFreePicture(dpy, dst_pic);
     XFreePixmap(dpy, dst_pix);
     XRenderFreePicture(dpy, src_pic);
     XFreePixmap(dpy, src_pix);
+    if (temp_redirect_win != None) {
+        XCompositeUnredirectWindow(dpy, temp_redirect_win, CompositeRedirectAutomatic);
+    }
 
     int err = pop_x11_trap(dpy, prev);
     if (err || !img) {
@@ -629,14 +713,16 @@ cairo_surface_t *mutara_x11_capture_window_preview(
         for (int y = 0; y < dst_h; y++) {
             uint32_t *row = (uint32_t *)(dst_buf + (size_t)y * (size_t)dst_stride);
             for (int x = 0; x < dst_w; x++) {
+                row[x] = 0xFF0F172AU;
+            }
+        }
+        int ox = (dst_w - fit_w) / 2;
+        int oy = (dst_h - fit_h) / 2;
+        for (int y = 0; y < fit_h; y++) {
+            uint32_t *row = (uint32_t *)(dst_buf + (size_t)(oy + y) * (size_t)dst_stride);
+            for (int x = 0; x < fit_w; x++) {
                 uint32_t px = (uint32_t)XGetPixel(img, x, y);
-                /* Ensure opaque alpha channel when compositing 24-bit windows */
-                if ((px & 0xFF000000U) == 0 && (px & 0x00FFFFFFU) != 0) {
-                    px |= 0xFF000000U;
-                } else {
-                    px |= 0xFF000000U;
-                }
-                row[x] = px;
+                row[ox + x] = px | 0xFF000000U;
             }
         }
         cairo_surface_mark_dirty(out);

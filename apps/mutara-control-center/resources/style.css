@@ -1244,18 +1244,18 @@ button.br-row-remove-btn:disabled {
 
 /* Settings, System Tuner Tabs & Environment Profile Controls */
 .st-card {
-    padding: 12px 14px;
+    padding: 10px 14px;
 }
 
 .st-interval-row {
     border-bottom: 1px solid @border_subtle;
-    padding-top: 6px;
-    padding-bottom: 6px;
+    padding-top: 4px;
+    padding-bottom: 4px;
 }
 
 .st-interval-row-last {
-    padding-top: 6px;
-    padding-bottom: 4px;
+    padding-top: 4px;
+    padding-bottom: 2px;
 }
 
 .st-val-pill {

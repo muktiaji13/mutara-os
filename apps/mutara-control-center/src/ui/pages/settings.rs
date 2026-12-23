@@ -102,9 +102,9 @@ impl SettingsPage {
         let (disk_saved, _) = disk_saved_config.sanitized();
         let (draft, _) = live_config.sanitized();
 
-        let root = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
-        root.set_margin_top(14);
-        root.set_margin_bottom(14);
+        let root = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        root.set_margin_top(10);
+        root.set_margin_bottom(10);
         root.set_margin_start(24);
         root.set_margin_end(24);
         root.set_hexpand(true);
@@ -134,7 +134,7 @@ impl SettingsPage {
         workspace.set_vexpand(false);
 
         // Left Column: Live Monitoring Refresh Intervals
-        let left_card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        let left_card = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
         left_card.add_css_class("surface-card");
         left_card.add_css_class("st-card");
         left_card.set_hexpand(true);
