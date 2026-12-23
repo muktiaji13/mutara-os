@@ -1,0 +1,65 @@
+name: MutaraOS CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-os-and-native-daemons:
+    name: Design System, Governance, Overlay & Native C Suites
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu Jammy build and headless X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config rsync \
+            python3 python3-yaml python3-gi python3-pil \
+            gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-gdkpixbuf-2.0 \
+            librsvg2-bin grub-common \
+            libgtk-3-dev liblightdm-gobject-1-dev \
+            libx11-dev libxi-dev libxcomposite-dev libxrender-dev \
+            xvfb xauth dbus-x11 xfwm4 xfconf x11-utils
+
+      - name: Provision isolated 50G sparse /mnt/hdd workspace for storage-guard parity
+        run: |
+          truncate -s 50G /tmp/mutara-ci-hdd.img
+          mkfs.ext4 -q -F /tmp/mutara-ci-hdd.img
+          sudo mkdir -p /mnt/hdd
+          sudo mount -o loop /tmp/mutara-ci-hdd.img /mnt/hdd
+          sudo mkdir -p /mnt/hdd/home/mukti/Projects/MutaraOS /mnt/hdd/home/mukti/.cache/mutara-build/tmp
+          sudo chown -R "$USER:$USER" /mnt/hdd/home
+          rsync -a --exclude='.git/objects/pack' "$GITHUB_WORKSPACE/" /mnt/hdd/home/mukti/Projects/MutaraOS/
+          touch /mnt/hdd/home/mukti/Projects/ubuntu-22.04.5-desktop-amd64.iso
+
+      - name: Verify repository governance and zero-emoji hygiene
+        working-directory: /mnt/hdd/home/mukti/Projects/MutaraOS
+        run: python3 -m unittest tests/test_repo_governance.py
+
+      - name: Verify centralized v0.4.0 design system, GTK3/GTK4 CSS, Qt5 Dolphin QSS, and SVGs
+        working-directory: /mnt/hdd/home/mukti/Projects/MutaraOS
+        run: python3 -m unittest tests/test_design_system.py
+
+      - name: Verify storage guard, rootfs overlay, UX shortcuts/MIMEs, and Wine wrapper suites
+        working-directory: /mnt/hdd/home/mukti/Projects/MutaraOS
+        run: |
+          bash -n scripts/*.sh tests/*.sh rootfs-overlay/usr/local/bin/*
+          bash tests/test_storage_guard.sh
+          bash tests/test_mutara_wine.sh
+          bash tests/test_v030_overlay_scripts.sh
+
+      - name: Build and verify mutara-greeter & mutara-osd (unit + X11 E2E)
+        working-directory: /mnt/hdd/home/mukti/Projects/MutaraOS
+        run: |
+          make -C apps/mutara-greeter test release
+          make -C apps/mutara-osd test release
+          bash apps/mutara-osd/tests/test_osd_x11_e2e.sh
