@@ -107,8 +107,8 @@ inactiveForeground=148,163,184
 [General]
 ColorScheme=MutaraSlateDark
 Name=Mutara Slate Dark
-TerminalApplication=xfce4-terminal
-TerminalService=xfce4-terminal.desktop
+TerminalApplication=kitty
+TerminalService=kitty.desktop
 shadeSortColumn=true
 
 [Icons]

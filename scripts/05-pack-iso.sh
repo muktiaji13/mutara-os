@@ -79,11 +79,11 @@ if (( SKIP_SQUASHFS == 0 )); then
     -processors "${SQ_PROCS}" -noappend -comp zstd -Xcompression-level "${ZSTD_LVL}" -b 1M
 
   SQ_BYTES="$(stat -c '%s' "${ISO_EXTRACT}/casper/filesystem.squashfs")"
-  if (( SQ_BYTES > 2202009600 )) && [[ "${OUT_NAME}" == "mutara-os-0.4.0-amd64.iso" ]]; then
-    log_info "    Zstd squashfs > 2.05 GiB; re-packing with XZ 1 MiB blocks to stay strictly <= 2,252 MiB ISO..."
+  if (( SQ_BYTES > 1910000000 )) && [[ "${OUT_NAME}" == "mutara-os-0.4.0-amd64.iso" ]]; then
+    log_info "    Zstd squashfs > 1.78 GiB; re-packing with XZ 1 MiB x86 BCJ blocks to stay strictly < 2.00 GiB GitHub Release limit..."
     rm -f "${ISO_EXTRACT}/casper/filesystem.squashfs"
     nice -n 10 mksquashfs "${SQUASHFS_ROOT}" "${ISO_EXTRACT}/casper/filesystem.squashfs" \
-      -processors "${SQ_PROCS}" -noappend -comp xz -b 1M -Xdict-size 100%
+      -processors "${SQ_PROCS}" -noappend -comp xz -b 1M -Xbcj x86 -Xdict-size 100%
   fi
 else
   [[ -s "${ISO_EXTRACT}/casper/filesystem.squashfs" ]] || { log_err "--skip-squashfs set, but filesystem.squashfs missing!"; exit 1; }

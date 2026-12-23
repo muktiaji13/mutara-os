@@ -46,11 +46,17 @@ cp -a "${DESIGN_OUT}/etc/." "${SQUASHFS_ROOT}/etc/"
 if [[ -f "${SQUASHFS_ROOT}/usr/lib/x86_64-linux-gnu/qt5/plugins/styles/breeze.so" ]] && [[ -f "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf" ]]; then
   sed -i 's|^style=.*|style=Breeze|' "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf"
 fi
-for auto_mask in "${SQUASHFS_ROOT}/etc/xdg/autostart/baloo_file.desktop" "${SQUASHFS_ROOT}/etc/xdg/autostart/nm-applet.desktop" "${SQUASHFS_ROOT}/etc/xdg/autostart/geoclue-demo-agent.desktop"; do
+for auto_mask in \
+  "${SQUASHFS_ROOT}/etc/xdg/autostart/baloo_file.desktop" \
+  "${SQUASHFS_ROOT}/etc/xdg/autostart/nm-applet.desktop" \
+  "${SQUASHFS_ROOT}/etc/xdg/autostart/geoclue-demo-agent.desktop" \
+  "${SQUASHFS_ROOT}/etc/xdg/autostart/picom.desktop" \
+  "${SQUASHFS_ROOT}/etc/xdg/autostart/plank.desktop"; do
   if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
     printf '\nHidden=true\n' >> "${auto_mask}"
   fi
 done
+rm -rf "${SQUASHFS_ROOT}/etc/skel/.config/xfce4/terminal"
 
 # Mirror Calamares branding into /usr/share/calamares/branding/mutara as well
 mkdir -p "${SQUASHFS_ROOT}/usr/share/calamares/branding/mutara"

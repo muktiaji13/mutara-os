@@ -15,18 +15,18 @@ pkg_installed() {
   [[ "${status}" == ii* ]]
 }
 
-# 1. Bloatware MUST be purged
-for bad_pkg in snapd gnome-shell gdm3 ubuntu-desktop libreoffice-core; do
+# 1. Bloatware & on-demand optional packs MUST be purged from base rootfs
+for bad_pkg in snapd gnome-shell gdm3 ubuntu-desktop libreoffice-core xfce4-terminal plank libwebkit2gtk-4.1-0 libllvm13; do
   if pkg_installed "${bad_pkg}"; then
-    log_err "FAIL: Bloat package '${bad_pkg}' is still installed!"
+    log_err "FAIL: Bloat/on-demand package '${bad_pkg}' is still installed!"
     exit 1
   fi
 done
 
-# 2. Required XFCE, LightDM, GTK4, Dolphin, qt5ct, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
+# 2. Required XFCE, LightDM, GTK4, Kitty, Picom, Dolphin, qt5ct, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
 REQ_PKGS=(
   casper user-setup
-  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin xfce4-terminal ristretto
+  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin kitty picom ristretto
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart
   gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1
@@ -47,11 +47,15 @@ fi
 [[ -f "${ROOT}/etc/X11/Xsession.d/90mutara-qt" ]] || { log_err "FAIL: /etc/X11/Xsession.d/90mutara-qt missing!"; exit 1; }
 [[ -f "${ROOT}/etc/xdg/baloofilerc" ]] || { log_err "FAIL: /etc/xdg/baloofilerc missing!"; exit 1; }
 grep -q '^Theme=Mutara-Icons' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals must use Mutara-Icons!"; exit 1; }
-grep -q '^TerminalApplication=xfce4-terminal' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals missing TerminalApplication=xfce4-terminal!"; exit 1; }
+grep -q '^TerminalApplication=kitty' "${ROOT}/etc/xdg/kdeglobals" || { log_err "FAIL: /etc/xdg/kdeglobals missing TerminalApplication=kitty!"; exit 1; }
 grep -q '^Indexing-Enabled=false' "${ROOT}/etc/xdg/baloofilerc" || { log_err "FAIL: Baloo indexing not disabled!"; exit 1; }
 [[ -f "${ROOT}/etc/skel/.config/autostart/baloo_file.desktop" ]] || { log_err "FAIL: baloo_file.desktop autostart mask missing!"; exit 1; }
 grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/nm-applet.desktop" || { log_err "FAIL: nm-applet.desktop autostart mask missing!"; exit 1; }
 grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/geoclue-demo-agent.desktop" || { log_err "FAIL: geoclue-demo-agent.desktop autostart mask missing!"; exit 1; }
+grep -q '^Hidden=true' "${ROOT}/etc/skel/.config/autostart/picom.desktop" || { log_err "FAIL: picom.desktop autostart mask missing!"; exit 1; }
+[[ -f "${ROOT}/etc/xdg/autostart/mutara-ui-sync.desktop" ]] || { log_err "FAIL: mutara-ui-sync.desktop missing!"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/mutara-launchpad.desktop" ]] || { log_err "FAIL: mutara-launchpad.desktop missing!"; exit 1; }
+[[ -f "${ROOT}/usr/share/xfce4/helpers/kitty.desktop" ]] || { log_err "FAIL: /usr/share/xfce4/helpers/kitty.desktop missing!"; exit 1; }
 
 if grep -q "/snap/bin/firefox" "${ROOT}/usr/bin/firefox" 2>/dev/null; then
   log_err "FAIL: /usr/bin/firefox is still Ubuntu's Snap wrapper stub!"
@@ -203,6 +207,10 @@ grep -q "org.mutara.ControlCenter.desktop" "${ROOT}/etc/skel/.config/xfce4/panel
   log_err "FAIL: whiskermenu-1.rc favorites missing org.mutara.ControlCenter.desktop!"
   exit 1
 }
+grep -q "kitty.desktop" "${ROOT}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc" || {
+  log_err "FAIL: whiskermenu-1.rc favorites missing kitty.desktop!"
+  exit 1
+}
 
 if [[ "${EXPECT_AGY:-0}" == "1" ]]; then
   [[ -x "${ROOT}/usr/bin/agy" ]] || { log_err "FAIL: EXPECT_AGY=1 but /usr/bin/agy missing!"; exit 1; }
@@ -214,6 +222,10 @@ fi
 if [[ "${CHECK_DESIGN_ROLLOUT:-1}" == "1" ]]; then
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK3 theme missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css" ]] || { log_err "FAIL: Mutara-Dark GTK4 theme missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/themes/Mutara-Glass/xfwm4/themerc" ]] || { log_err "FAIL: Mutara-Glass XFWM4 theme missing"; exit 1; }
+  [[ -f "${ROOT}/usr/share/plank/themes/Mutara-MacGlass/dock.theme" ]] || { log_err "FAIL: Mutara-MacGlass Plank theme missing"; exit 1; }
+  [[ -f "${ROOT}/etc/xdg/mutara/picom-glass-glx.conf" ]] || { log_err "FAIL: picom-glass-glx.conf missing"; exit 1; }
+  [[ -f "${ROOT}/etc/skel/.config/kitty/kitty.conf" ]] || { log_err "FAIL: kitty.conf missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/icons/Mutara-Icons/index.theme" ]] || { log_err "FAIL: Mutara-Icons missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/qt5ct/qss/mutara-slate-dark.qss" ]] || { log_err "FAIL: Dolphin mutara-slate-dark.qss missing"; exit 1; }
   [[ -f "${ROOT}/usr/share/qt5ct/qss/mutara-glass-dark.qss" ]] || { log_err "FAIL: Dolphin mutara-glass-dark.qss missing"; exit 1; }

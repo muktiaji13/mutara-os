@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mutara Desktop Style & Layout Sync
+Comment=Restores Frosted Glass picom or macOS Dock plank on login when enabled (0 MB in Solid Slate)
+Exec=/usr/local/bin/mutara-profile sync-ui
+OnlyShowIn=XFCE;
+Terminal=false
+StartupNotify=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

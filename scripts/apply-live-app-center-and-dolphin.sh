@@ -110,9 +110,9 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
     WHISKER_RC="${USER_HOME}/.config/xfce4/panel/whiskermenu-1.rc"
     if [[ -f "${WHISKER_RC}" ]]; then
       if grep -q '^favorites=' "${WHISKER_RC}"; then
-        sed -i 's|^favorites=.*|favorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,xfce4-terminal.desktop,firefox.desktop|' "${WHISKER_RC}"
+        sed -i 's|^favorites=.*|favorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,kitty.desktop,firefox.desktop|' "${WHISKER_RC}"
       else
-        printf '\nfavorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,xfce4-terminal.desktop,firefox.desktop\n' >> "${WHISKER_RC}"
+        printf '\nfavorites=org.kde.dolphin.desktop,org.mutara.AppCenter.desktop,org.mutara.ControlCenter.desktop,kitty.desktop,firefox.desktop\n' >> "${WHISKER_RC}"
       fi
       chown "${USER_UID}:${USER_GID}" "${WHISKER_RC}"
     else

@@ -81,6 +81,14 @@ PURGE_PATTERNS=(
   apport 'apport-*' whoopsie kerneloops
   update-notifier 'update-manager*'
   zsys 'system-config-printer*'
+  xfce4-terminal plank
+  'libwebkit2gtk-*' 'libjavascriptcoregtk-*'
+  yelp libyelp0 gnome-user-docs ubuntu-docs zenity zenity-common
+  libllvm13
+  ibus ibus-data 'ibus-*' libpinyin13 libpinyin-data mozc-server
+  'mythes-*' 'hyphen-*' 'language-pack-gnome-*'
+  'ubuntu-wallpapers*' fonts-arphic-uming fonts-arphic-ukai
+  libicu-dev
 )
 TO_PURGE=()
 for pat in "${PURGE_PATTERNS[@]}"; do
@@ -111,10 +119,10 @@ apt-get update
 # Set LightDM as default display manager preseed
 echo "lightdm shared/default-x-display-manager select lightdm" | debconf-set-selections
 
-# Install Kali-Pro XFCE 4 desktop, LightDM, GTK4 & WebKit runtimes, Zsh, zram, SSH, Firefox .deb, Calamares & dev tools
+# Install Kali-Pro XFCE 4 desktop, LightDM, GTK4, Kitty, Picom, Zsh, zram, SSH, Firefox .deb, Calamares & dev tools
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4 xfconf \
-  xfce4-whiskermenu-plugin xfce4-terminal xfce4-notifyd \
+  xfce4-whiskermenu-plugin kitty picom xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
   xfce4-screenshooter mousepad ristretto \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
@@ -145,8 +153,8 @@ sed -i 's|^#\?SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd || true
 sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf || true
 chsh -s /usr/bin/zsh root || usermod -s /usr/bin/zsh root
 
-# Disable background auto-upgrade, KDE Baloo file indexer CPU spikes, nm-applet (replaced by mutara-osd Wi-Fi flyout), and geoclue demo autostart
-for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop; do
+# Disable background auto-upgrade, KDE Baloo file indexer CPU spikes, nm-applet (replaced by mutara-osd Wi-Fi flyout), picom/plank autostart (governed by mutara-profile sync-ui), and geoclue demo autostart
+for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop /etc/xdg/autostart/picom.desktop /etc/xdg/autostart/plank.desktop; do
   if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
     printf '\nHidden=true\n' >> "${auto_mask}"
   fi

@@ -83,9 +83,9 @@ export CARGO_HTTP_MULTIPLEXING="false"
 export CARGO_BUILD_JOBS="1"
 APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold")
 
-# Ensure v0.4.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl, ristretto, Dolphin Breeze style) exist in cached squashfs-root
+# Ensure v0.4.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl, ristretto, Dolphin Breeze style, kitty, picom) exist in cached squashfs-root
 MISSING_RT_PKGS=()
-for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl ristretto dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart; do
+for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl ristretto dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart kitty picom; do
   if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
     MISSING_RT_PKGS+=("${rt_pkg}")
   fi
@@ -95,7 +95,7 @@ if (( ${#MISSING_RT_PKGS[@]} > 0 )); then
   apt-get install "${APT_OPTS[@]}" --no-install-recommends "${MISSING_RT_PKGS[@]}"
   apt-get purge -y breeze-icon-theme ark 2>/dev/null || true
 fi
-for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop; do
+for auto_mask in /etc/xdg/autostart/baloo_file.desktop /etc/xdg/autostart/nm-applet.desktop /etc/xdg/autostart/geoclue-demo-agent.desktop /etc/xdg/autostart/picom.desktop /etc/xdg/autostart/plank.desktop; do
   if [[ -f "${auto_mask}" ]] && ! grep -q '^Hidden=true' "${auto_mask}"; then
     printf '\nHidden=true\n' >> "${auto_mask}"
   fi
@@ -111,13 +111,39 @@ if [[ -f /usr/share/applications/blueman-adapters.desktop ]]; then
   sed -i 's|^Exec=.*|Exec=/usr/local/bin/mutara-bluetooth adapters|' /usr/share/applications/blueman-adapters.desktop || true
 fi
 
-# Pin runtime shared libraries manually so purging -dev headers later never removes them
+# Pin runtime shared libraries and desktop essentials manually so bloat/dev purge never removes them
 apt-mark manual \
+  casper user-setup calamares firefox lightdm \
+  xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4 xfconf xfce4-whiskermenu-plugin xfce4-notifyd \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
   librsvg2-2 librsvg2-common libx11-6 libxi6 libxcomposite1 libxrender1 libinput10 \
-  bluez blueman rfkill pulseaudio-utils brightnessctl ristretto \
+  bluez blueman rfkill pulseaudio-utils brightnessctl ristretto kitty picom \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   build-essential pkg-config >/dev/null
+
+# Trim cached squashfs-root bloat (~680+ MiB freed; keeps libqt5webkit5 for Calamares and keeps plank on-demand via theme-macos-glass)
+CACHED_BLOAT_PATTERNS=(
+  xfce4-terminal plank
+  libwebkit2gtk-4.0-37 libwebkit2gtk-4.1-0
+  libjavascriptcoregtk-4.0-18 libjavascriptcoregtk-4.1-0
+  yelp libyelp0 gnome-user-docs ubuntu-docs zenity zenity-common
+  libllvm13
+  ibus ibus-data 'ibus-*' libpinyin13 libpinyin-data mozc-server
+  'mythes-*' 'hyphen-*' 'language-pack-gnome-*'
+  'ubuntu-wallpapers*' fonts-arphic-uming fonts-arphic-ukai
+  libicu-dev libharfbuzz-dev libpango1.0-dev libxklavier-dev libxml2-dev
+)
+CACHED_TO_PURGE=()
+for pat in "${CACHED_BLOAT_PATTERNS[@]}"; do
+  while IFS= read -r found; do
+    [[ -n "${found}" ]] && CACHED_TO_PURGE+=("${found}")
+  done < <(dpkg-query -W -f='${Package}\t${Status}\n' "${pat}" 2>/dev/null | awk -F'\t' '$2 == "install ok installed" {print $1}' || true)
+done
+if (( ${#CACHED_TO_PURGE[@]} > 0 )); then
+  apt-get purge "${APT_OPTS[@]}" "${CACHED_TO_PURGE[@]}"
+  apt-get autoremove --purge "${APT_OPTS[@]}"
+fi
+apt-get clean
 
 # Track newly installed -dev packages so we purge ONLY build-time headers afterward
 dpkg-query -W -f='${Package}\n' | sort > /tmp/.pkgs-before-dev

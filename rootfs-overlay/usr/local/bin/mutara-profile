@@ -6,6 +6,10 @@ HELPER_DEFAULT="/usr/libexec/mutara-sysadmin-helper"
 ACTIVE_PROFILE_FILE="${MUTARA_ACTIVE_PROFILE_FILE:-${HOME}/.config/mutara/active-profile}"
 DESKTOP_UI_CONF="${MUTARA_DESKTOP_UI_CONF:-${HOME}/.config/mutara/desktop-ui.conf}"
 
+is_test_sandbox() {
+  [[ "${MUTARA_TEST_SANDBOX:-0}" == "1" ]]
+}
+
 read_desktop_ui_value() {
   local key="$1"
   local default_val="$2"
@@ -37,6 +41,36 @@ resolve_design_share_dir() {
   elif [[ -d "${HOME}/.local/share/mutara/design-system" ]]; then
     printf '%s' "${HOME}/.local/share/mutara/design-system"
   fi
+}
+
+resolve_picom_config_dir() {
+  if [[ -n "${MUTARA_PICOM_CONFIG_DIR:-}" && -d "${MUTARA_PICOM_CONFIG_DIR}" ]]; then
+    printf '%s' "${MUTARA_PICOM_CONFIG_DIR}"
+  elif [[ -f /etc/xdg/mutara/picom-glass-glx.conf ]]; then
+    printf '/etc/xdg/mutara'
+  elif [[ -f "${HOME}/.config/mutara/picom-glass-glx.conf" ]]; then
+    printf '%s/.config/mutara' "${HOME}"
+  fi
+}
+
+resolve_plank_bin() {
+  if [[ -n "${MUTARA_PLANK_BIN:-}" ]]; then
+    if [[ -x "${MUTARA_PLANK_BIN}" ]]; then
+      printf '%s' "${MUTARA_PLANK_BIN}"
+    fi
+    return 0
+  fi
+  command -v plank 2>/dev/null || true
+}
+
+resolve_picom_bin() {
+  if [[ -n "${MUTARA_PICOM_BIN:-}" ]]; then
+    if [[ -x "${MUTARA_PICOM_BIN}" ]]; then
+      printf '%s' "${MUTARA_PICOM_BIN}"
+    fi
+    return 0
+  fi
+  command -v picom 2>/dev/null || true
 }
 
 resolve_qt5ct_qss_file() {
@@ -110,6 +144,34 @@ sync_qt5ct_qss() {
   mv -f "${tmp}" "${qt5_conf}"
 }
 
+sync_kitty_opacity() {
+  local want_glass="$1"
+  local kitty_dir="${MUTARA_KITTY_CONFIG_DIR:-${HOME}/.config/kitty}"
+  [[ -L "${kitty_dir}" ]] && return 0
+  mkdir -p "${kitty_dir}"
+  local dst="${kitty_dir}/mutara-glass-active.conf"
+  [[ -L "${dst}" ]] && return 0
+
+  local op="1.0"
+  [[ "${want_glass}" == "true" ]] && op="0.74"
+
+  local tmp
+  tmp="$(mktemp "${kitty_dir}/.mutara-glass-active.conf.tmp.XXXXXX")"
+  cat > "${tmp}" <<EOF
+# Managed live by mutara-profile sync-ui (0.74 in Frosted Glass, 1.0 in Solid Slate / RAM Saver)
+background_opacity ${op}
+EOF
+  chmod 0644 "${tmp}"
+  if [[ -f "${dst}" ]] && cmp -s "${tmp}" "${dst}"; then
+    rm -f "${tmp}"
+    return 0
+  fi
+  mv -f "${tmp}" "${dst}"
+  if ! is_test_sandbox; then
+    pkill -USR1 -u "$(id -u)" -x kitty 2>/dev/null || true
+  fi
+}
+
 MUTARA_GLASS_CSS_CHANGED=0
 
 write_gtk_glass_file() {
@@ -141,23 +203,200 @@ EOF
   mv -f "${tmp}" "${dst}"
 }
 
+seed_plank_dock_launchers() {
+  local plank_cfg_root="${MUTARA_PLANK_CONFIG_DIR:-${HOME}/.config/plank}"
+  [[ -L "${plank_cfg_root}" ]] && return 0
+  local ldir="${plank_cfg_root}/dock1/launchers"
+  mkdir -p "${ldir}"
+  [[ -f "${ldir}/mutara-launchpad.dockitem" ]] && return 0
+
+  local desktop_ids=(
+    "mutara-launchpad.desktop"
+    "org.kde.dolphin.desktop"
+    "kitty.desktop"
+    "firefox.desktop"
+    "org.mutara.AppCenter.desktop"
+    "org.mutara.ControlCenter.desktop"
+  )
+  local ordered=()
+  for did in "${desktop_ids[@]}"; do
+    local dpath="/usr/share/applications/${did}"
+    if [[ -f "${HOME}/.local/share/applications/${did}" ]]; then
+      dpath="${HOME}/.local/share/applications/${did}"
+    fi
+    local stem="${did%.desktop}"
+    cat > "${ldir}/${stem}.dockitem" <<EOF
+[PlankDockItemPreferences]
+Launcher=file://${dpath}
+EOF
+    ordered+=("'${stem}.dockitem'")
+  done
+
+  if command -v dconf >/dev/null 2>&1; then
+    local joined
+    joined="$(IFS=,; printf '%s' "${ordered[*]}")"
+    dconf write /net/launchpad/plank/docks/dock1/dock-items "[${joined}]" 2>/dev/null || true
+    dconf write /net/launchpad/plank/docks/dock1/show-dock-item false 2>/dev/null || true
+  fi
+}
+
+ensure_panel_launchpad_plugin() {
+  local panel_l_dir="${HOME}/.config/xfce4/panel/launcher-11"
+  if [[ ! -L "${HOME}/.config/xfce4" ]]; then
+    mkdir -p "${panel_l_dir}"
+    if [[ -f /usr/share/applications/mutara-launchpad.desktop ]]; then
+      cp -f /usr/share/applications/mutara-launchpad.desktop "${panel_l_dir}/mutara-launchpad.desktop"
+    elif [[ -f "${HOME}/.local/share/applications/mutara-launchpad.desktop" ]]; then
+      cp -f "${HOME}/.local/share/applications/mutara-launchpad.desktop" "${panel_l_dir}/mutara-launchpad.desktop"
+    fi
+  fi
+  xfconf-query -c xfce4-panel -p /plugins/plugin-11 -s launcher 2>/dev/null || \
+    xfconf-query -c xfce4-panel -p /plugins/plugin-11 -n -t string -s launcher 2>/dev/null || true
+  xfconf-query -c xfce4-panel -p /plugins/plugin-11/items -r 2>/dev/null || true
+  xfconf-query -c xfce4-panel -p /plugins/plugin-11/items -n -a -t string -s "mutara-launchpad.desktop" 2>/dev/null || true
+}
+
+display_supports_glx() {
+  if [[ "${MUTARA_PICOM_FORCE_XRENDER:-0}" == "1" ]]; then
+    return 1
+  fi
+  if command -v xdpyinfo >/dev/null 2>&1; then
+    xdpyinfo -queryExtensions 2>/dev/null | grep -q 'GLX' || return 1
+  fi
+  if command -v glxinfo >/dev/null 2>&1; then
+    local renderer
+    renderer="$(glxinfo -B 2>/dev/null | awk -F: '/OpenGL renderer string/{print $2}' || true)"
+    if [[ -z "${renderer}" || "${renderer}" == *"llvmpipe"* || "${renderer}" == *"softpipe"* ]]; then
+      return 1
+    fi
+  fi
+  return 0
+}
+
+sync_picom_compositor() {
+  local want_glass="$1"
+  local want_live_sw="$2"
+  local picom_bin
+  picom_bin="$(resolve_picom_bin)"
+  local picom_dir
+  picom_dir="$(resolve_picom_config_dir || true)"
+
+  if [[ "${want_glass}" == "true" ]]; then
+    xfconf-query -c xfwm4 -p /general/theme -s Mutara-Glass 2>/dev/null || \
+      xfconf-query -c xfwm4 -p /general/theme -n -t string -s Mutara-Glass 2>/dev/null || true
+    if [[ -n "${picom_bin}" && -n "${picom_dir}" ]]; then
+      xfconf-query -c xfwm4 -p /general/use_compositing -s false 2>/dev/null || \
+        xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false 2>/dev/null || true
+      local pcfg="${picom_dir}/picom-glass-xrender.conf"
+      if display_supports_glx && [[ -f "${picom_dir}/picom-glass-glx.conf" ]]; then
+        pcfg="${picom_dir}/picom-glass-glx.conf"
+      fi
+      if [[ -f "${pcfg}" ]]; then
+        if is_test_sandbox; then
+          nohup "${picom_bin}" --config "${pcfg}" >/dev/null 2>&1 &
+        elif ! pgrep -u "$(id -u)" -f "${picom_bin}.*${pcfg}" >/dev/null 2>&1; then
+          pkill -u "$(id -u)" -x picom 2>/dev/null || true
+          nohup "${picom_bin}" --config "${pcfg}" >/dev/null 2>&1 &
+        fi
+      fi
+    else
+      # Unprivileged host fallback when picom package is not installed yet
+      xfconf-query -c xfwm4 -p /general/use_compositing -s true 2>/dev/null || \
+        xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true 2>/dev/null || true
+    fi
+  else
+    if ! is_test_sandbox; then
+      pkill -u "$(id -u)" -x picom 2>/dev/null || true
+    fi
+    xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark 2>/dev/null || \
+      xfconf-query -c xfwm4 -p /general/theme -n -t string -s Mutara-Dark 2>/dev/null || true
+    local xfwm_comp="false"
+    [[ "${want_live_sw}" == "live_preview" ]] && xfwm_comp="true"
+    xfconf-query -c xfwm4 -p /general/use_compositing -s "${xfwm_comp}" 2>/dev/null || \
+      xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s "${xfwm_comp}" 2>/dev/null || true
+  fi
+}
+
+sync_panel_and_dock_layout() {
+  local eff_layout="$1"
+  local eff_style="$2"
+  local mode="$3"
+  local plank_bin="$4"
+  local gtk3_changed="$5"
+  local cur_plugins=""
+  if ! is_test_sandbox; then
+    cur_plugins="$(xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null || true)"
+  fi
+
+  if [[ "${eff_layout}" == "macos_dock" && -n "${plank_bin}" ]]; then
+    ensure_panel_launchpad_plugin
+    xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 28 2>/dev/null || \
+      xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t uint -s 28 2>/dev/null || true
+    if is_test_sandbox || ! grep -qx '11' <<< "${cur_plugins}" || grep -qx '3' <<< "${cur_plugins}"; then
+      xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -r 2>/dev/null || true
+      xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
+        -t int -s 11 -t int -s 4 -t int -s 5 -t int -s 6 \
+        -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10 2>/dev/null || true
+    fi
+
+    seed_plank_dock_launchers
+    if command -v dconf >/dev/null 2>&1; then
+      local ptheme="'Mutara-MacSolid'"
+      [[ "${eff_style}" == "glass" ]] && ptheme="'Mutara-MacGlass'"
+      local pzoom="true"
+      [[ "${mode}" == "ram-saver" ]] && pzoom="false"
+      dconf write /net/launchpad/plank/docks/dock1/theme "${ptheme}" 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/icon-size 46 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/zoom-enabled "${pzoom}" 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/zoom-percent 130 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/hide-mode "'intelligent'" 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/alignment "'center'" 2>/dev/null || true
+      dconf write /net/launchpad/plank/docks/dock1/position "'bottom'" 2>/dev/null || true
+    fi
+    if is_test_sandbox || ! pgrep -u "$(id -u)" -x plank >/dev/null 2>&1; then
+      nohup "${plank_bin}" >/dev/null 2>&1 &
+    fi
+  else
+    if ! is_test_sandbox; then
+      pkill -u "$(id -u)" -x plank 2>/dev/null || true
+    fi
+    xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 32 2>/dev/null || \
+      xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t uint -s 32 2>/dev/null || true
+    if is_test_sandbox || ! grep -qx '3' <<< "${cur_plugins}" || grep -qx '11' <<< "${cur_plugins}"; then
+      xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -r 2>/dev/null || true
+      xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
+        -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 4 -t int -s 5 \
+        -t int -s 6 -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10 2>/dev/null || true
+    fi
+  fi
+
+  if [[ "${gtk3_changed}" == "1" ]] && ! is_test_sandbox; then
+    xfconf-query -c xsettings -p /Net/ThemeName -s Adwaita-dark 2>/dev/null || true
+    xfconf-query -c xsettings -p /Net/ThemeName -s Mutara-Dark 2>/dev/null || true
+  fi
+}
+
 sync_desktop_ui() {
   local mode
   mode="$(current_mode)"
-  local vis_style sw_mode
+  local vis_style sw_mode req_layout
   vis_style="$(read_desktop_ui_value visual_style solid)"
   sw_mode="$(read_desktop_ui_value switcher_mode compact)"
+  req_layout="$(read_desktop_ui_value desktop_layout mutara_top)"
+
+  local plank_bin
+  plank_bin="$(resolve_plank_bin)"
+
+  local eff_layout="mutara_top"
+  if [[ "${req_layout}" == "macos_dock" && -n "${plank_bin}" ]]; then
+    eff_layout="macos_dock"
+  fi
 
   local eff_style="solid"
   local eff_switcher="compact"
   if [[ "${mode}" != "ram-saver" ]]; then
     [[ "${vis_style}" == "glass" ]] && eff_style="glass"
     [[ "${sw_mode}" == "live_preview" ]] && eff_switcher="live_preview"
-  fi
-
-  local need_comp="false"
-  if [[ "${eff_style}" == "glass" || "${eff_switcher}" == "live_preview" ]]; then
-    need_comp="true"
   fi
 
   local share_dir gtk3_dir gtk4_dir
@@ -172,34 +411,34 @@ sync_desktop_ui() {
     gtk3_changed="${MUTARA_GLASS_CSS_CHANGED}"
     write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk4.css" true
     sync_qt5ct_qss true
+    sync_kitty_opacity true
   else
     write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "" false
     gtk3_changed="${MUTARA_GLASS_CSS_CHANGED}"
     write_gtk_glass_file "${gtk4_dir}/mutara-glass-active.css" "" false
     sync_qt5ct_qss false
+    sync_kitty_opacity false
   fi
 
   if [[ -n "${DISPLAY:-}" ]] && command -v xfconf-query >/dev/null 2>&1; then
-    xfconf-query -c xfwm4 -p /general/use_compositing -s "${need_comp}" 2>/dev/null || \
-      xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s "${need_comp}" 2>/dev/null || true
+    sync_picom_compositor "$([[ "${eff_style}" == "glass" ]] && echo true || echo false)" "${eff_switcher}"
 
     local notify_op="1.0"
     local panel_alpha="1.0"
     if [[ "${eff_style}" == "glass" ]]; then
       notify_op="0.88"
-      panel_alpha="0.78"
+      panel_alpha="0.58"
     fi
     xfconf-query -c xfce4-notifyd -p /initial-opacity -s "${notify_op}" 2>/dev/null || \
       xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s "${notify_op}" 2>/dev/null || true
     xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 1 2>/dev/null || \
-      xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 1 2>/dev/null || true
-    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n \
+      xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 1 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -n -a \
       -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s "${panel_alpha}" \
       2>/dev/null || true
 
-    if [[ "${gtk3_changed}" == "1" ]] && pgrep -u "$(id -u)" -x xfce4-panel >/dev/null 2>&1; then
-      xfce4-panel -r >/dev/null 2>&1 &
-    fi
+    sync_panel_and_dock_layout "${eff_layout}" "${eff_style}" "${mode}" "${plank_bin}" "${gtk3_changed}"
   fi
 }
 
@@ -239,16 +478,17 @@ print_status() {
   printf "Active OS Mode: %s\n\n" "$(current_mode)"
   printf "  %-18s %-13s %s\n" "PACK" "STATE" "DESCRIPTION"
   printf "  %-18s %-13s %s\n" "----" "-----" "-----------"
-  printf "  %-18s %-13s %s\n" "dev-rust"         "$(check_status cargo)"    "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
-  printf "  %-18s %-13s %s\n" "dev-node"         "$(check_status node)"     "Node.js 20 LTS & npm via NodeSource APT"
-  printf "  %-18s %-13s %s\n" "dev-python"       "$(check_status pipx)"     "Python Dev, venv & pipx"
-  printf "  %-18s %-13s %s\n" "dev-flutter"      "$(check_status cmake)"    "Flutter & CMake native GTK desktop build deps"
-  printf "  %-18s %-13s %s\n" "dev-agy"          "$(check_status agy)"      "Google Antigravity CLI (agy)"
-  printf "  %-18s %-13s %s\n" "sec-recon"        "$(check_status nmap)"     "Kali-Sec: Network & Recon Core (nmap, tcpdump, socat, whois)"
-  printf "  %-18s %-13s %s\n" "sec-web"          "$(check_status sqlmap)"   "Kali-Sec: Web & Endpoint Fuzzing (sqlmap, nikto, gobuster, ffuf)"
-  printf "  %-18s %-13s %s\n" "sec-audit"        "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, hashcat)"
-  printf "  %-18s %-13s %s\n" "android-waydroid" "$(check_status waydroid)" "Android (.apk): Waydroid + Cage X11 Kiosk Bridge"
-  printf "  %-18s %-13s %s\n" "windows-wine"     "$(check_status wine)"     "Windows (.exe): WineHQ Official Stable 64/32-bit Runtime"
+  printf "  %-18s %-13s %s\n" "dev-rust"          "$(check_status cargo)"    "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
+  printf "  %-18s %-13s %s\n" "dev-node"          "$(check_status node)"     "Node.js 20 LTS & npm via NodeSource APT"
+  printf "  %-18s %-13s %s\n" "dev-python"        "$(check_status pipx)"     "Python Dev, venv & pipx"
+  printf "  %-18s %-13s %s\n" "dev-flutter"       "$(check_status cmake)"    "Flutter & CMake native GTK desktop build deps"
+  printf "  %-18s %-13s %s\n" "dev-agy"           "$(check_status agy)"      "Google Antigravity CLI (agy)"
+  printf "  %-18s %-13s %s\n" "sec-recon"         "$(check_status nmap)"     "Kali-Sec: Network & Recon Core (nmap, tcpdump, socat, whois)"
+  printf "  %-18s %-13s %s\n" "sec-web"           "$(check_status sqlmap)"   "Kali-Sec: Web & Endpoint Fuzzing (sqlmap, nikto, gobuster, ffuf)"
+  printf "  %-18s %-13s %s\n" "sec-audit"         "$(check_status john)"     "Kali-Sec: Packet & Credential Audit (tshark, john, hydra, hashcat)"
+  printf "  %-18s %-13s %s\n" "android-waydroid"  "$(check_status waydroid)" "Android (.apk): Waydroid + Cage X11 Kiosk Bridge"
+  printf "  %-18s %-13s %s\n" "windows-wine"      "$(check_status wine)"     "Windows (.exe): WineHQ Official Stable 64/32-bit Runtime"
+  printf "  %-18s %-13s %s\n" "theme-macos-glass" "$(check_status plank)"    "Desktop Theme: macOS Top Bar + Floating Glass Dock & Launchpad"
   printf "\nModes:   mutara-profile apply <daily|developer|security|ram-saver> [--user-only]\n"
   printf "Install: mutara-profile install <pack>\n"
 }
@@ -278,29 +518,34 @@ case "${cmd}" in
           if command -v waydroid >/dev/null 2>&1; then
             waydroid session stop >/dev/null 2>&1 || true
           fi
-          if command -v wineserver >/dev/null 2>&1; then
-            wineserver -k >/dev/null 2>&1 || true
+          if ! is_test_sandbox; then
+            if command -v wineserver >/dev/null 2>&1; then
+              wineserver -k >/dev/null 2>&1 || true
+            fi
+            pkill -u "$(id -u)" -x wineserver 2>/dev/null || true
+            for _ in $(seq 1 20); do
+              pgrep -u "$(id -u)" -x wineserver >/dev/null 2>&1 || break
+              sleep 0.05
+            done
+            pkill -9 -u "$(id -u)" -x wineserver 2>/dev/null || true
+            pkill -u "$(id -u)" -x cage 2>/dev/null || true
+            pkill -u "$(id -u)" -x picom 2>/dev/null || true
+            pkill -f "xfce4-screensaver" 2>/dev/null || true
+            pkill -f "blueman-applet" 2>/dev/null || true
+            pkill -f "blueman-manager" 2>/dev/null || true
+            pkill -f "blueman-adapters" 2>/dev/null || true
           fi
-          pkill -u "$(id -u)" -x wineserver 2>/dev/null || true
-          for _ in $(seq 1 20); do
-            pgrep -u "$(id -u)" -x wineserver >/dev/null 2>&1 || break
-            sleep 0.05
-          done
-          pkill -9 -u "$(id -u)" -x wineserver 2>/dev/null || true
-          pkill -u "$(id -u)" -x cage 2>/dev/null || true
-          pkill -f "xfce4-screensaver" 2>/dev/null || true
-          pkill -f "blueman-applet" 2>/dev/null || true
-          pkill -f "blueman-manager" 2>/dev/null || true
-          pkill -f "blueman-adapters" 2>/dev/null || true
         else
           if [[ "${mode}" == "security" ]]; then
             if command -v waydroid >/dev/null 2>&1; then
               waydroid session stop >/dev/null 2>&1 || true
             fi
-            pkill -u "$(id -u)" -x cage 2>/dev/null || true
-            pkill -f "blueman-applet" 2>/dev/null || true
-            pkill -f "blueman-manager" 2>/dev/null || true
-            pkill -f "blueman-adapters" 2>/dev/null || true
+            if ! is_test_sandbox; then
+              pkill -u "$(id -u)" -x cage 2>/dev/null || true
+              pkill -f "blueman-applet" 2>/dev/null || true
+              pkill -f "blueman-manager" 2>/dev/null || true
+              pkill -f "blueman-adapters" 2>/dev/null || true
+            fi
           fi
         fi
 
@@ -347,6 +592,9 @@ case "${cmd}" in
         ;;
       dev-node|dev-python|dev-flutter|sec-recon|sec-web|sec-audit|android-waydroid|windows-wine)
         run_helper install-pack "${prof}"
+        ;;
+      theme-macos-glass|macos-glass)
+        run_helper install-theme macos-glass
         ;;
       node)
         run_helper install-pack dev-node

@@ -140,12 +140,29 @@ MOCK_GTK3="${SANDBOX}/gtk-3.0"
 MOCK_GTK4="${SANDBOX}/gtk-4.0"
 MOCK_QSS="${SANDBOX}/qt5ct/qss"
 MOCK_QT5CT_CONF="${SANDBOX}/qt5ct/qt5ct.conf"
+MOCK_KITTY_DIR="${SANDBOX}/kitty"
+MOCK_PICOM_DIR="${SANDBOX}/xdg-mutara"
+MOCK_PLANK_CFG="${SANDBOX}/plank-cfg"
 UI_CONF="${SANDBOX}/desktop-ui.conf"
-mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}" "${MOCK_QSS}"
-printf '/* GTK3 Glass */\n.xfce4-panel { background-color: rgba(11, 15, 25, 0.80); }\n' > "${MOCK_DESIGN}/mutara-glass-gtk3.css"
+mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}" "${MOCK_QSS}" "${MOCK_KITTY_DIR}" "${MOCK_PICOM_DIR}" "${MOCK_PLANK_CFG}"
+printf '/* GTK3 Glass */\n.xfce4-panel { background-color: rgba(11, 15, 25, 0.58); }\n' > "${MOCK_DESIGN}/mutara-glass-gtk3.css"
 printf '/* GTK4 Glass */\nwindow.mutara-window { background-color: transparent; }\n' > "${MOCK_DESIGN}/mutara-glass-gtk4.css"
 printf '/* Qt5 Solid */\n' > "${MOCK_QSS}/mutara-slate-dark.qss"
 printf '/* Qt5 Glass */\n' > "${MOCK_QSS}/mutara-glass-dark.qss"
+printf 'backend = "glx";\n' > "${MOCK_PICOM_DIR}/picom-glass-glx.conf"
+printf 'backend = "xrender";\n' > "${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+cat > "${MOCK_BIN}/mock-picom" <<EOF
+#!/usr/bin/env bash
+echo "picom \$*" >> "${MOCK_LOG}"
+exit 0
+EOF
+cat > "${MOCK_BIN}/dconf" <<EOF
+#!/usr/bin/env bash
+echo "dconf \$*" >> "${MOCK_LOG}"
+exit 0
+EOF
+chmod +x "${MOCK_BIN}/mock-picom" "${MOCK_BIN}/dconf"
+
 cat > "${MOCK_QT5CT_CONF}" <<EOF
 [Appearance]
 icon_theme=Mutara-Icons
@@ -158,10 +175,12 @@ cat > "${UI_CONF}" <<'EOF'
 visual_style=solid
 switcher_mode=compact
 touchpad_gestures=true
+desktop_layout=mutara_top
 EOF
 
 run_prof() {
   PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" \
+    MUTARA_TEST_SANDBOX="1" \
     MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
     MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
     MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
@@ -169,12 +188,21 @@ run_prof() {
     MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
     MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
     MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
+    MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+    MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+    MUTARA_PICOM_BIN="${MOCK_BIN}/mock-picom" \
+    MUTARA_PICOM_FORCE_XRENDER="1" \
+    MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+    MUTARA_PLANK_BIN="${MOCK_PLANK_OVERRIDE:-/nonexistent/plank}" \
     "${PROF_SCRIPT}" "$@"
 }
 
+MOCK_PLANK_OVERRIDE="/nonexistent/plank"
 run_prof apply daily --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "daily" ]] || fail "Expected active-profile=daily"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 1.0"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid mode must keep gtk3 glass empty"
 ! grep -Fq "window.mutara-window" "${MOCK_GTK4}/mutara-glass-active.css" || fail "Solid mode must keep gtk4 glass empty"
 assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
@@ -184,48 +212,105 @@ cat > "${UI_CONF}" <<'EOF'
 visual_style=glass
 switcher_mode=compact
 touchpad_gestures=true
+desktop_layout=mutara_top
 EOF
 run_prof sync-ui
-assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
-assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Glass"
+assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r"
+assert_contains "${MOCK_LOG}" "-a -t double -s 0.0431 -t double -s 0.0588 -t double -s 0.0980 -t double -s 0.58"
+assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 0.74"
 assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
 assert_contains "${MOCK_GTK4}/mutara-glass-active.css" "window.mutara-window"
 assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-glass-dark.qss"
+
+# Review Focus #1: macos_dock without plank installed falls back to mutara_top (32px panel with tasklist plugin 3)
+: > "${MOCK_LOG}"
+cat > "${UI_CONF}" <<'EOF'
+visual_style=glass
+switcher_mode=compact
+touchpad_gestures=true
+desktop_layout=macos_dock
+EOF
+MOCK_PLANK_OVERRIDE="/nonexistent/plank"
+run_prof sync-ui
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 32"
+assert_contains "${MOCK_LOG}" "-t int -s 3"
+
+# With plank installed, macos_dock activates 28px status top bar, seeds dock launchers, sets Mutara-MacGlass, and starts plank
+cat > "${MOCK_BIN}/mock-plank" <<EOF
+#!/usr/bin/env bash
+echo "plank \$*" >> "${MOCK_LOG}"
+exit 0
+EOF
+chmod +x "${MOCK_BIN}/mock-plank"
+MOCK_PLANK_OVERRIDE="${MOCK_BIN}/mock-plank"
+: > "${MOCK_LOG}"
+run_prof sync-ui
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 28"
+assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/theme 'Mutara-MacGlass'"
+assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/zoom-enabled true"
+assert_contains "${MOCK_LOG}" "plank"
+assert_file "${MOCK_PLANK_CFG}/dock1/launchers/mutara-launchpad.dockitem"
+assert_file "${MOCK_PLANK_CFG}/dock1/launchers/org.kde.dolphin.dockitem"
+assert_file "${MOCK_PLANK_CFG}/dock1/launchers/kitty.dockitem"
 
 : > "${MOCK_LOG}"
 cat > "${UI_CONF}" <<'EOF'
 visual_style=solid
 switcher_mode=live_preview
 touchpad_gestures=true
+desktop_layout=mutara_top
 EOF
 run_prof sync-ui
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 1.0"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid+LivePreview must keep GTK3 glass off"
 assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
 
+# Review Focus #3: ram-saver under glass + macos_dock stops picom, forces kitty 1.0 & Mutara-MacSolid (zoom-enabled=false), preserves desktop-ui.conf
 : > "${MOCK_LOG}"
 cat > "${UI_CONF}" <<'EOF'
 visual_style=glass
 switcher_mode=live_preview
 touchpad_gestures=true
+desktop_layout=macos_dock
 EOF
 run_prof apply ram-saver --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "ram-saver" ]] || fail "Expected active-profile=ram-saver"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/theme 'Mutara-MacSolid'"
+assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/zoom-enabled false"
 assert_contains "${MOCK_LOG}" "waydroid session stop"
 assert_contains "${UI_CONF}" "visual_style=glass"
 assert_contains "${UI_CONF}" "switcher_mode=live_preview"
+assert_contains "${UI_CONF}" "desktop_layout=macos_dock"
+assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 1.0"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "ram-saver must deactivate GTK3 glass CSS"
 assert_contains "${MOCK_QT5CT_CONF}" "stylesheets=${MOCK_QSS}/mutara-slate-dark.qss"
 if grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "mutara-profile --user-only must never touch or start bluetooth directly"
 fi
 
+# Verify mutara-profile install theme-macos-glass calls sysadmin helper install-theme macos-glass
+THEME_HELPER_LOG="${SANDBOX}/theme-helper.log"
+cat > "${SANDBOX}/theme-helper" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "${THEME_HELPER_LOG}"
+EOF
+chmod +x "${SANDBOX}/theme-helper"
+MUTARA_SYSADMIN_HELPER_BIN="${SANDBOX}/theme-helper" "${PROF_SCRIPT}" install theme-macos-glass
+assert_contains "${THEME_HELPER_LOG}" "install-theme macos-glass"
+
 # Symlinked qt5ct.conf must never be overwritten by sync-ui
 SYM_TARGET="${SANDBOX}/sym-victim.conf"
 printf 'DO_NOT_TOUCH\n' > "${SYM_TARGET}"
 ln -sf "${SYM_TARGET}" "${SANDBOX}/qt5ct-symlink.conf"
 PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" \
+  MUTARA_TEST_SANDBOX="1" \
   MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
   MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
   MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
@@ -233,13 +318,20 @@ PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" \
   MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
   MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
   MUTARA_QT5CT_CONF="${SANDBOX}/qt5ct-symlink.conf" \
+  MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+  MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+  MUTARA_PICOM_BIN="${MOCK_BIN}/mock-picom" \
+  MUTARA_PICOM_FORCE_XRENDER="1" \
+  MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+  MUTARA_PLANK_BIN="/nonexistent/plank" \
   "${PROF_SCRIPT}" sync-ui
 [[ "$(cat "${SYM_TARGET}")" == "DO_NOT_TOUCH" ]] || fail "sync-ui overwrote symlink target!"
 
 : > "${MOCK_LOG}"
 run_prof apply daily --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "daily" ]] || fail "Expected active-profile=daily"
-assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s true"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Glass"
 assert_contains "${MOCK_GTK3}/mutara-glass-active.css" ".xfce4-panel"
 if grep -Fq "waydroid" "${MOCK_LOG}" || grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "Switching to daily mode must NEVER auto-start Waydroid or Bluetooth"
@@ -393,7 +485,7 @@ exit 126
 EOF
 chmod +x "${CAT_126}"
 set +e
-PROF_126_OUT="$(PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" MUTARA_SYSADMIN_HELPER_BIN="${CAT_126}" "${PROF_SCRIPT}" apply ram-saver 2>&1)"
+PROF_126_OUT="$(PATH="${MOCK_BIN}:${PATH}" DISPLAY=":0" MUTARA_TEST_SANDBOX="1" MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" MUTARA_DESKTOP_UI_CONF="${UI_CONF}" MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" MUTARA_PICOM_BIN="${MOCK_BIN}/mock-picom" MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" MUTARA_PLANK_BIN="/nonexistent/plank" MUTARA_SYSADMIN_HELPER_BIN="${CAT_126}" "${PROF_SCRIPT}" apply ram-saver 2>&1)"
 PROF_126_RC=$?
 set -e
 [[ "${PROF_126_RC}" -eq 126 ]] || fail "Expected mutara-profile to preserve exit 126 on Polkit dismissal (got ${PROF_126_RC})"
@@ -463,7 +555,9 @@ xfwm = {
 }
 assert "Super_L" not in cmds, cmds
 assert cmds.get("<Super>d") == "mutara-osd --toggle-desktop", cmds
-assert cmds.get("<Alt>F1") == "xfce4-popup-whiskermenu", cmds
+assert cmds.get("<Alt>F1") == "mutara-osd --app-menu", cmds
+assert cmds.get("<Primary><Alt>t") == "kitty", cmds
+assert cmds.get("<Super>Return") == "kitty", cmds
 assert cmds.get("XF86MonBrightnessUp") == "mutara-osd --brightness-up", cmds
 assert cmds.get("XF86MonBrightnessDown") == "mutara-osd --brightness-down", cmds
 assert "<Super>d" not in xfwm, xfwm
@@ -494,17 +588,45 @@ assert_file "${GEO_AUTO}"
 assert_contains "${GEO_AUTO}" 'Hidden=true'
 assert_file "${KDE_ETC}"
 assert_contains "${KDE_ETC}" 'Theme=Mutara-Icons'
-assert_contains "${KDE_ETC}" 'TerminalApplication=xfce4-terminal'
+assert_contains "${KDE_ETC}" 'TerminalApplication=kitty'
+assert_contains "${KDE_ETC}" 'TerminalService=kitty.desktop'
 assert_file "${KDE_SKEL}"
 assert_contains "${KDE_SKEL}" 'Theme=Mutara-Icons'
-assert_contains "${KDE_SKEL}" 'TerminalApplication=xfce4-terminal'
+assert_contains "${KDE_SKEL}" 'TerminalApplication=kitty'
+assert_contains "${KDE_SKEL}" 'TerminalService=kitty.desktop'
 assert_file "${QT5CT_SKEL}"
 assert_contains "${QT5CT_SKEL}" 'icon_theme=Mutara-Icons'
 assert_contains "${QT5CT_SKEL}" 'stylesheets=/usr/share/qt5ct/qss/mutara-slate-dark.qss'
 
+LP_DESKTOP="${OVERLAY}/usr/share/applications/mutara-launchpad.desktop"
+KITTY_HELPER="${OVERLAY}/usr/share/xfce4/helpers/kitty.desktop"
+HELPERS_RC="${OVERLAY}/etc/skel/.config/xfce4/helpers.rc"
+WHISKER_RC="${OVERLAY}/etc/skel/.config/xfce4/panel/whiskermenu-1.rc"
+assert_file "${LP_DESKTOP}"
+assert_contains "${LP_DESKTOP}" 'Exec=mutara-osd --launchpad'
+assert_contains "${LP_DESKTOP}" 'NoDisplay=true'
+assert_file "${KITTY_HELPER}"
+assert_contains "${KITTY_HELPER}" 'X-XFCE-Binaries=kitty;'
+assert_contains "${KITTY_HELPER}" 'X-XFCE-Category=TerminalEmulator'
+assert_file "${HELPERS_RC}"
+assert_contains "${HELPERS_RC}" 'FileManager=custom-FileManager'
+assert_contains "${HELPERS_RC}" 'TerminalEmulator=kitty'
+assert_file "${WHISKER_RC}"
+assert_contains "${WHISKER_RC}" 'kitty.desktop'
+! grep -Fq "xfce4-terminal" "${WHISKER_RC}" || fail "whiskermenu-1.rc must not reference xfce4-terminal"
+
+assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'kitty'
+assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'picom'
+assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'libwebkit2gtk-4.1-0'
+assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'libllvm13'
+assert_contains "${REPO_ROOT}/scripts/05-pack-iso.sh" '1910000000'
+assert_contains "${REPO_ROOT}/tests/test_iso_verify.sh" '2136997888'
+
 PANEL_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 POWER_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml"
 OSD_AUTO="${OVERLAY}/etc/xdg/autostart/mutara-osd.desktop"
+UI_SYNC_AUTO="${OVERLAY}/etc/xdg/autostart/mutara-ui-sync.desktop"
+PICOM_SKEL_AUTO="${OVERLAY}/etc/skel/.config/autostart/picom.desktop"
 assert_file "${PANEL_XML}"
 assert_contains "${PANEL_XML}" '<property name="show-notifications" type="bool" value="false"/>'
 assert_file "${POWER_XML}"
@@ -512,6 +634,10 @@ assert_contains "${POWER_XML}" '<property name="show-brightness-popup" type="boo
 assert_contains "${POWER_XML}" '<property name="handle-brightness-keys" type="bool" value="false"/>'
 assert_file "${OSD_AUTO}"
 assert_contains "${OSD_AUTO}" 'Exec=mutara-osd --daemon'
+assert_file "${UI_SYNC_AUTO}"
+assert_contains "${UI_SYNC_AUTO}" 'Exec=/usr/local/bin/mutara-profile sync-ui'
+assert_file "${PICOM_SKEL_AUTO}"
+assert_contains "${PICOM_SKEL_AUTO}" 'Hidden=true'
 make -C "${REPO_ROOT}/apps/mutara-osd" test
 
 assert_file "${MIMEAPPS}"

@@ -4,9 +4,9 @@
     <property name="custom" type="empty">
       <property name="override" type="bool" value="true"/>
       <property name="&lt;Super&gt;d" type="string" value="mutara-osd --toggle-desktop"/>
-      <property name="&lt;Alt&gt;F1" type="string" value="xfce4-popup-whiskermenu"/>
-      <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="xfce4-terminal"/>
-      <property name="&lt;Super&gt;Return" type="string" value="xfce4-terminal"/>
+      <property name="&lt;Alt&gt;F1" type="string" value="mutara-osd --app-menu"/>
+      <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="kitty"/>
+      <property name="&lt;Super&gt;Return" type="string" value="kitty"/>
       <property name="&lt;Super&gt;e" type="string" value="env QT_QPA_PLATFORMTHEME=qt5ct dolphin"/>
       <property name="&lt;Super&gt;a" type="string" value="mutara-app-center"/>
       <property name="&lt;Super&gt;i" type="string" value="mutara-control-center"/>

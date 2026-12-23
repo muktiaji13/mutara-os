@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Mutara Launchpad
+GenericName=Application Launcher
+Comment=Open Mutara Launchpad Frosted Application Grid
+Exec=mutara-osd --launchpad
+Icon=mutara-launchpad
+Terminal=false
+StartupNotify=false
+NoDisplay=true
+Categories=System;Utility;
