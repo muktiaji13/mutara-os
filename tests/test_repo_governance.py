@@ -38,6 +38,13 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
             "img.shields.io",
             "Disable Wi-Fi",
             "mutara-slate-dark.qss",
+            "mutara-glass-dark.qss",
+            "Mutara-Glass",
+            "picom",
+            "kitty",
+            "Mutara Launchpad",
+            "theme-macos-glass",
+            "XInput 2.4",
             "Super + Tab",
             "Alt + Tab",
             "Super + Left",
@@ -46,10 +53,20 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
         ):
             self.assertIn(needle, readme_txt, f"README.md missing expected v0.4.0 content: {needle}")
         self.assertNotIn("MutaraOS 0.3.0 LTS", readme_txt)
+        self.assertNotIn("xfce4-terminal", readme_txt)
 
         changelog_txt = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         for ver_hdr in ("[0.4.0]", "[0.3.0]", "[0.2.0]", "[0.1.0]"):
             self.assertIn(ver_hdr, changelog_txt, f"CHANGELOG.md missing version section: {ver_hdr}")
+        for cl_needle in (
+            "Mutara-Glass",
+            "picom",
+            "kitty",
+            "Mutara Launchpad",
+            "theme-macos-glass",
+            "XInput 2.4",
+        ):
+            self.assertIn(cl_needle, changelog_txt, f"CHANGELOG.md missing expected v0.4.0 entry: {cl_needle}")
 
         contrib_txt = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
         self.assertIn("tokens.json", contrib_txt)
