@@ -6,6 +6,8 @@
 #include "x11_windows.h"
 #include "workspace_overview.h"
 #include "switcher.h"
+#include "wifi_core.h"
+#include "wifi_popup.h"
 
 #include <cairo.h>
 #include <errno.h>
@@ -143,6 +145,7 @@ typedef struct {
     MutaraGestureWatcher *gesture_watcher;
     MutaraWorkspaceOverview *overview;
     MutaraSwitcher *switcher;
+    MutaraWifiPopup *wifi_popup;
 
     /* Preview helper flags */
     bool preview_mode;
@@ -783,6 +786,9 @@ static void show_popup_slider(MutaraOsdApp *app, bool toggle_if_visible) {
     if (!app->has_backlight) {
         return;
     }
+    if (app->wifi_popup) {
+        mutara_wifi_popup_hide(app->wifi_popup);
+    }
     if (toggle_if_visible && gtk_widget_get_visible(app->popup_win)) {
         gtk_widget_hide(app->popup_win);
         return;
@@ -1329,6 +1335,9 @@ static void reload_desktop_ui_config(MutaraOsdApp *app) {
     }
     if (app->ws_pill_win && gtk_widget_get_visible(app->ws_pill_win)) {
         gtk_widget_queue_draw(app->ws_pill_win);
+    }
+    if (app->wifi_popup) {
+        mutara_wifi_popup_set_style(app->wifi_popup, app->eff_ui.style);
     }
 }
 
@@ -2090,6 +2099,11 @@ static int run_preview_screenshot(
         mutara_switcher_populate_preview_mock(app.switcher, style, MUTARA_SWITCHER_COMPACT);
     } else if (strcmp(mode, "switcher-live") == 0) {
         mutara_switcher_populate_preview_mock(app.switcher, style, MUTARA_SWITCHER_LIVE_PREVIEW);
+    } else if (strcmp(mode, "wifi-on") == 0 || strcmp(mode, "wifi-off") == 0) {
+        app.wifi_popup = mutara_wifi_popup_create();
+        mutara_wifi_popup_populate_preview_mock(
+            app.wifi_popup, style, strcmp(mode, "wifi-on") == 0
+        );
     }
 
     for (int i = 0; i < 40; i++) {
@@ -2103,6 +2117,7 @@ static int run_preview_screenshot(
     GdkPixbuf *pb = gdk_pixbuf_get_from_window(root, 0, 0, mon.width, mon.height);
     if (!pb) {
         fprintf(stderr, "mutara-osd: failed to capture preview screenshot\n");
+        mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
         mutara_switcher_destroy(app.switcher);
         return 1;
@@ -2119,6 +2134,7 @@ static int run_preview_screenshot(
             g_error_free(err);
         }
         g_object_unref(pb);
+        mutara_wifi_popup_destroy(app.wifi_popup);
         mutara_overview_destroy(app.overview);
         mutara_switcher_destroy(app.switcher);
         return 1;
@@ -2140,6 +2156,7 @@ static int run_preview_screenshot(
         cairo_surface_destroy(app.popup_blur_bg);
         app.popup_blur_bg = NULL;
     }
+    mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);
     return 0;
@@ -2256,6 +2273,12 @@ int main(int argc, char **argv) {
             "switcher-live", parse_preview_style(argv[2]), 0, false, argv[3]
         );
     }
+    if (argc >= 5 && strcmp(argv[1], "--preview-wifi-popup") == 0) {
+        bool wifi_on = strcmp(argv[3], "off") != 0 && strcmp(argv[3], "0") != 0;
+        return run_preview_screenshot(
+            wifi_on ? "wifi-on" : "wifi-off", parse_preview_style(argv[2]), 0, false, argv[4]
+        );
+    }
     if (argc >= 2 && strcmp(argv[1], "--daemon") != 0) {
         fprintf(stderr, "mutara-osd: unknown or incomplete option '%s'\n", argv[1]);
         return 2;
@@ -2283,6 +2306,9 @@ int main(int argc, char **argv) {
         on_gesture_action, &app, app.eff_ui.touchpad_gestures
     );
 
+    app.wifi_popup = mutara_wifi_popup_create();
+    mutara_wifi_popup_start_tray(app.wifi_popup, app.eff_ui.style);
+
     if (app.has_backlight) {
         GdkPixbuf *sun_pb = render_tray_sun_pixbuf(16);
         G_GNUC_BEGIN_IGNORE_DEPRECATIONS
@@ -2299,6 +2325,7 @@ int main(int argc, char **argv) {
     gtk_main();
 
     mutara_gesture_watcher_stop(app.gesture_watcher);
+    mutara_wifi_popup_destroy(app.wifi_popup);
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);
     if (app.cfg_io_source != 0) {
