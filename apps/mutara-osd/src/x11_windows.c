@@ -9,10 +9,17 @@
 #include <X11/extensions/Xrender.h>
 #include <ctype.h>
 #include <gdk/gdk.h>
+#include <gdk/gdkx.h>
 #include <gtk/gtk.h>
+#include <math.h>
+#include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 static volatile int g_x11_error_caught = 0;
 
@@ -727,3 +734,468 @@ void mutara_snapshot_cache_clear(MutaraSnapshotCache *cache) {
     }
     memset(cache, 0, sizeof(*cache));
 }
+
+static int mask_shift_and_bits_x11(unsigned long mask, int *out_bits) {
+    if (mask == 0) {
+        *out_bits = 0;
+        return 0;
+    }
+    int shift = 0;
+    while ((mask & 1UL) == 0) {
+        mask >>= 1;
+        shift++;
+    }
+    int bits = 0;
+    while ((mask & 1UL) != 0) {
+        mask >>= 1;
+        bits++;
+    }
+    *out_bits = bits;
+    return shift;
+}
+
+static uint32_t scale_ch_u8(unsigned long px, unsigned long mask, int shift, int bits) {
+    if (bits <= 0) {
+        return 0;
+    }
+    unsigned long v = (px & mask) >> shift;
+    if (bits == 8) {
+        return (uint32_t)v;
+    }
+    unsigned long max_v = (1UL << bits) - 1UL;
+    return (uint32_t)((v * 255UL + max_v / 2UL) / max_v);
+}
+
+void mutara_add_rounded_rect_path(cairo_t *cr, double x, double y, double w, double h, double r) {
+    if (r > w * 0.5) {
+        r = w * 0.5;
+    }
+    if (r > h * 0.5) {
+        r = h * 0.5;
+    }
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -M_PI * 0.5, 0.0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0.0, M_PI * 0.5);
+    cairo_arc(cr, x + r, y + h - r, r, M_PI * 0.5, M_PI);
+    cairo_arc(cr, x + r, y + r, r, M_PI, M_PI * 1.5);
+    cairo_close_path(cr);
+}
+
+static void fill_slate_bg(cairo_surface_t *surf, int w, int h) {
+    cairo_surface_flush(surf);
+    uint32_t *pix = (uint32_t *)cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf) / 4;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            pix[y * stride + x] = 0xFF0B0F19U;
+        }
+    }
+    cairo_surface_mark_dirty(surf);
+}
+
+cairo_pattern_t *mutara_get_frost_grain_pattern(void) {
+    static cairo_pattern_t *cached_grain = NULL;
+    if (cached_grain) {
+        return cached_grain;
+    }
+    const int n = 64;
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, n, n);
+    cairo_surface_flush(surf);
+    uint32_t *pix = (uint32_t *)cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf) / 4;
+    uint32_t rng = 0x517CC1B7U;
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; x < n; x++) {
+            rng = rng * 1664525U + 1013904223U;
+            uint32_t a = (rng >> 28) % 10U;
+            pix[y * stride + x] = (a << 24) | (a << 16) | (a << 8) | a;
+        }
+    }
+    cairo_surface_mark_dirty(surf);
+    cached_grain = cairo_pattern_create_for_surface(surf);
+    cairo_pattern_set_extend(cached_grain, CAIRO_EXTEND_REPEAT);
+    cairo_surface_destroy(surf);
+    return cached_grain;
+}
+
+void mutara_draw_pango_text(
+    cairo_t *cr,
+    const char *font_desc_str,
+    const char *text,
+    double x,
+    double y,
+    double max_w,
+    PangoAlignment align,
+    bool single_line_ellipsize,
+    double red,
+    double grn,
+    double blu
+) {
+    cairo_save(cr);
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font_desc_str);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    pango_layout_set_alignment(layout, align);
+    if (max_w > 0.0) {
+        pango_layout_set_width(layout, (int)(max_w * PANGO_SCALE));
+        if (single_line_ellipsize) {
+            pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+            pango_layout_set_single_paragraph_mode(layout, TRUE);
+        }
+    }
+
+    int tw = 0, th = 0;
+    pango_layout_get_pixel_size(layout, &tw, &th);
+    double draw_y = y - (double)th * 0.5;
+    cairo_move_to(cr, x, draw_y + 0.7);
+    cairo_set_source_rgba(cr, 4.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.65);
+    pango_cairo_show_layout(cr, layout);
+    cairo_move_to(cr, x, draw_y);
+    cairo_set_source_rgb(cr, red, grn, blu);
+    pango_cairo_show_layout(cr, layout);
+    cairo_new_path(cr);
+
+    pango_font_description_free(desc);
+    g_object_unref(layout);
+    cairo_restore(cr);
+}
+
+void mutara_get_active_monitor_geometry(GdkRectangle *out_geom) {
+    GdkDisplay *disp = gdk_display_get_default();
+    GdkMonitor *mon = NULL;
+    if (disp) {
+        GdkSeat *seat = gdk_display_get_default_seat(disp);
+        GdkDevice *ptr = seat ? gdk_seat_get_pointer(seat) : NULL;
+        if (ptr) {
+            int px = 0, py = 0;
+            gdk_device_get_position(ptr, NULL, &px, &py);
+            mon = gdk_display_get_monitor_at_point(disp, px, py);
+        }
+        if (!mon) {
+            mon = gdk_display_get_primary_monitor(disp);
+        }
+        if (!mon) {
+            mon = gdk_display_get_monitor(disp, 0);
+        }
+    }
+    if (mon) {
+        gdk_monitor_get_geometry(mon, out_geom);
+    } else {
+        out_geom->x = 0;
+        out_geom->y = 0;
+        out_geom->width = 1366;
+        out_geom->height = 768;
+    }
+}
+
+void mutara_capture_frosted_backdrop(
+    GdkDisplay *gdisp,
+    int x,
+    int y,
+    int w,
+    int h,
+    cairo_surface_t **out_raw,
+    cairo_surface_t **out_blur
+) {
+    if (*out_raw) {
+        cairo_surface_destroy(*out_raw);
+        *out_raw = NULL;
+    }
+    if (*out_blur) {
+        cairo_surface_destroy(*out_blur);
+        *out_blur = NULL;
+    }
+    if (!gdisp || w <= 0 || h <= 0) {
+        return;
+    }
+
+    cairo_surface_t *raw = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_surface_t *blur = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    fill_slate_bg(raw, w, h);
+
+    Display *xdpy = GDK_DISPLAY_XDISPLAY(gdisp);
+    if (xdpy) {
+        Window root = DefaultRootWindow(xdpy);
+        XWindowAttributes rattr;
+        memset(&rattr, 0, sizeof(rattr));
+
+        XFlush(xdpy);
+        gdk_x11_display_error_trap_push(gdisp);
+        Status got_attr = XGetWindowAttributes(xdpy, root, &rattr);
+        if (got_attr && rattr.width > 0 && rattr.height > 0) {
+            int cx0 = x < 0 ? 0 : x;
+            int cy0 = y < 0 ? 0 : y;
+            int cx1 = (x + w) > rattr.width ? rattr.width : (x + w);
+            int cy1 = (y + h) > rattr.height ? rattr.height : (y + h);
+            int cw = cx1 - cx0;
+            int ch = cy1 - cy0;
+            if (cw > 0 && ch > 0) {
+                XImage *ximg = XGetImage(
+                    xdpy, root, cx0, cy0, (unsigned int)cw, (unsigned int)ch, AllPlanes, ZPixmap
+                );
+                if (ximg) {
+                    int r_bits = 8, g_bits = 8, b_bits = 8;
+                    int r_shift = mask_shift_and_bits_x11(ximg->red_mask, &r_bits);
+                    int g_shift = mask_shift_and_bits_x11(ximg->green_mask, &g_bits);
+                    int b_shift = mask_shift_and_bits_x11(ximg->blue_mask, &b_bits);
+                    if (r_bits == 0 && g_bits == 0 && b_bits == 0) {
+                        r_shift = 16;
+                        r_bits = 8;
+                        g_shift = 8;
+                        g_bits = 8;
+                        b_shift = 0;
+                        b_bits = 8;
+                        ximg->red_mask = 0x00FF0000UL;
+                        ximg->green_mask = 0x0000FF00UL;
+                        ximg->blue_mask = 0x000000FFUL;
+                    }
+
+                    cairo_surface_flush(raw);
+                    uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(raw);
+                    int stride = cairo_image_surface_get_stride(raw) / 4;
+                    int ox = cx0 - x;
+                    int oy = cy0 - y;
+                    for (int sy = 0; sy < ch; sy++) {
+                        for (int sx = 0; sx < cw; sx++) {
+                            unsigned long px = XGetPixel(ximg, sx, sy);
+                            uint32_t r = scale_ch_u8(px, ximg->red_mask, r_shift, r_bits);
+                            uint32_t g = scale_ch_u8(px, ximg->green_mask, g_shift, g_bits);
+                            uint32_t b = scale_ch_u8(px, ximg->blue_mask, b_shift, b_bits);
+                            dst[(oy + sy) * stride + (ox + sx)] =
+                                0xFF000000U | (r << 16) | (g << 8) | b;
+                        }
+                    }
+                    cairo_surface_mark_dirty(raw);
+                    XDestroyImage(ximg);
+                }
+            }
+        }
+        gdk_x11_display_error_trap_pop_ignored(gdisp);
+    }
+
+    size_t px_count = (size_t)w * (size_t)h;
+    uint32_t *tmp = (uint32_t *)malloc(px_count * sizeof(uint32_t));
+    cairo_surface_flush(raw);
+    cairo_surface_flush(blur);
+    if (tmp &&
+        cairo_image_surface_get_stride(raw) == w * 4 &&
+        cairo_image_surface_get_stride(blur) == w * 4) {
+        mutara_box_blur_argb32(
+            (const uint32_t *)cairo_image_surface_get_data(raw),
+            (uint32_t *)cairo_image_surface_get_data(blur),
+            tmp,
+            w,
+            h,
+            MUTARA_BLUR_RADIUS,
+            MUTARA_BLUR_PASSES
+        );
+        mutara_frosted_glass_enhance_argb32(
+            (uint32_t *)cairo_image_surface_get_data(blur), w, h
+        );
+    } else {
+        fill_slate_bg(blur, w, h);
+    }
+    free(tmp);
+    cairo_surface_mark_dirty(blur);
+
+    *out_raw = raw;
+    *out_blur = blur;
+}
+
+void mutara_paint_surface_card(
+    GtkWidget *widget,
+    cairo_t *cr,
+    MutaraVisualStyle style,
+    int card_w,
+    int card_h,
+    double radius,
+    cairo_surface_t *raw_bg,
+    cairo_surface_t *blur_bg,
+    double active_ratio,
+    bool accent_glow
+) {
+    GdkScreen *screen = widget ? gtk_widget_get_screen(widget) : NULL;
+    bool composited = screen && gdk_screen_is_composited(screen) &&
+                      gdk_screen_get_rgba_visual(screen) != NULL;
+
+    double pad = (double)MUTARA_GLASS_PAD;
+    double cx = pad + 0.5;
+    double cy = pad + 0.5;
+    double cw = (double)card_w - 1.0;
+    double ch = (double)card_h - 1.0;
+
+    cairo_save(cr);
+    if (composited) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+        cairo_paint(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    } else if (raw_bg) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+        cairo_set_source_surface(cr, raw_bg, 0.0, 0.0);
+        cairo_paint(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    } else {
+        cairo_set_source_rgb(cr, 11.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0);
+        cairo_paint(cr);
+    }
+    cairo_restore(cr);
+
+    if (style == MUTARA_STYLE_SOLID) {
+        if (composited || raw_bg) {
+            cairo_save(cr);
+            for (int i = 0; i < 3; i++) {
+                double expand = 3.2 - (double)i * 1.0;
+                double oy = 1.6 - (double)i * 0.4;
+                mutara_add_rounded_rect_path(
+                    cr,
+                    pad - expand,
+                    pad - expand + oy,
+                    (double)card_w + expand * 2.0,
+                    (double)card_h + expand * 2.0,
+                    radius + expand
+                );
+                cairo_set_source_rgba(cr, 2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 0.06);
+                cairo_fill(cr);
+            }
+            cairo_restore(cr);
+        }
+
+        mutara_add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
+        cairo_set_source_rgb(cr, 17.0 / 255.0, 24.0 / 255.0, 39.0 / 255.0);
+        cairo_fill_preserve(cr);
+        cairo_set_line_width(cr, 1.0);
+        cairo_set_source_rgb(cr, 51.0 / 255.0, 65.0 / 255.0, 85.0 / 255.0);
+        cairo_stroke(cr);
+        return;
+    }
+
+    /* Frosted Acrylic Glass path */
+    cairo_save(cr);
+    for (int i = 0; i < 4; i++) {
+        double expand = 4.5 - (double)i * 1.1;
+        double oy = 2.2 - (double)i * 0.4;
+        mutara_add_rounded_rect_path(
+            cr,
+            pad - expand,
+            pad - expand + oy,
+            (double)card_w + expand * 2.0,
+            (double)card_h + expand * 2.0,
+            radius + expand
+        );
+        cairo_set_source_rgba(cr, 2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 0.07);
+        cairo_fill(cr);
+    }
+    cairo_restore(cr);
+
+    cairo_save(cr);
+    mutara_add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
+    cairo_clip(cr);
+
+    if (blur_bg) {
+        cairo_set_source_surface(cr, blur_bg, 0.0, 0.0);
+        cairo_paint_with_alpha(cr, composited ? 0.92 : 1.0);
+    }
+
+    cairo_pattern_t *tint = cairo_pattern_create_linear(0.0, pad, 0.0, pad + (double)card_h);
+    cairo_pattern_add_color_stop_rgba(tint, 0.0, 18.0 / 255.0, 28.0 / 255.0, 48.0 / 255.0, 0.24);
+    cairo_pattern_add_color_stop_rgba(tint, 1.0, 11.0 / 255.0, 17.0 / 255.0, 30.0 / 255.0, 0.36);
+    cairo_set_source(cr, tint);
+    cairo_paint(cr);
+    cairo_pattern_destroy(tint);
+
+    if (accent_glow) {
+        double clamped_r = active_ratio < 0.0 ? 0.0 : (active_ratio > 1.0 ? 1.0 : active_ratio);
+        double span_x = pad + 44.0 + 148.0 * clamped_r;
+        double rad = fmax(74.0, (double)card_h * 1.15 + 64.0 * clamped_r);
+        cairo_pattern_t *glow = cairo_pattern_create_radial(
+            span_x * 0.65 + pad * 0.35 + 14.0,
+            pad + (double)card_h * 0.52,
+            4.0,
+            span_x * 0.65 + pad * 0.35 + 14.0,
+            pad + (double)card_h * 0.52,
+            rad
+        );
+        cairo_pattern_add_color_stop_rgba(glow, 0.0, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0, 0.20);
+        cairo_pattern_add_color_stop_rgba(glow, 0.45, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.14);
+        cairo_pattern_add_color_stop_rgba(glow, 1.0, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.0);
+        cairo_set_source(cr, glow);
+        cairo_paint(cr);
+        cairo_pattern_destroy(glow);
+    }
+
+    cairo_pattern_t *diag = cairo_pattern_create_linear(
+        pad, pad, pad + (double)card_w * 0.65, pad + (double)card_h
+    );
+    cairo_pattern_add_color_stop_rgba(diag, 0.0, 1.0, 1.0, 1.0, 0.15);
+    cairo_pattern_add_color_stop_rgba(diag, 0.36, 1.0, 1.0, 1.0, 0.05);
+    cairo_pattern_add_color_stop_rgba(diag, 0.56, 1.0, 1.0, 1.0, 0.0);
+    cairo_pattern_add_color_stop_rgba(diag, 1.0, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.06);
+    cairo_set_source(cr, diag);
+    cairo_paint(cr);
+    cairo_pattern_destroy(diag);
+
+    cairo_pattern_t *grain = mutara_get_frost_grain_pattern();
+    if (grain) {
+        cairo_set_source(cr, grain);
+        cairo_paint(cr);
+    }
+    cairo_restore(cr);
+
+    cairo_pattern_t *rim = cairo_pattern_create_linear(
+        pad, pad, pad + (double)card_w, pad + (double)card_h
+    );
+    cairo_pattern_add_color_stop_rgba(rim, 0.0, 1.0, 1.0, 1.0, 0.42);
+    cairo_pattern_add_color_stop_rgba(rim, 0.45, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.25);
+    cairo_pattern_add_color_stop_rgba(rim, 1.0, 148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.18);
+    mutara_add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
+    cairo_set_line_width(cr, 1.0);
+    cairo_set_source(cr, rim);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(rim);
+
+    cairo_pattern_t *inner_rim = cairo_pattern_create_linear(pad, pad, pad, pad + (double)card_h * 0.55);
+    cairo_pattern_add_color_stop_rgba(inner_rim, 0.0, 1.0, 1.0, 1.0, 0.12);
+    cairo_pattern_add_color_stop_rgba(inner_rim, 1.0, 1.0, 1.0, 1.0, 0.0);
+    mutara_add_rounded_rect_path(cr, cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, radius - 1.0);
+    cairo_set_line_width(cr, 1.0);
+    cairo_set_source(cr, inner_rim);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(inner_rim);
+}
+
+void mutara_apply_rounded_window_shape(GtkWidget *win, int card_w, int card_h, double radius) {
+    GdkWindow *gwin = win ? gtk_widget_get_window(win) : NULL;
+    if (!gwin) {
+        return;
+    }
+    GdkScreen *screen = gtk_widget_get_screen(win);
+    bool composited = screen && gdk_screen_is_composited(screen) &&
+                      gdk_screen_get_rgba_visual(screen) != NULL;
+    if (composited) {
+        gdk_window_shape_combine_region(gwin, NULL, 0, 0);
+        return;
+    }
+    int total_w = card_w + MUTARA_GLASS_PAD * 2;
+    int total_h = card_h + MUTARA_GLASS_PAD * 2;
+    cairo_surface_t *mask = cairo_image_surface_create(CAIRO_FORMAT_A1, total_w, total_h);
+    if (cairo_surface_status(mask) == CAIRO_STATUS_SUCCESS) {
+        cairo_t *cr = cairo_create(mask);
+        cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+        cairo_paint(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
+        mutara_add_rounded_rect_path(
+            cr, (double)MUTARA_GLASS_PAD, (double)MUTARA_GLASS_PAD, (double)card_w, (double)card_h, radius
+        );
+        cairo_fill(cr);
+        cairo_destroy(cr);
+        cairo_region_t *reg = gdk_cairo_region_create_from_surface(mask);
+        if (reg) {
+            gdk_window_shape_combine_region(gwin, reg, 0, 0);
+            cairo_region_destroy(reg);
+        }
+    }
+    cairo_surface_destroy(mask);
+}
+

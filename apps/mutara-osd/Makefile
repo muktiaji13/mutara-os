@@ -7,8 +7,8 @@ PKG_MODULES := gtk+-3.0 gdk-x11-3.0 x11 xi xcomposite xrender cairo
 GTK_CFLAGS := $(shell pkg-config --cflags $(PKG_MODULES))
 GTK_LIBS := $(shell pkg-config --libs $(PKG_MODULES)) -lm -ldl
 
-OSD_SRCS := src/main.c src/osd_core.c src/config_ui.c src/gesture.c src/x11_windows.c
-OSD_HDRS := src/osd_core.h src/config_ui.h src/gesture.h src/libinput_dl.h src/x11_windows.h
+OSD_SRCS := src/main.c src/osd_core.c src/config_ui.c src/gesture.c src/x11_windows.c src/workspace_overview.c src/switcher.c
+OSD_HDRS := src/osd_core.h src/config_ui.h src/gesture.h src/libinput_dl.h src/x11_windows.h src/workspace_overview.h src/switcher.h
 
 .PHONY: all release test preview-screenshots clean
 
@@ -37,6 +37,12 @@ preview-screenshots: $(BUILD_DIR)/mutara-osd
 		$(BUILD_DIR)/mutara-osd --preview-osd-volume 0 1 $(QA_DIR)/osd-mute.png
 	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
 		$(BUILD_DIR)/mutara-osd --preview-popup-slider 45 $(QA_DIR)/osd-popup-and-pill.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-workspace-overview glass $(QA_DIR)/overview-glass.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-switcher-compact glass $(QA_DIR)/switcher-compact-glass.png
+	NO_AT_BRIDGE=1 GTK_A11Y=none xvfb-run -a -s "-screen 0 1366x768x24" \
+		$(BUILD_DIR)/mutara-osd --preview-switcher-live glass $(QA_DIR)/switcher-live-glass.png
 
 clean:
 	rm -rf $(BUILD_DIR)

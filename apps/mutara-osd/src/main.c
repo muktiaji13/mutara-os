@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "osd_core.h"
+#include "config_ui.h"
+#include "gesture.h"
+#include "x11_windows.h"
+#include "workspace_overview.h"
+#include "switcher.h"
 
 #include <cairo.h>
 #include <errno.h>
@@ -31,14 +36,21 @@
 #endif
 
 #define MUTARA_OSD_HIDE_MS 1600
-#define MUTARA_GLASS_PAD 6
-#define MUTARA_BLUR_RADIUS 5
-#define MUTARA_BLUR_PASSES 2
 
 #define OSD_WIN_W (MUTARA_OSD_WIDTH + MUTARA_GLASS_PAD * 2)
 #define OSD_WIN_H (MUTARA_OSD_HEIGHT + MUTARA_GLASS_PAD * 2)
 #define POPUP_WIN_W (MUTARA_POPUP_WIDTH + MUTARA_GLASS_PAD * 2)
 #define POPUP_WIN_H (MUTARA_POPUP_HEIGHT + MUTARA_GLASS_PAD * 2)
+
+#define WS_PILL_W 220
+#define WS_PILL_H 48
+#define WS_PILL_RADIUS 14.0
+#define WS_PILL_HIDE_MS 750
+#define WS_PILL_WIN_W (WS_PILL_W + MUTARA_GLASS_PAD * 2)
+#define WS_PILL_WIN_H (WS_PILL_H + MUTARA_GLASS_PAD * 2)
+
+#define MUTARA_IPC_CMD_OVERVIEW 1L
+#define MUTARA_IPC_CMD_RELOAD_CFG 2L
 
 #define OSD_TRACK_X 46.0
 #define OSD_TRACK_W 148.0
@@ -68,9 +80,14 @@ typedef struct {
     bool has_vol_cache;
     bool force_vol_osd;
 
-    cairo_pattern_t *frost_grain_pat;
+    /* Desktop appearance & multitasking config + inotify watcher */
+    MutaraDesktopUiConfig raw_ui;
+    MutaraEffectiveDesktopUi eff_ui;
+    int cfg_inotify_fd;
+    int cfg_inotify_wd;
+    guint cfg_io_source;
 
-    /* Bottom-center compact frosted-glass OSD pill */
+    /* Bottom-center compact OSD pill */
     GtkWidget *osd_win;
     cairo_surface_t *osd_raw_bg;
     cairo_surface_t *osd_blur_bg;
@@ -81,7 +98,16 @@ typedef struct {
     bool osd_dragging;
     guint osd_hide_timer;
 
-    /* Top-bar brightness status tray icon + frosted-glass quick-slider popup */
+    /* Bottom-center 750 ms mini workspace indicator pill */
+    GtkWidget *ws_pill_win;
+    cairo_surface_t *ws_raw_bg;
+    cairo_surface_t *ws_blur_bg;
+    guint ws_pill_hide_timer;
+    int ws_pill_current;
+    int ws_pill_count;
+    char ws_pill_name[64];
+
+    /* Top-bar brightness status tray icon + quick-slider popup */
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     GtkStatusIcon *tray_icon;
     G_GNUC_END_IGNORE_DEPRECATIONS
@@ -98,351 +124,29 @@ typedef struct {
     KeyCode audio_up_kc;
     KeyCode audio_down_kc;
     KeyCode audio_mute_kc;
+    KeyCode tab_kc;
     MutaraSuperTapState super_tap;
+
+    /* EWMH workspace tracker + global Alt+Tab / Alt+Shift+Tab / Super+Tab grabs */
+    Display *wm_dpy;
+    guint wm_io_source;
+    Atom atom_cur_desktop;
+    MutaraWorkspaceHistory ws_hist;
+
+    /* Single-instance lock & IPC channel */
+    Display *lock_dpy;
+    Window lock_win;
+    Atom atom_ipc_cmd;
+    guint ipc_io_source;
+
+    /* Direct libinput 3-finger touchpad gesture watcher & multitasking overlays */
+    MutaraGestureWatcher *gesture_watcher;
+    MutaraWorkspaceOverview *overview;
+    MutaraSwitcher *switcher;
 
     /* Preview helper flags */
     bool preview_mode;
 } MutaraOsdApp;
-
-static int mask_shift_and_bits(unsigned long mask, int *out_bits) {
-    if (mask == 0) {
-        *out_bits = 0;
-        return 0;
-    }
-    int shift = 0;
-    while ((mask & 1UL) == 0) {
-        mask >>= 1;
-        shift++;
-    }
-    int bits = 0;
-    while ((mask & 1UL) != 0) {
-        mask >>= 1;
-        bits++;
-    }
-    *out_bits = bits;
-    return shift;
-}
-
-static uint32_t scale_channel_to_u8(unsigned long px, unsigned long mask, int shift, int bits) {
-    if (bits <= 0) {
-        return 0;
-    }
-    unsigned long v = (px & mask) >> shift;
-    if (bits == 8) {
-        return (uint32_t)v;
-    }
-    unsigned long max_v = (1UL << bits) - 1UL;
-    return (uint32_t)((v * 255UL + max_v / 2UL) / max_v);
-}
-
-static void add_rounded_rect_path(cairo_t *cr, double x, double y, double w, double h, double r) {
-    if (r > w * 0.5) {
-        r = w * 0.5;
-    }
-    if (r > h * 0.5) {
-        r = h * 0.5;
-    }
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, x + w - r, y + r, r, -M_PI * 0.5, 0.0);
-    cairo_arc(cr, x + w - r, y + h - r, r, 0.0, M_PI * 0.5);
-    cairo_arc(cr, x + r, y + h - r, r, M_PI * 0.5, M_PI);
-    cairo_arc(cr, x + r, y + r, r, M_PI, M_PI * 1.5);
-    cairo_close_path(cr);
-}
-
-static void fill_slate_fallback(cairo_surface_t *surf, int w, int h) {
-    cairo_surface_flush(surf);
-    uint32_t *pix = (uint32_t *)cairo_image_surface_get_data(surf);
-    int stride = cairo_image_surface_get_stride(surf) / 4;
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            pix[y * stride + x] = 0xFF0B0F19U;
-        }
-    }
-    cairo_surface_mark_dirty(surf);
-}
-
-static void capture_frosted_backdrop(
-    GdkDisplay *gdisp,
-    int x,
-    int y,
-    int w,
-    int h,
-    cairo_surface_t **out_raw,
-    cairo_surface_t **out_blur
-) {
-    if (*out_raw) {
-        cairo_surface_destroy(*out_raw);
-        *out_raw = NULL;
-    }
-    if (*out_blur) {
-        cairo_surface_destroy(*out_blur);
-        *out_blur = NULL;
-    }
-    if (!gdisp || w <= 0 || h <= 0) {
-        return;
-    }
-
-    cairo_surface_t *raw = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    cairo_surface_t *blur = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    fill_slate_fallback(raw, w, h);
-
-    Display *xdpy = GDK_DISPLAY_XDISPLAY(gdisp);
-    if (xdpy) {
-        Window root = DefaultRootWindow(xdpy);
-        XWindowAttributes rattr;
-        memset(&rattr, 0, sizeof(rattr));
-
-        XFlush(xdpy);
-        gdk_x11_display_error_trap_push(gdisp);
-        Status got_attr = XGetWindowAttributes(xdpy, root, &rattr);
-        if (got_attr && rattr.width > 0 && rattr.height > 0) {
-            int cx0 = x < 0 ? 0 : x;
-            int cy0 = y < 0 ? 0 : y;
-            int cx1 = (x + w) > rattr.width ? rattr.width : (x + w);
-            int cy1 = (y + h) > rattr.height ? rattr.height : (y + h);
-            int cw = cx1 - cx0;
-            int ch = cy1 - cy0;
-            if (cw > 0 && ch > 0) {
-                XImage *ximg = XGetImage(
-                    xdpy, root, cx0, cy0, (unsigned int)cw, (unsigned int)ch, AllPlanes, ZPixmap
-                );
-                if (ximg) {
-                    int r_bits = 8, g_bits = 8, b_bits = 8;
-                    int r_shift = mask_shift_and_bits(ximg->red_mask, &r_bits);
-                    int g_shift = mask_shift_and_bits(ximg->green_mask, &g_bits);
-                    int b_shift = mask_shift_and_bits(ximg->blue_mask, &b_bits);
-                    if (r_bits == 0 && g_bits == 0 && b_bits == 0) {
-                        r_shift = 16;
-                        r_bits = 8;
-                        g_shift = 8;
-                        g_bits = 8;
-                        b_shift = 0;
-                        b_bits = 8;
-                        ximg->red_mask = 0x00FF0000UL;
-                        ximg->green_mask = 0x0000FF00UL;
-                        ximg->blue_mask = 0x000000FFUL;
-                    }
-
-                    cairo_surface_flush(raw);
-                    uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(raw);
-                    int stride = cairo_image_surface_get_stride(raw) / 4;
-                    int ox = cx0 - x;
-                    int oy = cy0 - y;
-                    for (int sy = 0; sy < ch; sy++) {
-                        for (int sx = 0; sx < cw; sx++) {
-                            unsigned long px = XGetPixel(ximg, sx, sy);
-                            uint32_t r = scale_channel_to_u8(px, ximg->red_mask, r_shift, r_bits);
-                            uint32_t g = scale_channel_to_u8(px, ximg->green_mask, g_shift, g_bits);
-                            uint32_t b = scale_channel_to_u8(px, ximg->blue_mask, b_shift, b_bits);
-                            dst[(oy + sy) * stride + (ox + sx)] =
-                                0xFF000000U | (r << 16) | (g << 8) | b;
-                        }
-                    }
-                    cairo_surface_mark_dirty(raw);
-                    XDestroyImage(ximg);
-                }
-            }
-        }
-        gdk_x11_display_error_trap_pop_ignored(gdisp);
-    }
-
-    size_t px_count = (size_t)w * (size_t)h;
-    uint32_t *tmp = (uint32_t *)malloc(px_count * sizeof(uint32_t));
-    cairo_surface_flush(raw);
-    cairo_surface_flush(blur);
-    if (tmp &&
-        cairo_image_surface_get_stride(raw) == w * 4 &&
-        cairo_image_surface_get_stride(blur) == w * 4) {
-        mutara_box_blur_argb32(
-            (const uint32_t *)cairo_image_surface_get_data(raw),
-            (uint32_t *)cairo_image_surface_get_data(blur),
-            tmp,
-            w,
-            h,
-            MUTARA_BLUR_RADIUS,
-            MUTARA_BLUR_PASSES
-        );
-        mutara_frosted_glass_enhance_argb32(
-            (uint32_t *)cairo_image_surface_get_data(blur), w, h
-        );
-    } else {
-        fill_slate_fallback(blur, w, h);
-    }
-    free(tmp);
-    cairo_surface_mark_dirty(blur);
-
-    *out_raw = raw;
-    *out_blur = blur;
-}
-
-static cairo_pattern_t *ensure_frost_grain_pattern(MutaraOsdApp *app) {
-    if (app && app->frost_grain_pat) {
-        return app->frost_grain_pat;
-    }
-    const int n = 64;
-    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, n, n);
-    cairo_surface_flush(surf);
-    uint32_t *pix = (uint32_t *)cairo_image_surface_get_data(surf);
-    int stride = cairo_image_surface_get_stride(surf) / 4;
-    uint32_t rng = 0x517CC1B7U;
-    for (int y = 0; y < n; y++) {
-        for (int x = 0; x < n; x++) {
-            rng = rng * 1664525U + 1013904223U;
-            uint32_t a = (rng >> 28) % 10U; /* 0..9 premultiplied frost micro-grain (~1.8% avg) */
-            pix[y * stride + x] = (a << 24) | (a << 16) | (a << 8) | a;
-        }
-    }
-    cairo_surface_mark_dirty(surf);
-    cairo_pattern_t *pat = cairo_pattern_create_for_surface(surf);
-    cairo_pattern_set_extend(pat, CAIRO_EXTEND_REPEAT);
-    cairo_surface_destroy(surf);
-    if (app) {
-        app->frost_grain_pat = pat;
-    }
-    return pat;
-}
-
-static void paint_frosted_glass_card(
-    MutaraOsdApp *app,
-    GtkWidget *widget,
-    cairo_t *cr,
-    int card_w,
-    int card_h,
-    double radius,
-    cairo_surface_t *raw_bg,
-    cairo_surface_t *blur_bg,
-    double active_ratio,
-    bool accent_glow
-) {
-    GdkScreen *screen = gtk_widget_get_screen(widget);
-    bool composited = screen && gdk_screen_is_composited(screen) &&
-                      gdk_screen_get_rgba_visual(screen) != NULL;
-
-    double pad = (double)MUTARA_GLASS_PAD;
-    double cx = pad + 0.5;
-    double cy = pad + 0.5;
-    double cw = (double)card_w - 1.0;
-    double ch = (double)card_h - 1.0;
-
-    cairo_save(cr);
-    if (composited) {
-        cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
-        cairo_paint(cr);
-        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    } else if (raw_bg) {
-        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-        cairo_set_source_surface(cr, raw_bg, 0.0, 0.0);
-        cairo_paint(cr);
-        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    } else {
-        cairo_set_source_rgb(cr, 11.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0);
-        cairo_paint(cr);
-    }
-    cairo_restore(cr);
-
-    /* Soft feathered 6px outer floating drop shadow */
-    cairo_save(cr);
-    for (int i = 0; i < 4; i++) {
-        double expand = 4.5 - (double)i * 1.1;
-        double oy = 2.2 - (double)i * 0.4;
-        add_rounded_rect_path(
-            cr,
-            pad - expand,
-            pad - expand + oy,
-            (double)card_w + expand * 2.0,
-            (double)card_h + expand * 2.0,
-            radius + expand
-        );
-        cairo_set_source_rgba(cr, 2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 0.07);
-        cairo_fill(cr);
-    }
-    cairo_restore(cr);
-
-    /* Clipped frosted acrylic glass body */
-    cairo_save(cr);
-    add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
-    cairo_clip(cr);
-
-    if (blur_bg) {
-        cairo_set_source_surface(cr, blur_bg, 0.0, 0.0);
-        cairo_paint_with_alpha(cr, composited ? 0.92 : 1.0);
-    }
-
-    /* Light translucent icy Slate acrylic tint (lets blurred text/borders show cleanly) */
-    cairo_pattern_t *tint = cairo_pattern_create_linear(0.0, pad, 0.0, pad + (double)card_h);
-    cairo_pattern_add_color_stop_rgba(tint, 0.0, 18.0 / 255.0, 28.0 / 255.0, 48.0 / 255.0, 0.24);
-    cairo_pattern_add_color_stop_rgba(tint, 1.0, 11.0 / 255.0, 17.0 / 255.0, 30.0 / 255.0, 0.36);
-    cairo_set_source(cr, tint);
-    cairo_paint(cr);
-    cairo_pattern_destroy(tint);
-
-    /* Internal ambient slider refraction glow inside the glass */
-    if (accent_glow) {
-        double clamped_r = active_ratio < 0.0 ? 0.0 : (active_ratio > 1.0 ? 1.0 : active_ratio);
-        double span_x = pad + 44.0 + 148.0 * clamped_r;
-        double rad = fmax(74.0, (double)card_h * 1.15 + 64.0 * clamped_r);
-        cairo_pattern_t *glow = cairo_pattern_create_radial(
-            span_x * 0.65 + pad * 0.35 + 14.0,
-            pad + (double)card_h * 0.52,
-            4.0,
-            span_x * 0.65 + pad * 0.35 + 14.0,
-            pad + (double)card_h * 0.52,
-            rad
-        );
-        cairo_pattern_add_color_stop_rgba(glow, 0.0, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0, 0.20);
-        cairo_pattern_add_color_stop_rgba(glow, 0.45, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.14);
-        cairo_pattern_add_color_stop_rgba(glow, 1.0, 37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0, 0.0);
-        cairo_set_source(cr, glow);
-        cairo_paint(cr);
-        cairo_pattern_destroy(glow);
-    }
-
-    /* Angled diagonal specular glass reflection band */
-    cairo_pattern_t *diag = cairo_pattern_create_linear(
-        pad, pad, pad + (double)card_w * 0.65, pad + (double)card_h
-    );
-    cairo_pattern_add_color_stop_rgba(diag, 0.0, 1.0, 1.0, 1.0, 0.15);
-    cairo_pattern_add_color_stop_rgba(diag, 0.36, 1.0, 1.0, 1.0, 0.05);
-    cairo_pattern_add_color_stop_rgba(diag, 0.56, 1.0, 1.0, 1.0, 0.0);
-    cairo_pattern_add_color_stop_rgba(diag, 1.0, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.06);
-    cairo_set_source(cr, diag);
-    cairo_paint(cr);
-    cairo_pattern_destroy(diag);
-
-    /* Procedural acrylic micro-grain texture */
-    cairo_pattern_t *grain = ensure_frost_grain_pattern(app);
-    if (grain) {
-        cairo_set_source(cr, grain);
-        cairo_paint(cr);
-        if (!app) {
-            cairo_pattern_destroy(grain);
-        }
-    }
-    cairo_restore(cr);
-
-    /* Dual-layer specular glass rim bevel */
-    cairo_pattern_t *rim = cairo_pattern_create_linear(
-        pad, pad, pad + (double)card_w, pad + (double)card_h
-    );
-    cairo_pattern_add_color_stop_rgba(rim, 0.0, 1.0, 1.0, 1.0, 0.42);
-    cairo_pattern_add_color_stop_rgba(rim, 0.45, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.25);
-    cairo_pattern_add_color_stop_rgba(rim, 1.0, 148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.18);
-    add_rounded_rect_path(cr, cx, cy, cw, ch, radius);
-    cairo_set_line_width(cr, 1.0);
-    cairo_set_source(cr, rim);
-    cairo_stroke(cr);
-    cairo_pattern_destroy(rim);
-
-    cairo_pattern_t *inner_rim = cairo_pattern_create_linear(pad, pad, pad, pad + (double)card_h * 0.55);
-    cairo_pattern_add_color_stop_rgba(inner_rim, 0.0, 1.0, 1.0, 1.0, 0.12);
-    cairo_pattern_add_color_stop_rgba(inner_rim, 1.0, 1.0, 1.0, 1.0, 0.0);
-    add_rounded_rect_path(cr, cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, radius - 1.0);
-    cairo_set_line_width(cr, 1.0);
-    cairo_set_source(cr, inner_rim);
-    cairo_stroke(cr);
-    cairo_pattern_destroy(inner_rim);
-}
 
 static void draw_sun_vector_icon(cairo_t *cr, double cx, double cy, double r, double red, double grn, double blu) {
     cairo_save(cr);
@@ -536,14 +240,14 @@ static void draw_gradient_slider(
     double r = th * 0.5;
 
     /* Track background (#1E293B) */
-    add_rounded_rect_path(cr, tx, ty, tw, th, r);
+    mutara_add_rounded_rect_path(cr, tx, ty, tw, th, r);
     cairo_set_source_rgba(cr, 30.0 / 255.0, 41.0 / 255.0, 59.0 / 255.0, 0.92);
     cairo_fill(cr);
 
     double fill_w = tw * ratio;
     if (fill_w >= 4.0) {
         cairo_save(cr);
-        add_rounded_rect_path(cr, tx, ty, fill_w, th, r);
+        mutara_add_rounded_rect_path(cr, tx, ty, fill_w, th, r);
         cairo_clip(cr);
         if (dimmed) {
             cairo_set_source_rgb(cr, 100.0 / 255.0, 116.0 / 255.0, 139.0 / 255.0);
@@ -579,72 +283,6 @@ static void draw_gradient_slider(
     );
     cairo_arc(cr, knob_x, knob_y, 5.2, 0.0, 2.0 * M_PI);
     cairo_fill(cr);
-}
-
-static void draw_pango_text(
-    cairo_t *cr,
-    const char *font_desc_str,
-    const char *text,
-    double x,
-    double y,
-    double max_w,
-    PangoAlignment align,
-    double red,
-    double grn,
-    double blu
-) {
-    cairo_save(cr);
-    PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *desc = pango_font_description_from_string(font_desc_str);
-    pango_layout_set_font_description(layout, desc);
-    pango_layout_set_text(layout, text, -1);
-    pango_layout_set_alignment(layout, align);
-    if (max_w > 0.0) {
-        pango_layout_set_width(layout, (int)(max_w * PANGO_SCALE));
-    }
-
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(layout, &tw, &th);
-    double draw_y = y - (double)th * 0.5;
-    cairo_move_to(cr, x, draw_y + 0.7);
-    cairo_set_source_rgba(cr, 4.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.65);
-    pango_cairo_show_layout(cr, layout);
-    cairo_move_to(cr, x, draw_y);
-    cairo_set_source_rgb(cr, red, grn, blu);
-    pango_cairo_show_layout(cr, layout);
-    cairo_new_path(cr);
-
-    pango_font_description_free(desc);
-    g_object_unref(layout);
-    cairo_restore(cr);
-}
-
-static void get_active_monitor_geometry(GdkRectangle *out_geom) {
-    GdkDisplay *disp = gdk_display_get_default();
-    GdkMonitor *mon = NULL;
-    if (disp) {
-        GdkSeat *seat = gdk_display_get_default_seat(disp);
-        GdkDevice *ptr = seat ? gdk_seat_get_pointer(seat) : NULL;
-        if (ptr) {
-            int px = 0, py = 0;
-            gdk_device_get_position(ptr, NULL, &px, &py);
-            mon = gdk_display_get_monitor_at_point(disp, px, py);
-        }
-        if (!mon) {
-            mon = gdk_display_get_primary_monitor(disp);
-        }
-        if (!mon) {
-            mon = gdk_display_get_monitor(disp, 0);
-        }
-    }
-    if (mon) {
-        gdk_monitor_get_geometry(mon, out_geom);
-    } else {
-        out_geom->x = 0;
-        out_geom->y = 0;
-        out_geom->width = 1366;
-        out_geom->height = 768;
-    }
 }
 
 static gchar **build_child_envp(void) {
@@ -777,8 +415,12 @@ static void show_osd_pill(MutaraOsdApp *app, OsdKind kind, int pct, bool muted) 
     app->osd_pct = pct < 0 ? 0 : (pct > 150 ? 150 : pct);
     app->osd_muted = muted;
 
+    if (app->ws_pill_win && gtk_widget_get_visible(app->ws_pill_win)) {
+        gtk_widget_hide(app->ws_pill_win);
+    }
+
     GdkRectangle mon;
-    get_active_monitor_geometry(&mon);
+    mutara_get_active_monitor_geometry(&mon);
     int x = 0, y = 0;
     mutara_compute_osd_position(mon.x, mon.y, mon.width, mon.height, &x, &y);
 
@@ -786,17 +428,31 @@ static void show_osd_pill(MutaraOsdApp *app, OsdKind kind, int pct, bool muted) 
     int win_x = x - MUTARA_GLASS_PAD;
     int win_y = y - MUTARA_GLASS_PAD;
     if (!already_visible) {
-        capture_frosted_backdrop(
-            gdk_display_get_default(),
-            win_x,
-            win_y,
-            OSD_WIN_W,
-            OSD_WIN_H,
-            &app->osd_raw_bg,
-            &app->osd_blur_bg
-        );
+        if (app->eff_ui.style == MUTARA_STYLE_GLASS) {
+            mutara_capture_frosted_backdrop(
+                gdk_display_get_default(),
+                win_x,
+                win_y,
+                OSD_WIN_W,
+                OSD_WIN_H,
+                &app->osd_raw_bg,
+                &app->osd_blur_bg
+            );
+        } else {
+            if (app->osd_raw_bg) {
+                cairo_surface_destroy(app->osd_raw_bg);
+                app->osd_raw_bg = NULL;
+            }
+            if (app->osd_blur_bg) {
+                cairo_surface_destroy(app->osd_blur_bg);
+                app->osd_blur_bg = NULL;
+            }
+        }
         gtk_window_move(GTK_WINDOW(app->osd_win), win_x, win_y);
         gtk_widget_show_all(app->osd_win);
+        mutara_apply_rounded_window_shape(
+            app->osd_win, MUTARA_OSD_WIDTH, MUTARA_OSD_HEIGHT, MUTARA_OSD_RADIUS
+        );
         if (gtk_widget_get_window(app->osd_win)) {
             gdk_window_move(gtk_widget_get_window(app->osd_win), win_x, win_y);
             gdk_window_raise(gtk_widget_get_window(app->osd_win));
@@ -812,10 +468,10 @@ static void show_osd_pill(MutaraOsdApp *app, OsdKind kind, int pct, bool muted) 
 static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
     int display_pct = app->osd_muted ? 0 : (app->osd_pct > 100 ? 100 : app->osd_pct);
-    paint_frosted_glass_card(
-        app,
+    mutara_paint_surface_card(
         widget,
         cr,
+        app->eff_ui.style,
         MUTARA_OSD_WIDTH,
         MUTARA_OSD_HEIGHT,
         MUTARA_OSD_RADIUS,
@@ -850,7 +506,7 @@ static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_d
     } else {
         snprintf(lbl, sizeof(lbl), "%d%%", app->osd_pct);
     }
-    draw_pango_text(
+    mutara_draw_pango_text(
         cr,
         "Inter SemiBold 10",
         lbl,
@@ -858,6 +514,7 @@ static gboolean on_draw_osd_pill(GtkWidget *widget, cairo_t *cr, gpointer user_d
         24.0,
         42.0,
         PANGO_ALIGN_RIGHT,
+        false,
         app->osd_muted ? 148.0 / 255.0 : 241.0 / 255.0,
         app->osd_muted ? 163.0 / 255.0 : 245.0 / 255.0,
         app->osd_muted ? 184.0 / 255.0 : 249.0 / 255.0
@@ -959,10 +616,10 @@ static gboolean on_osd_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer user_d
 
 static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
-    paint_frosted_glass_card(
-        app,
+    mutara_paint_surface_card(
         widget,
         cr,
+        app->eff_ui.style,
         MUTARA_POPUP_WIDTH,
         MUTARA_POPUP_HEIGHT,
         MUTARA_POPUP_RADIUS,
@@ -975,7 +632,7 @@ static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer us
     cairo_save(cr);
     cairo_translate(cr, (double)MUTARA_GLASS_PAD, (double)MUTARA_GLASS_PAD);
 
-    draw_pango_text(
+    mutara_draw_pango_text(
         cr,
         "Inter Medium 9",
         "Display Brightness",
@@ -983,6 +640,7 @@ static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer us
         18.0,
         170.0,
         PANGO_ALIGN_LEFT,
+        false,
         148.0 / 255.0,
         163.0 / 255.0,
         184.0 / 255.0
@@ -990,7 +648,7 @@ static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer us
 
     char pct_buf[16];
     snprintf(pct_buf, sizeof(pct_buf), "%d%%", app->popup_pct);
-    draw_pango_text(
+    mutara_draw_pango_text(
         cr,
         "Inter SemiBold 10",
         pct_buf,
@@ -998,6 +656,7 @@ static gboolean on_draw_popup_slider(GtkWidget *widget, cairo_t *cr, gpointer us
         18.0,
         42.0,
         PANGO_ALIGN_RIGHT,
+        false,
         241.0 / 255.0,
         245.0 / 255.0,
         249.0 / 255.0
@@ -1134,7 +793,7 @@ static void show_popup_slider(MutaraOsdApp *app, bool toggle_if_visible) {
     app->popup_pct = cur_pct;
 
     GdkRectangle mon;
-    get_active_monitor_geometry(&mon);
+    mutara_get_active_monitor_geometry(&mon);
 
     bool has_icon_rect = false;
     GdkRectangle icon_rect = {0, 0, 0, 0};
@@ -1161,21 +820,180 @@ static void show_popup_slider(MutaraOsdApp *app, bool toggle_if_visible) {
 
     int win_px = px - MUTARA_GLASS_PAD;
     int win_py = py - MUTARA_GLASS_PAD;
-    capture_frosted_backdrop(
-        gdk_display_get_default(),
-        win_px,
-        win_py,
-        POPUP_WIN_W,
-        POPUP_WIN_H,
-        &app->popup_raw_bg,
-        &app->popup_blur_bg
-    );
+    if (app->eff_ui.style == MUTARA_STYLE_GLASS) {
+        mutara_capture_frosted_backdrop(
+            gdk_display_get_default(),
+            win_px,
+            win_py,
+            POPUP_WIN_W,
+            POPUP_WIN_H,
+            &app->popup_raw_bg,
+            &app->popup_blur_bg
+        );
+    } else {
+        if (app->popup_raw_bg) {
+            cairo_surface_destroy(app->popup_raw_bg);
+            app->popup_raw_bg = NULL;
+        }
+        if (app->popup_blur_bg) {
+            cairo_surface_destroy(app->popup_blur_bg);
+            app->popup_blur_bg = NULL;
+        }
+    }
     gtk_window_move(GTK_WINDOW(app->popup_win), win_px, win_py);
     gtk_widget_show_all(app->popup_win);
+    mutara_apply_rounded_window_shape(
+        app->popup_win, MUTARA_POPUP_WIDTH, MUTARA_POPUP_HEIGHT, MUTARA_POPUP_RADIUS
+    );
     if (gtk_widget_get_window(app->popup_win)) {
         gdk_window_move(gtk_widget_get_window(app->popup_win), win_px, win_py);
     }
     gtk_window_present(GTK_WINDOW(app->popup_win));
+}
+
+static gboolean on_ws_pill_hide_timeout(gpointer user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    app->ws_pill_hide_timer = 0;
+    if (app->ws_pill_win && gtk_widget_get_visible(app->ws_pill_win)) {
+        gtk_widget_hide(app->ws_pill_win);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void show_workspace_pill(
+    MutaraOsdApp *app,
+    int ws_index,
+    int ws_count,
+    const char *ws_name
+) {
+    if (!app || !app->ws_pill_win) {
+        return;
+    }
+    if (ws_count < 1) {
+        ws_count = 4;
+    }
+    if (ws_index < 0) {
+        ws_index = 0;
+    }
+    app->ws_pill_current = ws_index;
+    app->ws_pill_count = ws_count > MUTARA_MAX_WORKSPACES ? MUTARA_MAX_WORKSPACES : ws_count;
+    if (ws_name && ws_name[0] != '\0') {
+        snprintf(app->ws_pill_name, sizeof(app->ws_pill_name), "%s", ws_name);
+    } else {
+        snprintf(app->ws_pill_name, sizeof(app->ws_pill_name), "Workspace %d", ws_index + 1);
+    }
+
+    if (app->osd_win && gtk_widget_get_visible(app->osd_win)) {
+        gtk_widget_hide(app->osd_win);
+    }
+
+    GdkRectangle mon;
+    mutara_get_active_monitor_geometry(&mon);
+    int x = 0, y = 0;
+    mutara_compute_osd_position(mon.x, mon.y, mon.width, mon.height, &x, &y);
+    x += (MUTARA_OSD_WIDTH - WS_PILL_W) / 2;
+
+    bool already_visible = gtk_widget_get_visible(app->ws_pill_win);
+    int win_x = x - MUTARA_GLASS_PAD;
+    int win_y = y - MUTARA_GLASS_PAD;
+    if (!already_visible) {
+        if (app->eff_ui.style == MUTARA_STYLE_GLASS) {
+            mutara_capture_frosted_backdrop(
+                gdk_display_get_default(),
+                win_x,
+                win_y,
+                WS_PILL_WIN_W,
+                WS_PILL_WIN_H,
+                &app->ws_raw_bg,
+                &app->ws_blur_bg
+            );
+        } else {
+            if (app->ws_raw_bg) {
+                cairo_surface_destroy(app->ws_raw_bg);
+                app->ws_raw_bg = NULL;
+            }
+            if (app->ws_blur_bg) {
+                cairo_surface_destroy(app->ws_blur_bg);
+                app->ws_blur_bg = NULL;
+            }
+        }
+        gtk_window_move(GTK_WINDOW(app->ws_pill_win), win_x, win_y);
+        gtk_widget_show_all(app->ws_pill_win);
+        mutara_apply_rounded_window_shape(app->ws_pill_win, WS_PILL_W, WS_PILL_H, WS_PILL_RADIUS);
+        if (gtk_widget_get_window(app->ws_pill_win)) {
+            gdk_window_move(gtk_widget_get_window(app->ws_pill_win), win_x, win_y);
+            gdk_window_raise(gtk_widget_get_window(app->ws_pill_win));
+        }
+    } else {
+        gtk_window_move(GTK_WINDOW(app->ws_pill_win), win_x, win_y);
+        gtk_widget_queue_draw(app->ws_pill_win);
+    }
+
+    if (app->ws_pill_hide_timer != 0) {
+        g_source_remove(app->ws_pill_hide_timer);
+        app->ws_pill_hide_timer = 0;
+    }
+    if (!app->preview_mode) {
+        app->ws_pill_hide_timer = g_timeout_add(WS_PILL_HIDE_MS, on_ws_pill_hide_timeout, app);
+    }
+}
+
+static gboolean on_draw_ws_pill(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    int dots = app->ws_pill_count < 1 ? 4 : (app->ws_pill_count > 6 ? 6 : app->ws_pill_count);
+    double ratio = (double)(app->ws_pill_current + 1) / (double)dots;
+    mutara_paint_surface_card(
+        widget,
+        cr,
+        app->eff_ui.style,
+        WS_PILL_W,
+        WS_PILL_H,
+        WS_PILL_RADIUS,
+        app->ws_raw_bg,
+        app->ws_blur_bg,
+        ratio,
+        true
+    );
+
+    cairo_save(cr);
+    cairo_translate(cr, (double)MUTARA_GLASS_PAD, (double)MUTARA_GLASS_PAD);
+
+    double dots_w = (double)dots * 10.0 + (double)(dots - 1) * 5.0;
+    double label_max_w = (double)WS_PILL_W - dots_w - 34.0;
+    mutara_draw_pango_text(
+        cr,
+        "Inter SemiBold 10",
+        app->ws_pill_name[0] ? app->ws_pill_name : "Workspace 1",
+        16.0,
+        (double)WS_PILL_H * 0.5,
+        label_max_w,
+        PANGO_ALIGN_LEFT,
+        true,
+        241.0 / 255.0,
+        245.0 / 255.0,
+        249.0 / 255.0
+    );
+
+    double dot_x0 = (double)WS_PILL_W - 16.0 - dots_w;
+    double dot_y = (double)WS_PILL_H * 0.5;
+    for (int i = 0; i < dots; i++) {
+        double dx = dot_x0 + (double)i * 15.0 + 5.0;
+        if (i == app->ws_pill_current) {
+            cairo_set_source_rgba(cr, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.35);
+            cairo_arc(cr, dx, dot_y, 5.8, 0.0, 2.0 * M_PI);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 6.0 / 255.0, 182.0 / 255.0, 212.0 / 255.0);
+            cairo_arc(cr, dx, dot_y, 3.8, 0.0, 2.0 * M_PI);
+            cairo_fill(cr);
+        } else {
+            cairo_set_source_rgba(cr, 148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.38);
+            cairo_arc(cr, dx, dot_y, 3.2, 0.0, 2.0 * M_PI);
+            cairo_fill(cr);
+        }
+    }
+
+    cairo_restore(cr);
+    return TRUE;
 }
 
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
@@ -1430,7 +1248,9 @@ static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
                 } else if (evtype == XI_RawButtonPress) {
                     mutara_super_tap_on_button_press(&app->super_tap);
                 } else if (evtype == XI_RawKeyRelease) {
-                    if (mutara_super_tap_on_key_release(
+                    if (!mutara_overview_is_open(app->overview) &&
+                        !mutara_switcher_is_open(app->switcher) &&
+                        mutara_super_tap_on_key_release(
                             &app->super_tap, is_super, now_us, 450000
                         )) {
                         const char *whisker_argv[] = {"xfce4-popup-whiskermenu", NULL};
@@ -1482,6 +1302,7 @@ static void start_super_tap_watch(MutaraOsdApp *app) {
     app->xi_dpy = xdpy;
     app->xi_opcode = xi_opcode;
     app->super_l_kc = super_kc;
+    app->tab_kc = XKeysymToKeycode(xdpy, XK_Tab);
     KeySym ks_up = XStringToKeysym("XF86AudioRaiseVolume");
     KeySym ks_dn = XStringToKeysym("XF86AudioLowerVolume");
     KeySym ks_mt = XStringToKeysym("XF86AudioMute");
@@ -1490,6 +1311,412 @@ static void start_super_tap_watch(MutaraOsdApp *app) {
     app->audio_mute_kc = ks_mt ? XKeysymToKeycode(xdpy, ks_mt) : 0;
     memset(&app->super_tap, 0, sizeof(app->super_tap));
     g_unix_fd_add(ConnectionNumber(xdpy), G_IO_IN | G_IO_HUP | G_IO_ERR, on_xi_io_ready, app);
+}
+
+static void reload_desktop_ui_config(MutaraOsdApp *app) {
+    if (!app) {
+        return;
+    }
+    app->eff_ui = mutara_desktop_ui_load_effective(&app->raw_ui);
+    if (app->gesture_watcher) {
+        mutara_gesture_watcher_set_enabled(app->gesture_watcher, app->eff_ui.touchpad_gestures);
+    }
+    if (app->osd_win && gtk_widget_get_visible(app->osd_win)) {
+        gtk_widget_queue_draw(app->osd_win);
+    }
+    if (app->popup_win && gtk_widget_get_visible(app->popup_win)) {
+        gtk_widget_queue_draw(app->popup_win);
+    }
+    if (app->ws_pill_win && gtk_widget_get_visible(app->ws_pill_win)) {
+        gtk_widget_queue_draw(app->ws_pill_win);
+    }
+}
+
+static gboolean on_cfg_inotify(gint fd, GIOCondition cond, gpointer user_data) {
+    (void)cond;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    char buf[2048];
+    bool changed = false;
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n > 0) {
+            changed = true;
+            continue;
+        }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        break;
+    }
+    if (changed) {
+        reload_desktop_ui_config(app);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void start_desktop_ui_watch(MutaraOsdApp *app) {
+    app->cfg_inotify_fd = -1;
+    app->cfg_inotify_wd = -1;
+    reload_desktop_ui_config(app);
+
+    char ui_path[512];
+    if (!mutara_desktop_ui_default_path(ui_path, sizeof(ui_path))) {
+        return;
+    }
+    gchar *dir = g_path_get_dirname(ui_path);
+    if (!dir) {
+        return;
+    }
+    (void)g_mkdir_with_parents(dir, 0755);
+
+    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (fd >= 0) {
+        int wd = inotify_add_watch(
+            fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE
+        );
+        if (wd >= 0) {
+            app->cfg_inotify_fd = fd;
+            app->cfg_inotify_wd = wd;
+            app->cfg_io_source = g_unix_fd_add(fd, G_IO_IN, on_cfg_inotify, app);
+        } else {
+            close(fd);
+        }
+    }
+    g_free(dir);
+}
+
+static void on_overview_switch_cb(int target_ws, void *user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    if (!dpy || target_ws < 0) {
+        return;
+    }
+    MutaraWorkspaceInfo info;
+    memset(&info, 0, sizeof(info));
+    bool has_info = mutara_x11_query_workspaces(dpy, &info);
+    mutara_x11_switch_workspace(dpy, target_ws);
+    mutara_ws_history_on_change(&app->ws_hist, target_ws);
+    show_workspace_pill(
+        app,
+        target_ws,
+        has_info ? info.count : 4,
+        (has_info && target_ws < MUTARA_MAX_WORKSPACES) ? info.names[target_ws] : NULL
+    );
+}
+
+static void on_switcher_empty_cb(int current_ws, int ws_count, void *user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    MutaraWorkspaceInfo info;
+    memset(&info, 0, sizeof(info));
+    bool has_info = dpy ? mutara_x11_query_workspaces(dpy, &info) : false;
+    show_workspace_pill(
+        app,
+        current_ws,
+        has_info ? info.count : ws_count,
+        (has_info && current_ws >= 0 && current_ws < MUTARA_MAX_WORKSPACES) ? info.names[current_ws]
+                                                                            : NULL
+    );
+}
+
+static void on_gesture_action(MutaraSwipeAction action, void *user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (!app || app->preview_mode) {
+        return;
+    }
+    Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    if (!dpy) {
+        return;
+    }
+
+    switch (action) {
+        case MUTARA_SWIPE_WS_NEXT:
+        case MUTARA_SWIPE_WS_PREV: {
+            int step = (action == MUTARA_SWIPE_WS_NEXT) ? +1 : -1;
+            if (mutara_overview_is_open(app->overview)) {
+                mutara_overview_close(app->overview, false);
+            }
+            if (mutara_switcher_is_open(app->switcher)) {
+                mutara_switcher_close(app->switcher, false);
+            }
+            MutaraWorkspaceInfo info;
+            if (mutara_x11_query_workspaces(dpy, &info) && info.count > 0) {
+                int target = mutara_workspace_cycle(info.current, info.count, step);
+                mutara_x11_switch_workspace(dpy, target);
+                mutara_ws_history_on_change(&app->ws_hist, target);
+                show_workspace_pill(
+                    app,
+                    target,
+                    info.count,
+                    target < MUTARA_MAX_WORKSPACES ? info.names[target] : NULL
+                );
+            }
+            break;
+        }
+        case MUTARA_SWIPE_OVERVIEW_OPEN:
+            if (mutara_switcher_is_open(app->switcher)) {
+                mutara_switcher_close(app->switcher, false);
+            }
+            if (!mutara_overview_is_open(app->overview)) {
+                mutara_overview_open(
+                    app->overview, dpy, app->eff_ui.style, app->ws_hist.previous_ws, false
+                );
+            }
+            break;
+        case MUTARA_SWIPE_DOWN:
+            if (mutara_overview_is_open(app->overview)) {
+                mutara_overview_close(app->overview, false);
+            } else {
+                MutaraWorkspaceInfo info;
+                if (mutara_x11_query_workspaces(dpy, &info) && info.count > 0) {
+                    if (!app->ws_hist.initialized) {
+                        mutara_ws_history_init(&app->ws_hist, info.current);
+                    }
+                    int target = mutara_ws_history_toggle_target(&app->ws_hist);
+                    if (target >= info.count) {
+                        target = info.current;
+                    }
+                    mutara_x11_switch_workspace(dpy, target);
+                    mutara_ws_history_on_change(&app->ws_hist, target);
+                    show_workspace_pill(
+                        app,
+                        target,
+                        info.count,
+                        target < MUTARA_MAX_WORKSPACES ? info.names[target] : NULL
+                    );
+                }
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+static bool g_wm_grab_error = false;
+static int on_wm_x11_error(Display *dpy, XErrorEvent *ev) {
+    (void)dpy;
+    (void)ev;
+    g_wm_grab_error = true;
+    return 0;
+}
+
+static void grab_key_variants(Display *dpy, Window root, KeyCode kc, unsigned int mods) {
+    if (kc == 0) {
+        return;
+    }
+    const unsigned int lock_masks[4] = {0U, LockMask, Mod2Mask, LockMask | Mod2Mask};
+    for (int i = 0; i < 4; i++) {
+        XGrabKey(dpy, kc, mods | lock_masks[i], root, True, GrabModeAsync, GrabModeAsync);
+    }
+}
+
+static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
+    (void)fd;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (!app->wm_dpy || (cond & (G_IO_HUP | G_IO_ERR))) {
+        app->wm_io_source = 0;
+        return G_SOURCE_REMOVE;
+    }
+
+    while (XPending(app->wm_dpy) > 0) {
+        XEvent ev;
+        XNextEvent(app->wm_dpy, &ev);
+        if (ev.type == PropertyNotify && ev.xproperty.atom == app->atom_cur_desktop) {
+            MutaraWorkspaceInfo info;
+            if (mutara_x11_query_workspaces(app->wm_dpy, &info)) {
+                int old_ws = app->ws_hist.initialized ? app->ws_hist.current_ws : info.current;
+                if (!app->ws_hist.initialized) {
+                    mutara_ws_history_init(&app->ws_hist, info.current);
+                } else if (info.current != old_ws) {
+                    mutara_ws_history_on_change(&app->ws_hist, info.current);
+                    show_workspace_pill(
+                        app,
+                        info.current,
+                        info.count,
+                        info.current < MUTARA_MAX_WORKSPACES ? info.names[info.current] : NULL
+                    );
+                }
+            }
+        } else if (ev.type == KeyPress && app->tab_kc != 0 && ev.xkey.keycode == app->tab_kc) {
+            XUngrabKeyboard(app->wm_dpy, CurrentTime);
+            XSync(app->wm_dpy, False);
+
+            bool has_super = (ev.xkey.state & Mod4Mask) != 0;
+            bool has_alt = (ev.xkey.state & Mod1Mask) != 0;
+            bool has_shift = (ev.xkey.state & ShiftMask) != 0;
+
+            if (has_super && !has_alt) {
+                app->super_tap.chorded = true;
+                if (mutara_switcher_is_open(app->switcher)) {
+                    mutara_switcher_close(app->switcher, false);
+                }
+                if (mutara_overview_is_open(app->overview)) {
+                    mutara_overview_step(app->overview, has_shift ? -1 : +1);
+                } else {
+                    mutara_overview_open(
+                        app->overview,
+                        app->wm_dpy,
+                        app->eff_ui.style,
+                        app->ws_hist.previous_ws,
+                        false
+                    );
+                }
+            } else if (has_alt) {
+                if (mutara_overview_is_open(app->overview)) {
+                    mutara_overview_close(app->overview, false);
+                }
+                mutara_switcher_open_or_step(
+                    app->switcher,
+                    app->wm_dpy,
+                    app->eff_ui.style,
+                    app->eff_ui.switcher_mode,
+                    has_shift ? -1 : +1,
+                    false
+                );
+            }
+        }
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void start_wm_watch_and_grabs(MutaraOsdApp *app) {
+    Display *xdpy = XOpenDisplay(NULL);
+    if (!xdpy) {
+        return;
+    }
+    app->wm_dpy = xdpy;
+    app->atom_cur_desktop = XInternAtom(xdpy, "_NET_CURRENT_DESKTOP", False);
+
+    MutaraWorkspaceInfo info;
+    if (mutara_x11_query_workspaces(xdpy, &info)) {
+        mutara_ws_history_init(&app->ws_hist, info.current);
+    } else {
+        mutara_ws_history_init(&app->ws_hist, 0);
+    }
+
+    Window root = DefaultRootWindow(xdpy);
+    KeyCode tab_kc = XKeysymToKeycode(xdpy, XK_Tab);
+    if (app->tab_kc == 0) {
+        app->tab_kc = tab_kc;
+    }
+
+    g_wm_grab_error = false;
+    int (*prev_err)(Display *, XErrorEvent *) = XSetErrorHandler(on_wm_x11_error);
+    XSelectInput(xdpy, root, PropertyChangeMask);
+    grab_key_variants(xdpy, root, tab_kc, Mod1Mask);
+    grab_key_variants(xdpy, root, tab_kc, Mod1Mask | ShiftMask);
+    grab_key_variants(xdpy, root, tab_kc, Mod4Mask);
+    XSync(xdpy, False);
+    if (g_wm_grab_error) {
+        static const char *const xfwm_props[3] = {
+            "/xfwm4/custom/<Alt>Tab",
+            "/xfwm4/custom/<Alt><Shift>Tab",
+            "/xfwm4/custom/<Super>Tab",
+        };
+        for (int i = 0; i < 3; i++) {
+            const char *argv[] = {
+                "xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", xfwm_props[i], "-r", NULL
+            };
+            g_spawn_sync(
+                NULL,
+                (gchar **)argv,
+                NULL,
+                G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL
+            );
+        }
+        g_usleep(120000);
+        g_wm_grab_error = false;
+        grab_key_variants(xdpy, root, tab_kc, Mod1Mask);
+        grab_key_variants(xdpy, root, tab_kc, Mod1Mask | ShiftMask);
+        grab_key_variants(xdpy, root, tab_kc, Mod4Mask);
+        XSync(xdpy, False);
+        if (g_wm_grab_error) {
+            fprintf(
+                stderr,
+                "mutara-osd: hotkey grab conflict on Alt+Tab/Super+Tab (another WM holds key)\n"
+            );
+        }
+    }
+    XSetErrorHandler(prev_err);
+
+    app->wm_io_source = g_unix_fd_add(
+        ConnectionNumber(xdpy), G_IO_IN | G_IO_HUP | G_IO_ERR, on_wm_io_ready, app
+    );
+}
+
+static gboolean on_ipc_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
+    (void)fd;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (!app->lock_dpy || (cond & (G_IO_HUP | G_IO_ERR))) {
+        app->ipc_io_source = 0;
+        return G_SOURCE_REMOVE;
+    }
+    while (XPending(app->lock_dpy) > 0) {
+        XEvent ev;
+        XNextEvent(app->lock_dpy, &ev);
+        if (ev.type == ClientMessage && ev.xclient.message_type == app->atom_ipc_cmd) {
+            long cmd = ev.xclient.data.l[0];
+            if (cmd == MUTARA_IPC_CMD_OVERVIEW) {
+                if (mutara_switcher_is_open(app->switcher)) {
+                    mutara_switcher_close(app->switcher, false);
+                }
+                if (mutara_overview_is_open(app->overview)) {
+                    mutara_overview_close(app->overview, false);
+                } else {
+                    Display *dpy =
+                        app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+                    mutara_overview_open(
+                        app->overview, dpy, app->eff_ui.style, app->ws_hist.previous_ws, false
+                    );
+                }
+            } else if (cmd == MUTARA_IPC_CMD_RELOAD_CFG) {
+                reload_desktop_ui_config(app);
+            }
+        }
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void start_ipc_listener(MutaraOsdApp *app) {
+    if (!app->lock_dpy || app->lock_win == None) {
+        return;
+    }
+    app->atom_ipc_cmd = XInternAtom(app->lock_dpy, "_MUTARA_OSD_CMD", False);
+    app->ipc_io_source = g_unix_fd_add(
+        ConnectionNumber(app->lock_dpy), G_IO_IN | G_IO_HUP | G_IO_ERR, on_ipc_io_ready, app
+    );
+}
+
+static bool send_daemon_ipc_cmd(long cmd) {
+    Display *dpy = XOpenDisplay(NULL);
+    if (!dpy) {
+        return false;
+    }
+    Atom sel = XInternAtom(dpy, "_MUTARA_OSD_S0", False);
+    Window owner = XGetSelectionOwner(dpy, sel);
+    if (owner == None) {
+        XCloseDisplay(dpy);
+        return false;
+    }
+    Atom msg_atom = XInternAtom(dpy, "_MUTARA_OSD_CMD", False);
+    XEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = owner;
+    ev.xclient.message_type = msg_atom;
+    ev.xclient.format = 32;
+    ev.xclient.data.l[0] = cmd;
+    ev.xclient.data.l[1] = 0;
+    XSendEvent(dpy, owner, False, NoEventMask, &ev);
+    XSync(dpy, False);
+    XCloseDisplay(dpy);
+    return true;
 }
 
 static GtkWidget *create_frosted_window(
@@ -1540,6 +1767,15 @@ static void init_osd_windows(MutaraOsdApp *app) {
     g_signal_connect(app->osd_win, "enter-notify-event", G_CALLBACK(on_osd_enter), app);
     g_signal_connect(app->osd_win, "leave-notify-event", G_CALLBACK(on_osd_leave), app);
 
+    app->ws_pill_win = create_frosted_window(
+        GTK_WINDOW_POPUP,
+        GDK_WINDOW_TYPE_HINT_NOTIFICATION,
+        WS_PILL_WIN_W,
+        WS_PILL_WIN_H,
+        false
+    );
+    g_signal_connect(app->ws_pill_win, "draw", G_CALLBACK(on_draw_ws_pill), app);
+
     app->popup_win = create_frosted_window(
         GTK_WINDOW_TOPLEVEL,
         GDK_WINDOW_TYPE_HINT_UTILITY,
@@ -1555,6 +1791,9 @@ static void init_osd_windows(MutaraOsdApp *app) {
     g_signal_connect(app->popup_win, "motion-notify-event", G_CALLBACK(on_popup_motion), app);
     g_signal_connect(app->popup_win, "focus-out-event", G_CALLBACK(on_popup_focus_out), app);
     g_signal_connect(app->popup_win, "key-press-event", G_CALLBACK(on_popup_key_press), app);
+
+    app->overview = mutara_overview_create(on_overview_switch_cb, app);
+    app->switcher = mutara_switcher_create(on_switcher_empty_cb, app);
 }
 
 static bool acquire_single_instance_lock(Display **out_dpy, Window *out_holder) {
@@ -1716,14 +1955,14 @@ static void paint_preview_backdrop_window(int width, int height) {
     /* Dark Antigravity-style chat box crossing behind bottom-center pill */
     double box_x = (double)width * 0.5 - 240.0;
     double box_y = (double)height - 140.0;
-    add_rounded_rect_path(cr, box_x, box_y, 330.0, 96.0, 12.0);
+    mutara_add_rounded_rect_path(cr, box_x, box_y, 330.0, 96.0, 12.0);
     cairo_set_source_rgb(cr, 20.0 / 255.0, 24.0 / 255.0, 33.0 / 255.0);
     cairo_fill_preserve(cr);
     cairo_set_line_width(cr, 1.5);
     cairo_set_source_rgb(cr, 56.0 / 255.0, 66.0 / 255.0, 82.0 / 255.0);
     cairo_stroke(cr);
 
-    draw_pango_text(
+    mutara_draw_pango_text(
         cr,
         "Inter 10",
         "Ask anything, @ to mention, / for workflows...",
@@ -1731,11 +1970,12 @@ static void paint_preview_backdrop_window(int width, int height) {
         box_y + 38.0,
         290.0,
         PANGO_ALIGN_LEFT,
+        false,
         148.0 / 255.0,
         163.0 / 255.0,
         184.0 / 255.0
     );
-    draw_pango_text(
+    mutara_draw_pango_text(
         cr,
         "Inter 9",
         "Orchestrator Gemini Carbon High",
@@ -1743,6 +1983,7 @@ static void paint_preview_backdrop_window(int width, int height) {
         box_y + 68.0,
         290.0,
         PANGO_ALIGN_LEFT,
+        false,
         180.0 / 255.0,
         192.0 / 255.0,
         208.0 / 255.0
@@ -1783,12 +2024,13 @@ static void paint_preview_backdrop_window(int width, int height) {
 
 static int run_preview_screenshot(
     const char *mode,
+    MutaraVisualStyle style,
     int pct,
     bool muted,
     const char *out_path
 ) {
     GdkRectangle mon;
-    get_active_monitor_geometry(&mon);
+    mutara_get_active_monitor_geometry(&mon);
     paint_preview_backdrop_window(mon.width, mon.height);
 
     MutaraOsdApp app;
@@ -1796,6 +2038,8 @@ static int run_preview_screenshot(
     app.preview_mode = true;
     app.has_backlight = true;
     app.popup_pct = pct;
+    app.eff_ui.style = style;
+    app.eff_ui.switcher_mode = MUTARA_SWITCHER_LIVE_PREVIEW;
     init_osd_windows(&app);
 
     if (strcmp(mode, "brightness") == 0) {
@@ -1819,7 +2063,7 @@ static int run_preview_screenshot(
         );
         int win_px = px - MUTARA_GLASS_PAD;
         int win_py = py - MUTARA_GLASS_PAD;
-        capture_frosted_backdrop(
+        mutara_capture_frosted_backdrop(
             gdk_display_get_default(),
             win_px,
             win_py,
@@ -1830,10 +2074,19 @@ static int run_preview_screenshot(
         );
         gtk_window_move(GTK_WINDOW(app.popup_win), win_px, win_py);
         gtk_widget_show_all(app.popup_win);
+        mutara_apply_rounded_window_shape(
+            app.popup_win, MUTARA_POPUP_WIDTH, MUTARA_POPUP_HEIGHT, MUTARA_POPUP_RADIUS
+        );
         if (gtk_widget_get_window(app.popup_win)) {
             gdk_window_move(gtk_widget_get_window(app.popup_win), win_px, win_py);
         }
         show_osd_pill(&app, OSD_KIND_BRIGHTNESS, pct, false);
+    } else if (strcmp(mode, "overview") == 0) {
+        mutara_overview_populate_preview_mock(app.overview, style);
+    } else if (strcmp(mode, "switcher-compact") == 0) {
+        mutara_switcher_populate_preview_mock(app.switcher, style, MUTARA_SWITCHER_COMPACT);
+    } else if (strcmp(mode, "switcher-live") == 0) {
+        mutara_switcher_populate_preview_mock(app.switcher, style, MUTARA_SWITCHER_LIVE_PREVIEW);
     }
 
     for (int i = 0; i < 40; i++) {
@@ -1847,6 +2100,8 @@ static int run_preview_screenshot(
     GdkPixbuf *pb = gdk_pixbuf_get_from_window(root, 0, 0, mon.width, mon.height);
     if (!pb) {
         fprintf(stderr, "mutara-osd: failed to capture preview screenshot\n");
+        mutara_overview_destroy(app.overview);
+        mutara_switcher_destroy(app.switcher);
         return 1;
     }
     GError *err = NULL;
@@ -1861,10 +2116,63 @@ static int run_preview_screenshot(
             g_error_free(err);
         }
         g_object_unref(pb);
+        mutara_overview_destroy(app.overview);
+        mutara_switcher_destroy(app.switcher);
         return 1;
     }
     g_object_unref(pb);
+    mutara_overview_destroy(app.overview);
+    mutara_switcher_destroy(app.switcher);
     return 0;
+}
+
+static int cmd_apply_desktop_style(void) {
+    const char *env_bin = getenv("MUTARA_PROFILE_BIN");
+    char local_bin[512];
+    const char *home = getenv("HOME");
+    if (home && home[0] != '\0') {
+        snprintf(local_bin, sizeof(local_bin), "%s/.local/bin/mutara-profile", home);
+    } else {
+        local_bin[0] = '\0';
+    }
+
+    const char *prof_bin = "mutara-profile";
+    if (env_bin && access(env_bin, X_OK) == 0) {
+        prof_bin = env_bin;
+    } else if (local_bin[0] && access(local_bin, X_OK) == 0) {
+        prof_bin = local_bin;
+    } else if (access("/usr/local/bin/mutara-profile", X_OK) == 0) {
+        prof_bin = "/usr/local/bin/mutara-profile";
+    }
+
+    gchar *argv[] = {(gchar *)prof_bin, "sync-ui", NULL};
+    gint status = 1;
+    if (!g_spawn_sync(
+            NULL,
+            argv,
+            NULL,
+            G_SPAWN_SEARCH_PATH,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+            &status,
+            NULL
+        ) ||
+        status != 0) {
+        fprintf(stderr, "mutara-osd: failed to sync desktop UI style via '%s'\n", prof_bin);
+        return 1;
+    }
+
+    (void)send_daemon_ipc_cmd(MUTARA_IPC_CMD_RELOAD_CFG);
+    return 0;
+}
+
+static MutaraVisualStyle parse_preview_style(const char *arg) {
+    if (arg && strcmp(arg, "solid") == 0) {
+        return MUTARA_STYLE_SOLID;
+    }
+    return MUTARA_STYLE_GLASS;
 }
 
 int main(int argc, char **argv) {
@@ -1891,18 +2199,47 @@ int main(int argc, char **argv) {
         if (strcmp(argv[1], "--volume-mute") == 0) {
             return cmd_volume_adjust("mute");
         }
+        if (strcmp(argv[1], "--workspace-overview") == 0) {
+            return send_daemon_ipc_cmd(MUTARA_IPC_CMD_OVERVIEW) ? 0 : 1;
+        }
+        if (strcmp(argv[1], "--apply-desktop-style") == 0) {
+            return cmd_apply_desktop_style();
+        }
     }
 
     gtk_init(&argc, &argv);
 
     if (argc >= 4 && strcmp(argv[1], "--preview-osd-brightness") == 0) {
-        return run_preview_screenshot("brightness", atoi(argv[2]), false, argv[3]);
+        return run_preview_screenshot(
+            "brightness", MUTARA_STYLE_GLASS, atoi(argv[2]), false, argv[3]
+        );
     }
     if (argc >= 5 && strcmp(argv[1], "--preview-osd-volume") == 0) {
-        return run_preview_screenshot("volume", atoi(argv[2]), atoi(argv[3]) != 0, argv[4]);
+        return run_preview_screenshot(
+            "volume", MUTARA_STYLE_GLASS, atoi(argv[2]), atoi(argv[3]) != 0, argv[4]
+        );
     }
     if (argc >= 4 && strcmp(argv[1], "--preview-popup-slider") == 0) {
-        return run_preview_screenshot("popup", atoi(argv[2]), false, argv[3]);
+        return run_preview_screenshot("popup", MUTARA_STYLE_GLASS, atoi(argv[2]), false, argv[3]);
+    }
+    if (argc >= 4 && strcmp(argv[1], "--preview-workspace-overview") == 0) {
+        return run_preview_screenshot(
+            "overview", parse_preview_style(argv[2]), 0, false, argv[3]
+        );
+    }
+    if (argc >= 4 && strcmp(argv[1], "--preview-switcher-compact") == 0) {
+        return run_preview_screenshot(
+            "switcher-compact", parse_preview_style(argv[2]), 0, false, argv[3]
+        );
+    }
+    if (argc >= 4 && strcmp(argv[1], "--preview-switcher-live") == 0) {
+        return run_preview_screenshot(
+            "switcher-live", parse_preview_style(argv[2]), 0, false, argv[3]
+        );
+    }
+    if (argc >= 2 && strcmp(argv[1], "--daemon") != 0) {
+        fprintf(stderr, "mutara-osd: unknown or incomplete option '%s'\n", argv[1]);
+        return 2;
     }
 
     Display *lock_dpy = NULL;
@@ -1913,10 +2250,19 @@ int main(int argc, char **argv) {
 
     MutaraOsdApp app;
     memset(&app, 0, sizeof(app));
+    app.lock_dpy = lock_dpy;
+    app.lock_win = lock_win;
+
     start_backlight_watch(&app);
     start_pulse_watch(&app);
     start_super_tap_watch(&app);
     init_osd_windows(&app);
+    start_desktop_ui_watch(&app);
+    start_ipc_listener(&app);
+    start_wm_watch_and_grabs(&app);
+    app.gesture_watcher = mutara_gesture_watcher_start(
+        on_gesture_action, &app, app.eff_ui.touchpad_gestures
+    );
 
     if (app.has_backlight) {
         GdkPixbuf *sun_pb = render_tray_sun_pixbuf(16);
@@ -1933,6 +2279,15 @@ int main(int argc, char **argv) {
 
     gtk_main();
 
+    mutara_gesture_watcher_stop(app.gesture_watcher);
+    mutara_overview_destroy(app.overview);
+    mutara_switcher_destroy(app.switcher);
+    if (app.wm_dpy) {
+        XCloseDisplay(app.wm_dpy);
+    }
+    if (app.xi_dpy) {
+        XCloseDisplay(app.xi_dpy);
+    }
     if (lock_dpy) {
         if (lock_win != None) {
             XDestroyWindow(lock_dpy, lock_win);
