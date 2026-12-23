@@ -3,7 +3,8 @@
 //
 // Centralized Mutara OS Design System token loader (Slate Dark) with safe fallback.
 
-use gtk4::gdk;
+use gtk4::gio::prelude::{FileExt as _, FileMonitorExt as _};
+use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -127,6 +128,7 @@ pub fn resolve_tokens_css() -> (String, bool) {
 thread_local! {
     static APP_GLASS_PROVIDER: RefCell<Option<gtk4::CssProvider>> = const { RefCell::new(None) };
     static APP_GLASS_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static APP_GLASS_MONITORS: RefCell<Vec<gio::FileMonitor>> = const { RefCell::new(Vec::new()) };
 }
 
 fn resolve_mutara_config_dir() -> PathBuf {
@@ -165,15 +167,19 @@ fn read_desktop_glass_requested() -> bool {
     let Ok(txt) = fs::read_to_string(&conf_path) else {
         return false;
     };
+    let mut requested = false;
     for raw in txt.lines() {
         let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         if let Some((k, v)) = line.split_once('=') {
             if k.trim() == "visual_style" {
-                return v.trim().eq_ignore_ascii_case("glass");
+                requested = v.trim().eq_ignore_ascii_case("glass");
             }
         }
     }
-    false
+    requested
 }
 
 fn read_ram_saver_active() -> bool {
@@ -315,6 +321,74 @@ pub fn load_mutara_app_center_css() {
     );
 
     let _ = reload_mutara_app_center_glass_css();
+    ensure_desktop_ui_monitors();
+}
+
+fn desktop_conf_path() -> PathBuf {
+    if let Ok(ov) = std::env::var("MUTARA_DESKTOP_UI_CONF") {
+        let t = ov.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    resolve_mutara_config_dir().join("desktop-ui.conf")
+}
+
+fn active_profile_file_path() -> PathBuf {
+    if let Ok(ov) = std::env::var("MUTARA_ACTIVE_PROFILE_FILE") {
+        let t = ov.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    resolve_mutara_config_dir().join("active-profile")
+}
+
+fn ensure_desktop_ui_monitors() {
+    APP_GLASS_MONITORS.with(|slot| {
+        let mut mons = slot.borrow_mut();
+        mons.clear();
+        let conf_p = desktop_conf_path();
+        let prof_p = active_profile_file_path();
+        let mut watch_dirs = Vec::new();
+        for p in [&conf_p, &prof_p] {
+            if let Some(dir) = p.parent() {
+                if !dir.as_os_str().is_empty() && !watch_dirs.iter().any(|d| d == dir) {
+                    watch_dirs.push(dir.to_path_buf());
+                }
+            }
+        }
+        let conf_name = conf_p
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_default();
+        let prof_name = prof_p
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_default();
+        for dir in watch_dirs {
+            let gdir = gio::File::for_path(&dir);
+            if let Ok(mon) =
+                gdir.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+            {
+                let c_name = conf_name.clone();
+                let p_name = prof_name.clone();
+                mon.connect_changed(move |_m, file, other_file, _ev| {
+                    let matches_target = |f: &gio::File| {
+                        f.basename()
+                            .and_then(|b| b.file_name().map(|n| n.to_os_string()))
+                            .is_some_and(|n| n == c_name || n == p_name)
+                    };
+                    if matches_target(file) || other_file.is_some_and(matches_target) {
+                        glib::idle_add_local_once(|| {
+                            let _ = reload_mutara_app_center_glass_css();
+                        });
+                    }
+                });
+                mons.push(mon);
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -363,6 +437,11 @@ mod tests {
         assert!(fs::read_to_string(&conf)
             .unwrap()
             .contains("visual_style=glass"));
+
+        // 4. Duplicate visual_style entries use last-wins semantics cleanly
+        fs::write(&prof, "daily\n").unwrap();
+        fs::write(&conf, "visual_style=glass\nvisual_style=solid\n").unwrap();
+        assert!(resolve_effective_glass_css().is_none());
 
         std::env::remove_var("MUTARA_GLASS_GTK4_CSS");
         std::env::remove_var("MUTARA_ACTIVE_PROFILE_FILE");

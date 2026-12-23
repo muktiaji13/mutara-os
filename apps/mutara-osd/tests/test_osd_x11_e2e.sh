@@ -165,7 +165,18 @@ echo "BEFORE=\${BEFORE_ACTIVE} AFTER=\${AFTER_ACTIVE} WIN_A=\${WIN_A} WIN_B=\${W
 [[ "\${AFTER_ACTIVE}" != "\${BEFORE_ACTIVE}" ]] || { echo "Alt+Tab did not switch active window"; exit 1; }
 [[ "\${AFTER_ACTIVE}" != "\$(printf '0x%x' "\$((WIN_G))")" ]] || { echo "Alt+Tab switched to other workspace window"; exit 1; }
 
-# Test Super+Tab opens Overview without triggering Whisker Menu, and Right Right Return switches to WS 2
+# Test Super+Tab opens Overview, outside click dismisses synchronously without switching WS,
+# then Right Right Return switches to WS 2 cleanly without triggering Whisker Menu
+xdotool keydown Super_L key Tab keyup Super_L
+sleep 0.35
+xdotool key Right
+sleep 0.15
+xdotool mousemove 10 700 click 1
+sleep 0.25
+DISMISSED_WS=\$(xprop -root _NET_CURRENT_DESKTOP | awk '{print \$3}')
+echo "AFTER_OUTSIDE_CLICK_WS=\${DISMISSED_WS}"
+[[ "\${DISMISSED_WS}" == "0" ]] || { echo "Expected Overview outside-click dismissal to stay on WS 0, got \${DISMISSED_WS}"; exit 1; }
+
 xdotool keydown Super_L key Tab keyup Super_L
 sleep 0.35
 xdotool key Right Right Return

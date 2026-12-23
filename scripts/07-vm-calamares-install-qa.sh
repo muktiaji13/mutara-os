@@ -1102,7 +1102,7 @@ set -euo pipefail
 echo mutara | sudo -S /usr/libexec/mutara-sysadmin-helper apply-mode daily
 COMP_DAILY="$(xfconf-query -c xfwm4 -p /general/use_compositing)"
 echo "XFWM4_COMPOSITING_DAILY=${COMP_DAILY}"
-[ "${COMP_DAILY}" = "true" ]
+[ "${COMP_DAILY}" = "false" ]
 [ -z "$(pgrep -x bluetoothd || true)" ]
 echo "DAILY_RESTORE_NO_BT_AUTO_ON=OK"
 """

@@ -5,9 +5,12 @@
 // symlink-safe atomic persistence, RAM Saver mode resolution, and async style reload.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualStyle {
@@ -193,16 +196,28 @@ pub fn parse_desktop_ui_text(text: &str) -> DesktopUiConfig {
     cfg
 }
 
-pub fn load_desktop_ui_config_from(path: &Path) -> DesktopUiConfig {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return DesktopUiConfig::default();
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > 64 * 1024 {
-        return DesktopUiConfig::default();
+fn open_regular_nofollow_limited(path: &Path, max_bytes: u64) -> Option<String> {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true).custom_flags(libc::O_NOFOLLOW);
+    let file = opts.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.file_type().is_file() || meta.len() > max_bytes {
+        return None;
     }
-    match fs::read_to_string(path) {
-        Ok(txt) => parse_desktop_ui_text(&txt),
-        Err(_) => DesktopUiConfig::default(),
+    let mut buf = String::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_string(&mut buf)
+        .ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    Some(buf)
+}
+
+pub fn load_desktop_ui_config_from(path: &Path) -> DesktopUiConfig {
+    match open_regular_nofollow_limited(path, 64 * 1024) {
+        Some(txt) => parse_desktop_ui_text(&txt),
+        None => DesktopUiConfig::default(),
     }
 }
 
@@ -211,6 +226,8 @@ pub fn load_desktop_ui_config() -> DesktopUiConfig {
 }
 
 pub fn save_desktop_ui_config_atomic(path: &Path, cfg: &DesktopUiConfig) -> Result<(), String> {
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Ok(meta) = fs::symlink_metadata(path) {
         if meta.file_type().is_symlink() {
             return Err(format!(
@@ -224,9 +241,16 @@ pub fn save_desktop_ui_config_atomic(path: &Path, cfg: &DesktopUiConfig) -> Resu
     };
     fs::create_dir_all(parent)
         .map_err(|e| format!("Failed creating config dir '{}': {e}", parent.display()))?;
+    if let Ok(pmeta) = fs::symlink_metadata(parent) {
+        if pmeta.file_type().is_symlink() {
+            return Err(format!(
+                "Refusing to write into symlinked config directory '{}'",
+                parent.display()
+            ));
+        }
+    }
 
     let pid = std::process::id();
-    let tmp_path = parent.join(format!(".desktop-ui.conf.tmp.{pid}"));
     let body = format!(
         "visual_style={}\nswitcher_mode={}\ntouchpad_gestures={}\n",
         cfg.visual_style.as_conf_str(),
@@ -238,40 +262,62 @@ pub fn save_desktop_ui_config_atomic(path: &Path, cfg: &DesktopUiConfig) -> Resu
         }
     );
 
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(&tmp_path)
-        .map_err(|e| format!("Failed opening temp desktop-ui.conf: {e}"))?;
-    file.write_all(body.as_bytes())
-        .map_err(|e| format!("Failed writing temp desktop-ui.conf: {e}"))?;
-    file.sync_all()
-        .map_err(|e| format!("Failed syncing temp desktop-ui.conf: {e}"))?;
+    let mut tmp_path = None;
+    let mut file = None;
+    for _ in 0..8 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".desktop-ui.conf.tmp.{pid}.{seq}"));
+        match fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&candidate)
+        {
+            Ok(f) => {
+                tmp_path = Some(candidate);
+                file = Some(f);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!("Failed opening temp desktop-ui.conf: {e}"));
+            }
+        }
+    }
+    let (Some(tmp_path), Some(mut file)) = (tmp_path, file) else {
+        return Err("Exhausted temporary file names saving desktop-ui.conf".to_string());
+    };
+
+    if let Err(e) = (|| -> Result<(), String> {
+        file.write_all(body.as_bytes())
+            .map_err(|e| format!("Failed writing temp desktop-ui.conf: {e}"))?;
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o644));
+        file.sync_all()
+            .map_err(|e| format!("Failed syncing temp desktop-ui.conf: {e}"))?;
+        Ok(())
+    })() {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
     drop(file);
 
-    fs::rename(&tmp_path, path)
-        .map_err(|e| format!("Failed persisting desktop-ui.conf atomically: {e}"))?;
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed persisting desktop-ui.conf atomically: {e}"));
+    }
     Ok(())
 }
 
 pub fn read_active_profile_name(path: &Path) -> String {
-    let Ok(meta) = fs::symlink_metadata(path) else {
+    let Some(txt) = open_regular_nofollow_limited(path, 4096) else {
         return "daily".to_string();
     };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > 4096 {
-        return "daily".to_string();
-    }
-    match fs::read_to_string(path) {
-        Ok(txt) => {
-            let trimmed = txt.lines().next().unwrap_or("").trim();
-            if trimmed.is_empty() {
-                "daily".to_string()
-            } else {
-                trimmed.to_string()
-            }
-        }
-        Err(_) => "daily".to_string(),
+    let trimmed = txt.lines().next().unwrap_or("").trim();
+    if trimmed.is_empty() {
+        "daily".to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 
@@ -291,7 +337,8 @@ pub fn resolve_effective_desktop_ui(
         EffectiveDesktopUi {
             style: cfg.visual_style,
             switcher_mode: cfg.switcher_mode,
-            needs_compositing: cfg.visual_style == VisualStyle::Glass,
+            needs_compositing: cfg.visual_style == VisualStyle::Glass
+                || cfg.switcher_mode == SwitcherMode::LivePreview,
             ram_saver_active: false,
         }
     }
@@ -380,13 +427,62 @@ fn resolve_mutara_osd_binary(override_bin: Option<&Path>) -> PathBuf {
     PathBuf::from("mutara-osd")
 }
 
+struct ApplyWorkerState {
+    pending_bin: Option<PathBuf>,
+    worker_running: bool,
+}
+
+fn apply_worker_hub() -> &'static (Mutex<ApplyWorkerState>, Condvar) {
+    static HUB: OnceLock<(Mutex<ApplyWorkerState>, Condvar)> = OnceLock::new();
+    HUB.get_or_init(|| {
+        (
+            Mutex::new(ApplyWorkerState {
+                pending_bin: None,
+                worker_running: false,
+            }),
+            Condvar::new(),
+        )
+    })
+}
+
 pub fn trigger_apply_desktop_style_async(override_bin: Option<&Path>) {
     let bin = resolve_mutara_osd_binary(override_bin);
-    let _ = std::thread::Builder::new()
+    let (lock, cvar) = apply_worker_hub();
+    let Ok(mut st) = lock.lock() else {
+        return;
+    };
+    st.pending_bin = Some(bin);
+    if st.worker_running {
+        cvar.notify_one();
+        return;
+    }
+    st.worker_running = true;
+    let spawn_res = std::thread::Builder::new()
         .name("mutara-apply-ui".to_string())
         .spawn(move || {
-            let _ = Command::new(&bin).arg("--apply-desktop-style").status();
+            let (lock, cvar) = apply_worker_hub();
+            loop {
+                let next_bin = {
+                    let Ok(mut st) = lock.lock() else {
+                        return;
+                    };
+                    if let Some(b) = st.pending_bin.take() {
+                        b
+                    } else {
+                        st.worker_running = false;
+                        cvar.notify_all();
+                        return;
+                    }
+                };
+                let _ = Command::new(&next_bin)
+                    .arg("--apply-desktop-style")
+                    .status();
+            }
         });
+    if spawn_res.is_err() {
+        st.worker_running = false;
+        st.pending_bin = None;
+    }
 }
 
 #[cfg(test)]
@@ -428,6 +524,19 @@ mod tests {
         assert_eq!(eff_daily.switcher_mode, SwitcherMode::LivePreview);
         assert!(eff_daily.needs_compositing);
         assert!(!eff_daily.ram_saver_active);
+
+        let solid_live = DesktopUiConfig {
+            visual_style: VisualStyle::Solid,
+            switcher_mode: SwitcherMode::LivePreview,
+            touchpad_gestures: true,
+        };
+        let eff_solid_live = resolve_effective_desktop_ui(&solid_live, "daily");
+        assert_eq!(eff_solid_live.style, VisualStyle::Solid);
+        assert_eq!(eff_solid_live.switcher_mode, SwitcherMode::LivePreview);
+        assert!(eff_solid_live.needs_compositing);
+
+        let eff_default = resolve_effective_desktop_ui(&DesktopUiConfig::default(), "daily");
+        assert!(!eff_default.needs_compositing);
 
         let eff_rs = resolve_effective_desktop_ui(&cfg, "ram-saver");
         assert_eq!(eff_rs.style, VisualStyle::Solid);

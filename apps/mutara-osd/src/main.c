@@ -1606,14 +1606,16 @@ static void start_wm_watch_and_grabs(MutaraOsdApp *app) {
     grab_key_variants(xdpy, root, tab_kc, Mod1Mask);
     grab_key_variants(xdpy, root, tab_kc, Mod1Mask | ShiftMask);
     grab_key_variants(xdpy, root, tab_kc, Mod4Mask);
+    grab_key_variants(xdpy, root, tab_kc, Mod4Mask | ShiftMask);
     XSync(xdpy, False);
     if (g_wm_grab_error) {
-        static const char *const xfwm_props[3] = {
+        static const char *const xfwm_props[4] = {
             "/xfwm4/custom/<Alt>Tab",
             "/xfwm4/custom/<Alt><Shift>Tab",
             "/xfwm4/custom/<Super>Tab",
+            "/xfwm4/custom/<Super><Shift>Tab",
         };
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             const char *argv[] = {
                 "xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", xfwm_props[i], "-r", NULL
             };
@@ -1635,6 +1637,7 @@ static void start_wm_watch_and_grabs(MutaraOsdApp *app) {
         grab_key_variants(xdpy, root, tab_kc, Mod1Mask);
         grab_key_variants(xdpy, root, tab_kc, Mod1Mask | ShiftMask);
         grab_key_variants(xdpy, root, tab_kc, Mod4Mask);
+        grab_key_variants(xdpy, root, tab_kc, Mod4Mask | ShiftMask);
         XSync(xdpy, False);
         if (g_wm_grab_error) {
             fprintf(
@@ -2121,6 +2124,22 @@ static int run_preview_screenshot(
         return 1;
     }
     g_object_unref(pb);
+    if (app.osd_raw_bg) {
+        cairo_surface_destroy(app.osd_raw_bg);
+        app.osd_raw_bg = NULL;
+    }
+    if (app.osd_blur_bg) {
+        cairo_surface_destroy(app.osd_blur_bg);
+        app.osd_blur_bg = NULL;
+    }
+    if (app.popup_raw_bg) {
+        cairo_surface_destroy(app.popup_raw_bg);
+        app.popup_raw_bg = NULL;
+    }
+    if (app.popup_blur_bg) {
+        cairo_surface_destroy(app.popup_blur_bg);
+        app.popup_blur_bg = NULL;
+    }
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);
     return 0;
@@ -2282,6 +2301,37 @@ int main(int argc, char **argv) {
     mutara_gesture_watcher_stop(app.gesture_watcher);
     mutara_overview_destroy(app.overview);
     mutara_switcher_destroy(app.switcher);
+    if (app.cfg_io_source != 0) {
+        g_source_remove(app.cfg_io_source);
+        app.cfg_io_source = 0;
+    }
+    if (app.cfg_inotify_fd >= 0) {
+        if (app.cfg_inotify_wd >= 0) {
+            inotify_rm_watch(app.cfg_inotify_fd, app.cfg_inotify_wd);
+        }
+        close(app.cfg_inotify_fd);
+        app.cfg_inotify_fd = -1;
+    }
+    if (app.osd_raw_bg) {
+        cairo_surface_destroy(app.osd_raw_bg);
+        app.osd_raw_bg = NULL;
+    }
+    if (app.osd_blur_bg) {
+        cairo_surface_destroy(app.osd_blur_bg);
+        app.osd_blur_bg = NULL;
+    }
+    if (app.popup_raw_bg) {
+        cairo_surface_destroy(app.popup_raw_bg);
+        app.popup_raw_bg = NULL;
+    }
+    if (app.popup_blur_bg) {
+        cairo_surface_destroy(app.popup_blur_bg);
+        app.popup_blur_bg = NULL;
+    }
+    if (app.tray_icon) {
+        g_object_unref(app.tray_icon);
+        app.tray_icon = NULL;
+    }
     if (app.wm_dpy) {
         XCloseDisplay(app.wm_dpy);
     }

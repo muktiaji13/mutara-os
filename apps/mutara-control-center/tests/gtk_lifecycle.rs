@@ -3902,6 +3902,19 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     assert!(!eff_rs.needs_compositing);
     assert!(eff_rs.ram_saver_active);
 
+    let eff_solid_live = resolve_effective_desktop_ui(
+        &DesktopUiConfig {
+            visual_style: VisualStyle::Solid,
+            switcher_mode: SwitcherMode::LivePreview,
+            touchpad_gestures: true,
+        },
+        "daily",
+    );
+    assert!(
+        eff_solid_live.needs_compositing,
+        "Solid Slate + Live Preview must still require XRender compositing"
+    );
+
     // Reset to Solid Slate before mounting UI
     save_desktop_ui_config_atomic(&ui_conf, &DesktopUiConfig::default()).unwrap();
     fs::write(&active_prof, "daily\n").unwrap();
@@ -3979,11 +3992,32 @@ fn verify_desktop_appearance_and_multitasking_settings() {
     assert!(st_page
         .desktop_ui_badge_text_for_test()
         .contains("RAM Saver"));
+    // User can still update saved switcher preference underneath active RAM Saver override
+    st_page.set_switcher_mode_instant_for_test(SwitcherMode::Compact);
+    while ctx.iteration(false) {}
     assert_eq!(
         load_desktop_ui_config_from(&ui_conf).visual_style,
         VisualStyle::Glass,
         "RAM Saver override must never overwrite saved visual_style=glass preference"
     );
+    assert_eq!(
+        load_desktop_ui_config_from(&ui_conf).switcher_mode,
+        SwitcherMode::Compact
+    );
+
+    // Restoring daily profile restores Glass, and inline Reset restores Desktop UI defaults without dirtying settings.conf
+    fs::write(&active_prof, "daily\n").unwrap();
+    st_page.refresh_active_mode_summary();
+    while ctx.iteration(false) {}
+    assert!(is_glass_css_active_for_test());
+    st_page.reset_desktop_ui_instant_for_test();
+    while ctx.iteration(false) {}
+    assert_eq!(
+        load_desktop_ui_config_from(&ui_conf),
+        DesktopUiConfig::default()
+    );
+    assert!(!is_glass_css_active_for_test());
+    assert!(!st_page.is_dirty());
 
     std::env::remove_var("MUTARA_OSD_BIN");
     std::env::remove_var("MUTARA_GLASS_GTK4_CSS");

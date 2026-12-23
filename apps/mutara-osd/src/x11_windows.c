@@ -477,8 +477,19 @@ int mutara_x11_query_windows(
     /* Iterate reverse of stacking order so MRU top window comes first */
     for (long i = (long)nitems - 1; i >= 0 && out_count < max_items; i--) {
         Window w = wins[i];
-        uint32_t win_ws = 0xFFFFFFFFU;
-        (void)get_cardinal_prop(dpy, w, a_desk, &win_ws);
+        uint32_t win_ws = 0;
+        if (!get_cardinal_prop(dpy, w, a_desk, &win_ws)) {
+            continue;
+        }
+
+        XWindowAttributes attr;
+        memset(&attr, 0, sizeof(attr));
+        g_x11_error_caught = 0;
+        if (!XGetWindowAttributes(dpy, w, &attr) || g_x11_error_caught ||
+            attr.width <= 0 || attr.height <= 0) {
+            g_x11_error_caught = 0;
+            continue;
+        }
 
         bool minimized = false;
         bool special_or_skip = window_is_filtered_out(dpy, w, &minimized);
@@ -498,16 +509,13 @@ int mutara_x11_query_windows(
         item.desktop = win_ws;
         item.is_minimized = minimized;
 
-        XWindowAttributes attr;
-        if (XGetWindowAttributes(dpy, w, &attr)) {
-            Window child = None;
-            int tx = attr.x, ty = attr.y;
-            XTranslateCoordinates(dpy, w, root, 0, 0, &tx, &ty, &child);
-            item.x = tx;
-            item.y = ty;
-            item.w = attr.width;
-            item.h = attr.height;
-        }
+        Window child = None;
+        int tx = attr.x, ty = attr.y;
+        XTranslateCoordinates(dpy, w, root, 0, 0, &tx, &ty, &child);
+        item.x = tx;
+        item.y = ty;
+        item.w = attr.width;
+        item.h = attr.height;
 
         read_wm_class_name(dpy, w, item.wm_class, sizeof(item.wm_class));
         if (!read_utf8_or_text_title(dpy, w, item.title, sizeof(item.title))) {
@@ -673,7 +681,31 @@ cairo_surface_t *mutara_x11_capture_window_preview(
     Pixmap dst_pix = XCreatePixmap(
         dpy, DefaultRootWindow(dpy), (unsigned)fit_w, (unsigned)fit_h, 32
     );
-    Picture dst_pic = XRenderCreatePicture(dpy, dst_pix, dst_fmt, 0, &pa);
+    Picture dst_pic = (dst_pix != None)
+        ? XRenderCreatePicture(dpy, dst_pix, dst_fmt, 0, &pa)
+        : None;
+    if (src_pic == None || dst_pix == None || dst_pic == None || g_x11_error_caught) {
+        if (dst_pic != None) {
+            XRenderFreePicture(dpy, dst_pic);
+        }
+        if (dst_pix != None) {
+            XFreePixmap(dpy, dst_pix);
+        }
+        if (src_pic != None) {
+            XRenderFreePicture(dpy, src_pic);
+        }
+        XFreePixmap(dpy, src_pix);
+        if (temp_redirect_win != None) {
+            XCompositeUnredirectWindow(dpy, temp_redirect_win, CompositeRedirectAutomatic);
+        }
+        pop_x11_trap(dpy, prev);
+        return NULL;
+    }
+
+    XRenderColor slate_fill = { 0x0F0FU, 0x1717U, 0x2A2AU, 0xFFFFU };
+    XRenderFillRectangle(
+        dpy, PictOpSrc, dst_pic, &slate_fill, 0, 0, (unsigned)fit_w, (unsigned)fit_h
+    );
 
     XTransform xf;
     memset(&xf, 0, sizeof(xf));
@@ -683,7 +715,7 @@ cairo_surface_t *mutara_x11_capture_window_preview(
     XRenderSetPictureTransform(dpy, src_pic, &xf);
     XRenderSetPictureFilter(dpy, src_pic, FilterBilinear, NULL, 0);
     XRenderComposite(
-        dpy, PictOpSrc, src_pic, None, dst_pic, 0, 0, 0, 0, 0, 0, (unsigned)fit_w, (unsigned)fit_h
+        dpy, PictOpOver, src_pic, None, dst_pic, 0, 0, 0, 0, 0, 0, (unsigned)fit_w, (unsigned)fit_h
     );
 
     XImage *img = XGetImage(
@@ -742,25 +774,24 @@ void mutara_snapshot_cache_store(
     if (!cache || xid == None || !surf) {
         return;
     }
-    int target_idx = -1;
+    int match_idx = -1;
+    int first_free = -1;
+    int oldest_idx = 0;
     uint64_t oldest_stamp = UINT64_MAX;
     for (int i = 0; i < MUTARA_SNAPSHOT_CACHE_SLOTS; i++) {
         if (cache->slots[i].xid == xid) {
-            target_idx = i;
+            match_idx = i;
             break;
         }
-        if (cache->slots[i].xid == None && target_idx < 0) {
-            target_idx = i;
-            break;
+        if (cache->slots[i].xid == None && first_free < 0) {
+            first_free = i;
         }
         if (cache->slots[i].stamp < oldest_stamp) {
             oldest_stamp = cache->slots[i].stamp;
-            target_idx = i;
+            oldest_idx = i;
         }
     }
-    if (target_idx < 0) {
-        target_idx = 0;
-    }
+    int target_idx = (match_idx >= 0) ? match_idx : (first_free >= 0 ? first_free : oldest_idx);
     if (cache->slots[target_idx].surface) {
         cairo_surface_destroy(cache->slots[target_idx].surface);
     }

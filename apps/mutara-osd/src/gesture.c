@@ -282,14 +282,22 @@ static gboolean on_hotplug_rescan_timer(gpointer user_data) {
 static gboolean on_dev_input_inotify(gint fd, GIOCondition cond, gpointer user_data) {
     (void)cond;
     MutaraGestureWatcher *gw = (MutaraGestureWatcher *)user_data;
-    char buf[1024];
+    _Alignas(struct inotify_event) char buf[1024];
     ssize_t n;
     bool changed = false;
-    while ((n = read(fd, buf, sizeof(buf))) > 0) {
+    for (;;) {
+        n = read(fd, buf, sizeof(buf));
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            break;
+        }
         size_t off = 0;
         while (off + sizeof(struct inotify_event) <= (size_t)n) {
             const struct inotify_event *ie = (const struct inotify_event *)(buf + off);
-            if (ie->len > 0 && strncmp(ie->name, "event", 5) == 0) {
+            if ((ie->mask & IN_Q_OVERFLOW) != 0 ||
+                (ie->len > 0 && strncmp(ie->name, "event", 5) == 0)) {
                 changed = true;
             }
             off += sizeof(struct inotify_event) + ie->len;

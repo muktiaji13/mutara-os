@@ -455,7 +455,7 @@ MutaraWorkspaceOverview *mutara_overview_create(
     ov->user_data = user_data;
     ov->hovered_ws = -1;
 
-    GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    GtkWidget *win = gtk_window_new(GTK_WINDOW_POPUP);
     GdkScreen *screen = gtk_widget_get_screen(win);
     GdkVisual *rgba = screen ? gdk_screen_get_rgba_visual(screen) : NULL;
     if (rgba) {
@@ -553,28 +553,83 @@ void mutara_overview_open(
     ov->is_open = true;
     gtk_widget_show_all(ov->win);
     mutara_apply_rounded_window_shape(ov->win, ov->inner_w, ov->inner_h, OV_RADIUS);
-    if (gtk_widget_get_window(ov->win)) {
-        gdk_window_move(gtk_widget_get_window(ov->win), wx, wy);
-        gdk_window_raise(gtk_widget_get_window(ov->win));
+    GdkDisplay *disp = gtk_widget_get_display(ov->win);
+    GdkWindow *gw = gtk_widget_get_window(ov->win);
+    if (gw) {
+        gdk_window_move(gw, wx, wy);
+        gdk_window_raise(gw);
     }
     gtk_window_present_with_time(GTK_WINDOW(ov->win), GDK_CURRENT_TIME);
+    gtk_widget_grab_focus(ov->win);
+    if (disp) {
+        gdk_display_sync(disp);
+    }
+    if (ov->xdpy) {
+        XSync(ov->xdpy, False);
+    }
 
-    if (!preview_mode) {
-        GdkDisplay *disp = gtk_widget_get_display(ov->win);
-        GdkWindow *gw = gtk_widget_get_window(ov->win);
-        if (disp && gw) {
-            GdkSeat *seat = gdk_display_get_default_seat(disp);
-            if (seat) {
+    if (!preview_mode && disp && gw) {
+        GdkSeat *seat = gdk_display_get_default_seat(disp);
+        if (seat) {
+            GdkGrabStatus st = gdk_seat_grab(
+                seat,
+                gw,
+                GDK_SEAT_CAPABILITY_ALL_POINTING | GDK_SEAT_CAPABILITY_KEYBOARD,
+                TRUE,
+                NULL,
+                NULL,
+                NULL,
+                NULL
+            );
+            if (st != GDK_GRAB_SUCCESS) {
+                g_usleep(15000);
+                gdk_display_sync(disp);
+                XSync(GDK_DISPLAY_XDISPLAY(disp), False);
                 gdk_seat_grab(
-                    seat, gw, GDK_SEAT_CAPABILITY_ALL, TRUE, NULL, NULL, NULL, NULL
+                    seat,
+                    gw,
+                    GDK_SEAT_CAPABILITY_ALL_POINTING | GDK_SEAT_CAPABILITY_KEYBOARD,
+                    TRUE,
+                    NULL,
+                    NULL,
+                    NULL,
+                    NULL
                 );
             }
-            XGrabKeyboard(
-                GDK_DISPLAY_XDISPLAY(disp), GDK_WINDOW_XID(gw), True,
-                GrabModeAsync, GrabModeAsync, CurrentTime
-            );
-            XFlush(GDK_DISPLAY_XDISPLAY(disp));
         }
+        Display *xdpy_g = GDK_DISPLAY_XDISPLAY(disp);
+        Window xw = GDK_WINDOW_XID(gw);
+        if (XGrabKeyboard(xdpy_g, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime) != GrabSuccess) {
+            g_usleep(15000);
+            XSync(xdpy_g, False);
+            XGrabKeyboard(xdpy_g, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime);
+        }
+        if (XGrabPointer(
+                xdpy_g,
+                xw,
+                True,
+                ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                GrabModeAsync,
+                GrabModeAsync,
+                None,
+                None,
+                CurrentTime
+            ) != GrabSuccess) {
+            g_usleep(15000);
+            XSync(xdpy_g, False);
+            XGrabPointer(
+                xdpy_g,
+                xw,
+                True,
+                ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                GrabModeAsync,
+                GrabModeAsync,
+                None,
+                None,
+                CurrentTime
+            );
+        }
+        XFlush(xdpy_g);
     }
     gtk_widget_queue_draw(ov->win);
 }

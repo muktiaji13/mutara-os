@@ -548,7 +548,7 @@ MutaraSwitcher *mutara_switcher_create(MutaraSwitcherEmptyCb empty_cb, void *use
     sw->user_data = user_data;
     sw->hovered_idx = -1;
 
-    GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    GtkWidget *win = gtk_window_new(GTK_WINDOW_POPUP);
     GdkScreen *screen = gtk_widget_get_screen(win);
     GdkVisual *rgba = screen ? gdk_screen_get_rgba_visual(screen) : NULL;
     if (rgba) {
@@ -637,7 +637,11 @@ void mutara_switcher_open_or_step(
     sw->item_count = mutara_x11_query_windows(
         sw->xdpy, sw->current_ws, sw->items, MUTARA_MAX_SWITCHER_WINDOWS, true
     );
-    mutara_snapshot_cache_prune(&sw->snap_cache, sw->items, sw->item_count);
+    MutaraWindowItem all_ws_items[64];
+    memset(all_ws_items, 0, sizeof(all_ws_items));
+    int all_ws_count = mutara_x11_query_windows(sw->xdpy, -1, all_ws_items, 64, true);
+    mutara_snapshot_cache_prune(&sw->snap_cache, all_ws_items, all_ws_count);
+    mutara_x11_free_window_items(all_ws_items, all_ws_count);
 
     if (sw->item_count == 0) {
         if (sw->empty_cb) {
@@ -676,27 +680,84 @@ void mutara_switcher_open_or_step(
 
     gtk_widget_show_all(sw->win);
     mutara_apply_rounded_window_shape(sw->win, sw->inner_w, sw->inner_h, SW_RADIUS);
-    if (gtk_widget_get_window(sw->win)) {
-        gdk_window_move(gtk_widget_get_window(sw->win), wx, wy);
-        gdk_window_raise(gtk_widget_get_window(sw->win));
+    GdkDisplay *disp = gtk_widget_get_display(sw->win);
+    GdkWindow *gw = gtk_widget_get_window(sw->win);
+    if (gw) {
+        gdk_window_move(gw, wx, wy);
+        gdk_window_raise(gw);
     }
     gtk_window_present_with_time(GTK_WINDOW(sw->win), GDK_CURRENT_TIME);
+    gtk_widget_grab_focus(sw->win);
+    if (disp) {
+        gdk_display_sync(disp);
+    }
+    if (sw->xdpy) {
+        XSync(sw->xdpy, False);
+    }
 
     if (!preview_mode) {
-        GdkDisplay *disp = gtk_widget_get_display(sw->win);
-        GdkWindow *gw = gtk_widget_get_window(sw->win);
         if (disp && gw) {
             GdkSeat *seat = gdk_display_get_default_seat(disp);
             if (seat) {
-                gdk_seat_grab(
-                    seat, gw, GDK_SEAT_CAPABILITY_ALL, TRUE, NULL, NULL, NULL, NULL
+                GdkGrabStatus st = gdk_seat_grab(
+                    seat,
+                    gw,
+                    GDK_SEAT_CAPABILITY_ALL_POINTING | GDK_SEAT_CAPABILITY_KEYBOARD,
+                    TRUE,
+                    NULL,
+                    NULL,
+                    NULL,
+                    NULL
+                );
+                if (st != GDK_GRAB_SUCCESS) {
+                    g_usleep(15000);
+                    gdk_display_sync(disp);
+                    XSync(GDK_DISPLAY_XDISPLAY(disp), False);
+                    gdk_seat_grab(
+                        seat,
+                        gw,
+                        GDK_SEAT_CAPABILITY_ALL_POINTING | GDK_SEAT_CAPABILITY_KEYBOARD,
+                        TRUE,
+                        NULL,
+                        NULL,
+                        NULL,
+                        NULL
+                    );
+                }
+            }
+            Display *xdpy_g = GDK_DISPLAY_XDISPLAY(disp);
+            Window xw = GDK_WINDOW_XID(gw);
+            if (XGrabKeyboard(xdpy_g, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime) != GrabSuccess) {
+                g_usleep(15000);
+                XSync(xdpy_g, False);
+                XGrabKeyboard(xdpy_g, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime);
+            }
+            if (XGrabPointer(
+                    xdpy_g,
+                    xw,
+                    True,
+                    ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                    GrabModeAsync,
+                    GrabModeAsync,
+                    None,
+                    None,
+                    CurrentTime
+                ) != GrabSuccess) {
+                g_usleep(15000);
+                XSync(xdpy_g, False);
+                XGrabPointer(
+                    xdpy_g,
+                    xw,
+                    True,
+                    ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                    GrabModeAsync,
+                    GrabModeAsync,
+                    None,
+                    None,
+                    CurrentTime
                 );
             }
-            XGrabKeyboard(
-                GDK_DISPLAY_XDISPLAY(disp), GDK_WINDOW_XID(gw), True,
-                GrabModeAsync, GrabModeAsync, CurrentTime
-            );
-            XFlush(GDK_DISPLAY_XDISPLAY(disp));
+            XFlush(xdpy_g);
         }
 
         sw->alt_l_kc = XKeysymToKeycode(sw->xdpy, XK_Alt_L);

@@ -63,6 +63,7 @@ struct SettingsInner {
     nm_2s_btn: gtk4::Button,
     nm_5s_btn: gtk4::Button,
     desktop_badge: StatusBadge,
+    reset_desktop_btn: gtk4::Button,
     style_solid_btn: gtk4::Button,
     style_glass_btn: gtk4::Button,
     sw_compact_btn: gtk4::Button,
@@ -202,7 +203,11 @@ impl SettingsPage {
         d_hdr.set_hexpand(true);
         d_hdr.set_halign(gtk4::Align::Start);
         let desktop_badge = StatusBadge::new(BadgeTone::Info, true, "Solid Slate");
+        let reset_desktop_btn = gtk4::Button::with_label("Reset");
+        reset_desktop_btn.add_css_class("btn-secondary");
+        reset_desktop_btn.add_css_class("st-preset-btn");
         d_top.append(&d_hdr);
+        d_top.append(&reset_desktop_btn);
         d_top.append(desktop_badge.widget());
         desktop_card.append(&d_top);
 
@@ -404,6 +409,7 @@ impl SettingsPage {
             nm_2s_btn,
             nm_5s_btn,
             desktop_badge,
+            reset_desktop_btn,
             style_solid_btn,
             style_glass_btn,
             sw_compact_btn,
@@ -588,6 +594,10 @@ impl SettingsPage {
 
     pub fn desktop_ui_badge_text_for_test(&self) -> String {
         self.inner.desktop_badge.label_text()
+    }
+
+    pub fn reset_desktop_ui_instant_for_test(&self) {
+        reset_desktop_ui_action(&self.inner);
     }
 
     pub fn trigger_save_for_test(&self) {
@@ -888,6 +898,16 @@ fn wire_settings_controls(inner: &Rc<SettingsInner>) {
     wire_desktop_toggle_btn(inner, &inner.gest_off_btn, |cfg| {
         cfg.touchpad_gestures = false;
     });
+    {
+        let wk = Rc::downgrade(inner);
+        inner.reset_desktop_btn.connect_clicked(move |_| {
+            if let Some(rc) = wk.upgrade() {
+                if !rc.syncing.get() {
+                    reset_desktop_ui_action(&rc);
+                }
+            }
+        });
+    }
 
     {
         let wk = Rc::downgrade(inner);
@@ -1121,6 +1141,12 @@ where
     sync_desktop_ui_section(inner);
 }
 
+fn reset_desktop_ui_action(inner: &SettingsInner) {
+    apply_desktop_ui_change(inner, |cfg| {
+        *cfg = DesktopUiConfig::default();
+    });
+}
+
 fn sync_desktop_ui_section(inner: &SettingsInner) {
     let (raw_cfg, save_err) = {
         let st = inner.state.borrow();
@@ -1130,24 +1156,32 @@ fn sync_desktop_ui_section(inner: &SettingsInner) {
     let eff = resolve_effective_desktop_ui(&raw_cfg, &prof);
 
     inner.syncing.set(true);
-    set_active_cls(&inner.style_solid_btn, eff.style == VisualStyle::Solid);
-    set_active_cls(&inner.style_glass_btn, eff.style == VisualStyle::Glass);
+    set_active_cls(
+        &inner.style_solid_btn,
+        raw_cfg.visual_style == VisualStyle::Solid,
+    );
+    set_active_cls(
+        &inner.style_glass_btn,
+        raw_cfg.visual_style == VisualStyle::Glass,
+    );
     set_active_cls(
         &inner.sw_compact_btn,
-        eff.switcher_mode == SwitcherMode::Compact,
+        raw_cfg.switcher_mode == SwitcherMode::Compact,
     );
     set_active_cls(
         &inner.sw_live_btn,
-        eff.switcher_mode == SwitcherMode::LivePreview,
+        raw_cfg.switcher_mode == SwitcherMode::LivePreview,
     );
     set_active_cls(&inner.gest_on_btn, raw_cfg.touchpad_gestures);
     set_active_cls(&inner.gest_off_btn, !raw_cfg.touchpad_gestures);
 
-    let editable = !eff.ram_saver_active;
-    inner.style_solid_btn.set_sensitive(editable);
-    inner.style_glass_btn.set_sensitive(editable);
-    inner.sw_compact_btn.set_sensitive(editable);
-    inner.sw_live_btn.set_sensitive(editable);
+    inner.style_solid_btn.set_sensitive(true);
+    inner.style_glass_btn.set_sensitive(true);
+    inner.sw_compact_btn.set_sensitive(true);
+    inner.sw_live_btn.set_sensitive(true);
+    inner
+        .reset_desktop_btn
+        .set_sensitive(raw_cfg != DesktopUiConfig::default());
     inner.syncing.set(false);
 
     if let Some(err_txt) = save_err {
@@ -1162,14 +1196,21 @@ fn sync_desktop_ui_section(inner: &SettingsInner) {
             .desktop_badge
             .set_state(BadgeTone::Warning, "Solid (RAM Saver)");
         inner.desktop_note_lbl.set_text(
-            "Temporarily forced to Solid + Compact by RAM Saver mode (saved preference preserved).",
+            "RAM Saver active: runtime forced to Solid + Compact (saved preferences preserved).",
         );
     } else if eff.style == VisualStyle::Glass {
         inner
             .desktop_badge
             .set_state(BadgeTone::Info, "Frosted Glass");
         inner.desktop_note_lbl.set_text(
-            "Instant-apply Frosted Glass overlay & XRender compositing (Super+Tab, Alt+Tab, swipes).",
+            "Instant-apply Frosted Glass + XRender compositing (Super+Tab, Alt+Tab, swipes).",
+        );
+    } else if eff.switcher_mode == SwitcherMode::LivePreview {
+        inner
+            .desktop_badge
+            .set_state(BadgeTone::Info, "Solid + Live Alt+Tab");
+        inner.desktop_note_lbl.set_text(
+            "Instant-apply Solid Slate + XFWM4 compositing for Live Preview Alt+Tab thumbnails.",
         );
     } else {
         inner

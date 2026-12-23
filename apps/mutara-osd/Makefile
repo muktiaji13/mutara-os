@@ -20,12 +20,17 @@ $(BUILD_DIR)/mutara-osd: $(OSD_SRCS) $(OSD_HDRS)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS_BASE) $(GTK_CFLAGS) -o $@ $(OSD_SRCS) $(GTK_LIBS)
 
-test: $(BUILD_DIR)/test_osd_core
+test: $(BUILD_DIR)/test_osd_core $(BUILD_DIR)/test_x11_cache
 	$(BUILD_DIR)/test_osd_core
+	$(BUILD_DIR)/test_x11_cache
 
 $(BUILD_DIR)/test_osd_core: tests/test_osd_core.c src/osd_core.c src/osd_core.h src/config_ui.c src/config_ui.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS_BASE) -o $@ tests/test_osd_core.c src/osd_core.c src/config_ui.c -lm
+
+$(BUILD_DIR)/test_x11_cache: tests/test_x11_cache.c src/x11_windows.c src/x11_windows.h src/osd_core.c src/config_ui.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS_BASE) $(GTK_CFLAGS) -o $@ tests/test_x11_cache.c src/x11_windows.c src/osd_core.c src/config_ui.c $(GTK_LIBS)
 
 preview-screenshots: $(BUILD_DIR)/mutara-osd
 	@mkdir -p $(QA_DIR)
