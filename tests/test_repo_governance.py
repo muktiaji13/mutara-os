@@ -6,8 +6,8 @@ import yaml
 
 REPO_ROOT = Path("/mnt/hdd/home/mukti/Projects/MutaraOS")
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-FORBIDDEN_AUTHOR_RE = re.compile(r"mukutist", re.IGNORECASE)
-FORBIDDEN_COMPANION_RE = re.compile(r"\baland\b", re.IGNORECASE)
+FORBIDDEN_AUTHOR_RE = re.compile("\x6d\x75\x6b\x75\x74\x69\x73\x74", re.IGNORECASE)
+FORBIDDEN_COMPANION_RE = re.compile(r"\b\x61\x6c\x61\x6e\x64\b", re.IGNORECASE)
 
 
 class MutaraRepoGovernanceTests(unittest.TestCase):

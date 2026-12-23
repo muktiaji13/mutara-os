@@ -25,6 +25,8 @@ struct MutaraWifiPopup {
     bool preview_mode;
     bool wifi_enabled;
     bool busy;
+    bool scan_in_flight;
+    bool queued_force_rescan;
 
     MutaraNetDeviceSummary dev_sum;
     char saved_ssids[32][MUTARA_WIFI_SSID_CAP];
@@ -342,7 +344,7 @@ static gboolean on_draw_signal_bars(GtkWidget *w, cairo_t *cr, gpointer user_dat
         if (i < bars) {
             cairo_set_source_rgb(cr, 56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0);
         } else {
-            cairo_set_source_rgba(cr, 71.0 / 255.0, 85.0 / 100.0, 105.0 / 255.0, 0.45);
+            cairo_set_source_rgba(cr, 71.0 / 255.0, 85.0 / 255.0, 105.0 / 255.0, 0.45);
         }
         cairo_fill(cr);
     }
@@ -473,6 +475,18 @@ static void free_scan_poll_ctx(WifiScanPollCtx *sc) {
     free(sc);
 }
 
+static void finish_scan_poll_cycle(MutaraWifiPopup *wp, WifiScanPollCtx *sc) {
+    free_scan_poll_ctx(sc);
+    if (!wp) {
+        return;
+    }
+    wp->scan_in_flight = false;
+    if (wp->queued_force_rescan) {
+        wp->queued_force_rescan = false;
+        refresh_wifi_state_async(wp, true);
+    }
+}
+
 static void on_scan_step4_done(GObject *src, GAsyncResult *res, gpointer user_data) {
     WifiScanPollCtx *sc = (WifiScanPollCtx *)user_data;
     GSubprocess *proc = G_SUBPROCESS(src);
@@ -509,7 +523,7 @@ static void on_scan_step4_done(GObject *src, GAsyncResult *res, gpointer user_da
     rebuild_wifi_popup_ui(wp);
 
     g_free(scan_out);
-    free_scan_poll_ctx(sc);
+    finish_scan_poll_cycle(wp, sc);
 }
 
 static void on_scan_step3_saved_done(GObject *src, GAsyncResult *res, gpointer user_data) {
@@ -537,7 +551,7 @@ static void on_scan_step3_saved_done(GObject *src, GAsyncResult *res, gpointer u
         }
         update_wifi_tray_icon(wp);
         rebuild_wifi_popup_ui(wp);
-        free_scan_poll_ctx(sc);
+        finish_scan_poll_cycle(wp, sc);
         return;
     }
 
@@ -551,7 +565,7 @@ static void on_scan_step3_saved_done(GObject *src, GAsyncResult *res, gpointer u
     if (!p4) {
         update_wifi_tray_icon(wp);
         rebuild_wifi_popup_ui(wp);
-        free_scan_poll_ctx(sc);
+        finish_scan_poll_cycle(wp, sc);
         return;
     }
     g_subprocess_communicate_utf8_async(p4, NULL, wp->cancellable, on_scan_step4_done, sc);
@@ -584,7 +598,7 @@ static void on_scan_step2_devs_done(GObject *src, GAsyncResult *res, gpointer us
     if (!p3) {
         update_wifi_tray_icon(wp);
         rebuild_wifi_popup_ui(wp);
-        free_scan_poll_ctx(sc);
+        finish_scan_poll_cycle(wp, sc);
         return;
     }
     g_subprocess_communicate_utf8_async(p3, NULL, wp->cancellable, on_scan_step3_saved_done, sc);
@@ -620,7 +634,7 @@ static void on_scan_step1_radio_done(GObject *src, GAsyncResult *res, gpointer u
     if (!p2) {
         update_wifi_tray_icon(wp);
         rebuild_wifi_popup_ui(wp);
-        free_scan_poll_ctx(sc);
+        finish_scan_poll_cycle(wp, sc);
         return;
     }
     g_subprocess_communicate_utf8_async(p2, NULL, wp->cancellable, on_scan_step2_devs_done, sc);
@@ -631,6 +645,12 @@ static void refresh_wifi_state_async(MutaraWifiPopup *wp, bool force_rescan) {
     if (!wp || wp->preview_mode) {
         return;
     }
+    if (wp->scan_in_flight) {
+        if (force_rescan) {
+            wp->queued_force_rescan = true;
+        }
+        return;
+    }
     const char *argv_radio[] = {"nmcli", "radio", "wifi", NULL};
     GSubprocess *p1 = g_subprocess_newv(
         argv_radio, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL
@@ -638,6 +658,7 @@ static void refresh_wifi_state_async(MutaraWifiPopup *wp, bool force_rescan) {
     if (!p1) {
         return;
     }
+    wp->scan_in_flight = true;
     if (force_rescan) {
         wp->busy = true;
         wp->status_is_error = false;
@@ -960,6 +981,15 @@ static void rebuild_wifi_popup_ui(MutaraWifiPopup *wp) {
     }
 
     gtk_widget_set_sensitive(wp->rescan_btn, wp->wifi_enabled && !wp->busy);
+    if (gtk_widget_get_visible(wp->win)) {
+        GtkRequisition min_req = {0, 0};
+        GtkRequisition nat_req = {0, 0};
+        gtk_widget_get_preferred_size(wp->win, &min_req, &nat_req);
+        int min_total_w = WIFI_CARD_W + MUTARA_GLASS_PAD * 2;
+        int total_w = nat_req.width > min_total_w ? nat_req.width : min_total_w;
+        int total_h = nat_req.height > 180 ? nat_req.height : 240;
+        gtk_window_resize(GTK_WINDOW(wp->win), total_w, total_h);
+    }
     gtk_widget_queue_draw(wp->win);
 }
 
