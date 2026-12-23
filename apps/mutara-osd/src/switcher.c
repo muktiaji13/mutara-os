@@ -187,8 +187,13 @@ static gboolean on_sw_refresh_timer(gpointer user_data) {
         sw->refresh_timer_id = 0;
         return G_SOURCE_REMOVE;
     }
-    refresh_live_previews_once(sw);
-    gtk_widget_queue_draw(sw->win);
+    if (sw->xdpy) {
+        Atom cm_atom = XInternAtom(sw->xdpy, "_NET_WM_CM_S0", False);
+        if (XGetSelectionOwner(sw->xdpy, cm_atom) != None) {
+            refresh_live_previews_once(sw);
+            gtk_widget_queue_draw(sw->win);
+        }
+    }
     return G_SOURCE_CONTINUE;
 }
 

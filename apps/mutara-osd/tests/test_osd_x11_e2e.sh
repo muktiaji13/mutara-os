@@ -79,7 +79,7 @@ echo "daily" > "\${XDG_CONFIG_HOME}/mutara/active-profile"
 cp "${REPO_ROOT}/rootfs-overlay/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml" \
    "\${XDG_CONFIG_HOME}/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml"
 
-xfwm4 --compositor=on >/dev/null 2>&1 &
+xfwm4 --compositor=on --vblank=off >/dev/null 2>&1 &
 XFWM_PID=\$!
 sleep 1.2
 
