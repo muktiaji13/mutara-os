@@ -216,7 +216,72 @@ sleep 0.25
 grep -q "WHISKER_OPENED" "\${WHISKER_LOG}" || { echo "FAIL: macos_dock without plank did not fall back to Whisker Menu"; exit 1; }
 : > "\${WHISKER_LOG}"
 
-# 3) desktop_layout=macos_dock WITH plank installed -> opens native Mutara Launchpad (NOT Whisker Menu) and Escape closes it
+# 3) desktop_layout=macos_dock WITH plank installed -> opens native Mutara Launchpad (NOT Whisker Menu) and toggles closed via Alt+F1 and solo Super_L tap
+assert_launchpad_visible() {
+  local want="\$1"
+  local label="\$2"
+  python3 - "\${want}" "\${label}" <<'PY'
+import ctypes, sys, time
+
+want = int(sys.argv[1])
+label = sys.argv[2]
+x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XQueryTree.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong,
+    ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)), ctypes.POINTER(ctypes.c_uint),
+]
+x11.XFree.argtypes = [ctypes.c_void_p]
+x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+class XWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
+        ("c_class", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", ctypes.c_int),
+        ("screen", ctypes.c_void_p),
+    ]
+
+x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XWindowAttributes)]
+dpy = x11.XOpenDisplay(None)
+root = x11.XDefaultRootWindow(dpy)
+vis = False
+deadline = time.monotonic() + 2.5
+while True:
+    r_ret, p_ret = ctypes.c_ulong(), ctypes.c_ulong()
+    children = ctypes.POINTER(ctypes.c_ulong)()
+    nchild = ctypes.c_uint()
+    x11.XQueryTree(dpy, root, ctypes.byref(r_ret), ctypes.byref(p_ret), ctypes.byref(children), ctypes.byref(nchild))
+    vis = False
+    for i in range(nchild.value):
+        attr = XWindowAttributes()
+        if x11.XGetWindowAttributes(dpy, children[i], ctypes.byref(attr)) != 0:
+            if attr.map_state == 2 and attr.override_redirect == 1 and attr.width >= 600 and attr.height >= 400:
+                vis = True
+                break
+    if children:
+        x11.XFree(children)
+    if int(vis) == want or time.monotonic() >= deadline:
+        break
+    time.sleep(0.08)
+x11.XCloseDisplay(dpy)
+if int(vis) != want:
+    raise SystemExit(f"[{label}] Expected Launchpad visible={want}, got {int(vis)}")
+PY
+}
+
 export MUTARA_MACOS_PACK_INSTALLED=1
 kill "\${OSD_PID}" 2>/dev/null || true
 wait "\${OSD_PID}" 2>/dev/null || true
@@ -229,8 +294,18 @@ if [[ -s "\${WHISKER_LOG}" ]]; then
   echo "FAIL: --app-menu in macos_dock invoked Whisker Menu instead of Mutara Launchpad"
   exit 1
 fi
-xdotool key Escape
-sleep 0.2
+assert_launchpad_visible 1 "after_app_menu_open"
+xdotool key Alt+F1
+sleep 0.25
+assert_launchpad_visible 0 "after_alt_f1_close"
+
+# Solo Super_L tap opens Launchpad, and a second solo Super_L tap toggles it closed
+xdotool key Super_L
+sleep 0.35
+assert_launchpad_visible 1 "after_super_tap_open"
+xdotool key Super_L
+sleep 0.35
+assert_launchpad_visible 0 "after_super_tap_close"
 
 # Live toggle touchpad_gestures false -> true exercises dynamic XInput 2.4 ungrab/re-grab cleanly
 sed -i 's/touchpad_gestures=true/touchpad_gestures=false/' "\${XDG_CONFIG_HOME}/mutara/desktop-ui.conf"

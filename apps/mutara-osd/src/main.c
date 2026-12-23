@@ -1372,7 +1372,10 @@ static gboolean on_xi_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
                     int64_t now_us = (int64_t)g_get_monotonic_time();
                     if (evtype == XI_RawKeyPress) {
                         bool is_repeat = (raw->flags & XIKeyRepeat) != 0;
-                        if (is_super && is_repeat) {
+                        if ((is_super && is_repeat) ||
+                            mutara_launchpad_is_open(app->launchpad) ||
+                            mutara_overview_is_open(app->overview) ||
+                            mutara_switcher_is_open(app->switcher)) {
                             mutara_super_tap_on_button_press(&app->super_tap);
                         } else {
                             mutara_super_tap_on_key_press(&app->super_tap, is_super, now_us);

@@ -16,6 +16,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef M_PI
@@ -45,6 +47,10 @@ struct MutaraLaunchpad {
     GtkWidget *win;
     bool is_open;
     bool preview_mode;
+    bool super_tap_armed;
+    bool apps_loaded;
+    time_t apps_sys_mtime;
+    time_t apps_usr_mtime;
     MutaraVisualStyle style;
 
     LaunchpadAppItem apps[LP_MAX_APPS];
@@ -768,6 +774,7 @@ static gboolean on_lp_button_press(GtkWidget *w, GdkEventButton *ev, gpointer us
     if (!lp->is_open) {
         return FALSE;
     }
+    lp->super_tap_armed = false;
     if (!point_inside_card(lp, ev->x, ev->y)) {
         mutara_launchpad_close(lp);
         return TRUE;
@@ -875,6 +882,21 @@ static gboolean on_lp_key_press(GtkWidget *w, GdkEventKey *ev, gpointer user_dat
 
     int count = current_page_item_count(lp, NULL);
     guint kv = ev->keyval;
+
+    if (kv == GDK_KEY_Super_L || kv == GDK_KEY_Super_R) {
+        if ((ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK)) == 0) {
+            lp->super_tap_armed = true;
+        } else {
+            lp->super_tap_armed = false;
+        }
+        return TRUE;
+    }
+    lp->super_tap_armed = false;
+
+    if (kv == GDK_KEY_F1 && (ev->state & GDK_MOD1_MASK) != 0) {
+        mutara_launchpad_close(lp);
+        return TRUE;
+    }
 
     if (kv == GDK_KEY_Escape) {
         if (lp->query_len > 0) {
@@ -1007,6 +1029,21 @@ static gboolean on_lp_key_press(GtkWidget *w, GdkEventKey *ev, gpointer user_dat
     return FALSE;
 }
 
+static gboolean on_lp_key_release(GtkWidget *w, GdkEventKey *ev, gpointer user_data) {
+    (void)w;
+    MutaraLaunchpad *lp = (MutaraLaunchpad *)user_data;
+    if (!lp || !lp->is_open) {
+        return FALSE;
+    }
+    guint kv = ev->keyval;
+    if ((kv == GDK_KEY_Super_L || kv == GDK_KEY_Super_R) && lp->super_tap_armed) {
+        lp->super_tap_armed = false;
+        mutara_launchpad_close(lp);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 MutaraLaunchpad *mutara_launchpad_create(void) {
     MutaraLaunchpad *lp = calloc(1, sizeof(*lp));
     if (!lp) {
@@ -1033,7 +1070,7 @@ MutaraLaunchpad *mutara_launchpad_create(void) {
     gtk_widget_add_events(
         win,
         GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
-            GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_KEY_PRESS_MASK
+            GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK
     );
 
     g_signal_connect(win, "draw", G_CALLBACK(on_lp_draw), lp);
@@ -1041,6 +1078,7 @@ MutaraLaunchpad *mutara_launchpad_create(void) {
     g_signal_connect(win, "motion-notify-event", G_CALLBACK(on_lp_motion), lp);
     g_signal_connect(win, "scroll-event", G_CALLBACK(on_lp_scroll), lp);
     g_signal_connect(win, "key-press-event", G_CALLBACK(on_lp_key_press), lp);
+    g_signal_connect(win, "key-release-event", G_CALLBACK(on_lp_key_release), lp);
 
     lp->win = win;
     return lp;
@@ -1084,6 +1122,7 @@ void mutara_launchpad_set_style(MutaraLaunchpad *lp, MutaraVisualStyle style) {
 static void show_launchpad_window(MutaraLaunchpad *lp, MutaraVisualStyle style, bool preview_only) {
     lp->style = style;
     lp->preview_mode = preview_only;
+    lp->super_tap_armed = false;
     lp->query[0] = '\0';
     lp->query_len = 0;
     lp->active_cat = MUTARA_LP_CAT_ALL;
@@ -1149,6 +1188,14 @@ static void show_launchpad_window(MutaraLaunchpad *lp, MutaraVisualStyle style, 
     gtk_widget_queue_draw(lp->win);
 }
 
+static time_t dir_mtime_or_zero(const char *path) {
+    struct stat st;
+    if (path && stat(path, &st) == 0) {
+        return st.st_mtime;
+    }
+    return 0;
+}
+
 void mutara_launchpad_open(MutaraLaunchpad *lp, MutaraVisualStyle style, bool preview_only) {
     if (!lp) {
         return;
@@ -1156,7 +1203,22 @@ void mutara_launchpad_open(MutaraLaunchpad *lp, MutaraVisualStyle style, bool pr
     if (lp->is_open) {
         mutara_launchpad_close(lp);
     }
-    reload_system_apps(lp);
+    char usr_apps[512] = {0};
+    const char *xdg_data = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    if (xdg_data && xdg_data[0] != '\0') {
+        snprintf(usr_apps, sizeof(usr_apps), "%s/applications", xdg_data);
+    } else if (home && home[0] != '\0') {
+        snprintf(usr_apps, sizeof(usr_apps), "%s/.local/share/applications", home);
+    }
+    time_t sys_mt = dir_mtime_or_zero("/usr/share/applications");
+    time_t usr_mt = dir_mtime_or_zero(usr_apps);
+    if (!lp->apps_loaded || lp->apps_sys_mtime != sys_mt || lp->apps_usr_mtime != usr_mt) {
+        reload_system_apps(lp);
+        lp->apps_loaded = true;
+        lp->apps_sys_mtime = sys_mt;
+        lp->apps_usr_mtime = usr_mt;
+    }
     show_launchpad_window(lp, style, preview_only);
 }
 
@@ -1175,6 +1237,7 @@ void mutara_launchpad_close(MutaraLaunchpad *lp) {
     if (!lp || !lp->is_open) {
         return;
     }
+    lp->super_tap_armed = false;
     release_lp_grabs(lp);
     lp->is_open = false;
     if (lp->win && gtk_widget_get_visible(lp->win)) {

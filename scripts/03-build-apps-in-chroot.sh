@@ -85,7 +85,7 @@ APT_OPTS=(-y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-co
 
 # Ensure v0.4.0 runtime helpers (zero-autostart Bluetooth, rfkill, pulseaudio-utils, brightnessctl, ristretto, Dolphin Breeze style, kitty, picom) exist in cached squashfs-root
 MISSING_RT_PKGS=()
-for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl ristretto dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart kitty picom; do
+for rt_pkg in bluez blueman rfkill pulseaudio-utils brightnessctl ristretto dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart kitty picom x11-utils mesa-utils; do
   if ! dpkg-query -W -f='${Status}' "${rt_pkg}" 2>/dev/null | grep -q "install ok installed"; then
     MISSING_RT_PKGS+=("${rt_pkg}")
   fi
@@ -117,7 +117,7 @@ apt-mark manual \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4 xfconf xfce4-whiskermenu-plugin xfce4-notifyd \
   libgtk-3-0 libgtk-4-1 liblightdm-gobject-1-0 \
   librsvg2-2 librsvg2-common libx11-6 libxi6 libxcomposite1 libxrender1 libinput10 \
-  bluez blueman rfkill pulseaudio-utils brightnessctl ristretto kitty picom \
+  bluez blueman rfkill pulseaudio-utils brightnessctl ristretto kitty picom x11-utils mesa-utils \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
   build-essential pkg-config >/dev/null
 

@@ -26,7 +26,7 @@ done
 # 2. Required XFCE, LightDM, GTK4, Kitty, Picom, Dolphin, qt5ct, Zsh, zram, SSH, Firefox, Calamares packages MUST exist
 REQ_PKGS=(
   casper user-setup
-  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin kitty picom ristretto
+  xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin kitty picom x11-utils mesa-utils ristretto
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart
   gvfs-backends lightdm calamares firefox zsh zram-tools
   openssh-server libgtk-4-1

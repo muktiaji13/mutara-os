@@ -260,17 +260,44 @@ display_supports_glx() {
   if [[ "${MUTARA_PICOM_FORCE_XRENDER:-0}" == "1" ]]; then
     return 1
   fi
-  if command -v xdpyinfo >/dev/null 2>&1; then
-    xdpyinfo -queryExtensions 2>/dev/null | grep -q 'GLX' || return 1
-  fi
+  command -v xdpyinfo >/dev/null 2>&1 || return 1
+  xdpyinfo -queryExtensions 2>/dev/null | grep -q 'GLX' || return 1
   if command -v glxinfo >/dev/null 2>&1; then
     local renderer
     renderer="$(glxinfo -B 2>/dev/null | awk -F: '/OpenGL renderer string/{print $2}' || true)"
-    if [[ -z "${renderer}" || "${renderer}" == *"llvmpipe"* || "${renderer}" == *"softpipe"* ]]; then
+    if [[ -z "${renderer}" || "${renderer}" == *"llvmpipe"* || "${renderer}" == *"softpipe"* || "${renderer}" == *"swrast"* || "${renderer}" == *"Software Rasterizer"* ]]; then
       return 1
     fi
+    return 0
   fi
+  local dri_glob="${MUTARA_DRI_GLOB:-/dev/dri/renderD*}"
+  compgen -G "${dri_glob}" >/dev/null || return 1
   return 0
+}
+
+wait_for_picom_stop() {
+  if is_test_sandbox; then
+    return 0
+  fi
+  for _ in $(seq 1 20); do
+    pgrep -u "$(id -u)" -x picom >/dev/null 2>&1 || return 0
+    sleep 0.025
+  done
+}
+
+wait_for_cm_selection_clear() {
+  if is_test_sandbox && [[ "${MUTARA_TEST_CM_HANDOFF:-0}" != "1" ]]; then
+    return 0
+  fi
+  command -v xprop >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 20); do
+    local cm_out
+    cm_out="$(xprop -root _NET_WM_CM_S0 2>/dev/null || true)"
+    if [[ -z "${cm_out}" || "${cm_out}" == *"not found"* || "${cm_out}" == *"0x0"* ]]; then
+      return 0
+    fi
+    sleep 0.025
+  done
 }
 
 sync_picom_compositor() {
@@ -293,9 +320,12 @@ sync_picom_compositor() {
       fi
       if [[ -f "${pcfg}" ]]; then
         if is_test_sandbox; then
+          wait_for_cm_selection_clear
           nohup "${picom_bin}" --config "${pcfg}" >/dev/null 2>&1 &
         elif ! pgrep -u "$(id -u)" -f "${picom_bin}.*${pcfg}" >/dev/null 2>&1; then
           pkill -u "$(id -u)" -x picom 2>/dev/null || true
+          wait_for_picom_stop
+          wait_for_cm_selection_clear
           nohup "${picom_bin}" --config "${pcfg}" >/dev/null 2>&1 &
         fi
       fi
@@ -307,11 +337,15 @@ sync_picom_compositor() {
   else
     if ! is_test_sandbox; then
       pkill -u "$(id -u)" -x picom 2>/dev/null || true
+      wait_for_picom_stop
     fi
     xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark 2>/dev/null || \
       xfconf-query -c xfwm4 -p /general/theme -n -t string -s Mutara-Dark 2>/dev/null || true
     local xfwm_comp="false"
     [[ "${want_live_sw}" == "live_preview" ]] && xfwm_comp="true"
+    if [[ "${xfwm_comp}" == "true" ]]; then
+      wait_for_cm_selection_clear
+    fi
     xfconf-query -c xfwm4 -p /general/use_compositing -s "${xfwm_comp}" 2>/dev/null || \
       xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s "${xfwm_comp}" 2>/dev/null || true
   fi

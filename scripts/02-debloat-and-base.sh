@@ -122,7 +122,7 @@ echo "lightdm shared/default-x-display-manager select lightdm" | debconf-set-sel
 # Install Kali-Pro XFCE 4 desktop, LightDM, GTK4, Kitty, Picom, Zsh, zram, SSH, Firefox .deb, Calamares & dev tools
 apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4 xfconf \
-  xfce4-whiskermenu-plugin kitty picom xfce4-notifyd \
+  xfce4-whiskermenu-plugin kitty picom x11-utils mesa-utils xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
   xfce4-screenshooter mousepad ristretto \
   dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \

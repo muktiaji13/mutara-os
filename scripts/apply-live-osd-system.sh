@@ -14,10 +14,10 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OVERLAY="${REPO_ROOT}/rootfs-overlay"
 OSD_BIN="/mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-osd-build/mutara-osd"
 
-if ! command -v kitty >/dev/null 2>&1 || ! command -v picom >/dev/null 2>&1; then
+if ! command -v kitty >/dev/null 2>&1 || ! command -v picom >/dev/null 2>&1 || ! command -v glxinfo >/dev/null 2>&1 || ! command -v xprop >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y --no-install-recommends kitty picom
+  apt-get install -y --no-install-recommends kitty picom x11-utils mesa-utils
 fi
 
 for auto_mask in /etc/xdg/autostart/picom.desktop /etc/xdg/autostart/plank.desktop; do

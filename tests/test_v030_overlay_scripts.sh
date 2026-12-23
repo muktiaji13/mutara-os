@@ -337,6 +337,150 @@ if grep -Fq "waydroid" "${MOCK_LOG}" || grep -Fq "bluetooth" "${MOCK_LOG}"; then
   fail "Switching to daily mode must NEVER auto-start Waydroid or Bluetooth"
 fi
 
+# Review Focus #5 + Compositor Handoff: test_glx_vs_xrender_detection_and_cm_handoff
+GLX_BIN="${SANDBOX}/glx-bin"
+mkdir -p "${GLX_BIN}"
+cp -a "${MOCK_BIN}/." "${GLX_BIN}/"
+for sys_tool in env bash sh dirname basename mkdir cat grep awk sed tr head cmp cp mv rm chmod mktemp nohup sleep seq id cut; do
+  if command -v "${sys_tool}" >/dev/null 2>&1; then
+    ln -sf "$(command -v "${sys_tool}")" "${GLX_BIN}/${sys_tool}"
+  fi
+done
+cat > "${UI_CONF}" <<'EOF'
+visual_style=glass
+switcher_mode=compact
+touchpad_gestures=true
+desktop_layout=mutara_top
+EOF
+
+# Case A0: xdpyinfo has GLX (like Xvfb/QEMU llvmpipe) and glxinfo is NOT installed -> must fail closed to picom-glass-xrender.conf
+cat > "${GLX_BIN}/xdpyinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'number of extensions: 3\n    GLX\n    MIT-SHM\n    XInputExtension\n'
+EOF
+rm -f "${GLX_BIN}/glxinfo"
+chmod +x "${GLX_BIN}/xdpyinfo"
+: > "${MOCK_LOG}"
+PATH="${GLX_BIN}" DISPLAY=":0" \
+  MUTARA_TEST_SANDBOX="1" \
+  MUTARA_DRI_GLOB="/nonexistent/renderD*" \
+  MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+  MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+  MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+  MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+  MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+  MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+  MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
+  MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+  MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+  MUTARA_PICOM_BIN="${GLX_BIN}/mock-picom" \
+  MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+  MUTARA_PLANK_BIN="/nonexistent/plank" \
+  "${PROF_SCRIPT}" sync-ui
+sleep 0.05
+assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+
+# Case A: xdpyinfo reports NO GLX -> must select picom-glass-xrender.conf without MUTARA_PICOM_FORCE_XRENDER
+cat > "${GLX_BIN}/xdpyinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'number of extensions: 2\n    MIT-SHM\n    XInputExtension\n'
+EOF
+rm -f "${GLX_BIN}/glxinfo"
+chmod +x "${GLX_BIN}/xdpyinfo"
+: > "${MOCK_LOG}"
+PATH="${GLX_BIN}:${PATH}" DISPLAY=":0" \
+  MUTARA_TEST_SANDBOX="1" \
+  MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+  MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+  MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+  MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+  MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+  MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+  MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
+  MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+  MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+  MUTARA_PICOM_BIN="${GLX_BIN}/mock-picom" \
+  MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+  MUTARA_PLANK_BIN="/nonexistent/plank" \
+  "${PROF_SCRIPT}" sync-ui
+assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+
+# Case B: xdpyinfo has GLX, glxinfo reports software llvmpipe -> must select picom-glass-xrender.conf
+cat > "${GLX_BIN}/xdpyinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'number of extensions: 3\n    GLX\n    MIT-SHM\n    XInputExtension\n'
+EOF
+cat > "${GLX_BIN}/glxinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'Extended renderer info:\nOpenGL renderer string: llvmpipe (LLVM 15.0.7, 256 bits)\n'
+EOF
+chmod +x "${GLX_BIN}/xdpyinfo" "${GLX_BIN}/glxinfo"
+: > "${MOCK_LOG}"
+PATH="${GLX_BIN}:${PATH}" DISPLAY=":0" \
+  MUTARA_TEST_SANDBOX="1" \
+  MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+  MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+  MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+  MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+  MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+  MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+  MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
+  MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+  MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+  MUTARA_PICOM_BIN="${GLX_BIN}/mock-picom" \
+  MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+  MUTARA_PLANK_BIN="/nonexistent/plank" \
+  "${PROF_SCRIPT}" sync-ui
+assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
+
+# Case C: hardware GPU + _NET_WM_CM_S0 handoff wait -> polls xprop until _NET_WM_CM_S0 clears, then launches picom-glass-glx.conf
+XPROP_CNT_FILE="${SANDBOX}/xprop-cnt"
+printf '0\n' > "${XPROP_CNT_FILE}"
+cat > "${GLX_BIN}/glxinfo" <<'EOF'
+#!/usr/bin/env bash
+printf 'Extended renderer info:\nOpenGL renderer string: Mesa Intel(R) UHD Graphics 600 (GLK 2)\n'
+EOF
+cat > "${GLX_BIN}/xprop" <<EOF
+#!/usr/bin/env bash
+c=\$(cat "${XPROP_CNT_FILE}")
+c=\$((c + 1))
+echo "\${c}" > "${XPROP_CNT_FILE}"
+echo "xprop_poll_\${c}" >> "${MOCK_LOG}"
+if [[ "\${c}" -lt 2 ]]; then
+  echo "_NET_WM_CM_S0(WINDOW): window id # 0x1400003"
+else
+  echo "_NET_WM_CM_S0:  not found."
+fi
+EOF
+chmod +x "${GLX_BIN}/glxinfo" "${GLX_BIN}/xprop"
+: > "${MOCK_LOG}"
+PATH="${GLX_BIN}:${PATH}" DISPLAY=":0" \
+  MUTARA_TEST_SANDBOX="1" \
+  MUTARA_TEST_CM_HANDOFF="1" \
+  MUTARA_ACTIVE_PROFILE_FILE="${ACTIVE_PROF}" \
+  MUTARA_DESKTOP_UI_CONF="${UI_CONF}" \
+  MUTARA_DESIGN_SHARE_DIR="${MOCK_DESIGN}" \
+  MUTARA_GTK3_CONFIG_DIR="${MOCK_GTK3}" \
+  MUTARA_GTK4_CONFIG_DIR="${MOCK_GTK4}" \
+  MUTARA_QT5CT_QSS_DIR="${MOCK_QSS}" \
+  MUTARA_QT5CT_CONF="${MOCK_QT5CT_CONF}" \
+  MUTARA_KITTY_CONFIG_DIR="${MOCK_KITTY_DIR}" \
+  MUTARA_PICOM_CONFIG_DIR="${MOCK_PICOM_DIR}" \
+  MUTARA_PICOM_BIN="${GLX_BIN}/mock-picom" \
+  MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+  MUTARA_PLANK_BIN="/nonexistent/plank" \
+  "${PROF_SCRIPT}" sync-ui
+sleep 0.1
+assert_contains "${MOCK_LOG}" "xprop_poll_1"
+assert_contains "${MOCK_LOG}" "xprop_poll_2"
+assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-glx.conf"
+python3 - "${MOCK_LOG}" <<'PY'
+import sys
+from pathlib import Path
+txt = Path(sys.argv[1]).read_text(encoding="utf-8")
+assert txt.index("xprop_poll_2") < txt.index("picom --config"), txt
+PY
+
 echo "[4/5] Checking mutara-android & mutara-bluetooth wrappers..."
 ANDROID_SCRIPT="${OVERLAY}/usr/local/bin/mutara-android"
 BT_SCRIPT="${OVERLAY}/usr/local/bin/mutara-bluetooth"
@@ -617,6 +761,12 @@ assert_contains "${WHISKER_RC}" 'kitty.desktop'
 
 assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'kitty'
 assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'picom'
+assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'mesa-utils'
+assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" 'x11-utils'
+assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'mesa-utils'
+assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'x11-utils'
+assert_contains "${REPO_ROOT}/tests/test_rootfs_audit.sh" 'mesa-utils'
+assert_contains "${REPO_ROOT}/tests/test_rootfs_audit.sh" 'x11-utils'
 assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'libwebkit2gtk-4.1-0'
 assert_contains "${REPO_ROOT}/scripts/03-build-apps-in-chroot.sh" 'libllvm13'
 assert_contains "${REPO_ROOT}/scripts/05-pack-iso.sh" '1910000000'
