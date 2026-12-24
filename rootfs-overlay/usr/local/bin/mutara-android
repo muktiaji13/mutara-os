@@ -387,7 +387,7 @@ case "${cmd}" in
     sleep 1
     rewrite_waydroid_desktop_launchers
     if [[ -n "${DISPLAY:-}" ]] && command -v notify-send >/dev/null 2>&1; then
-      notify-send "Mutara Android" "Installed $(basename "${apk_path}") — ready in Waydroid & Whisker Menu." 2>/dev/null || true
+      notify-send "Mutara Android" "Installed $(basename "${apk_path}") - ready in Waydroid & Whisker Menu." 2>/dev/null || true
     fi
     ;;
   *)

@@ -258,7 +258,7 @@ async fn ipc_pairing_approval_and_ipc_revocation_work_without_cli_approver_callb
     let srv_task = tokio::spawn(async move { server.serve().await });
     let ipc_task = tokio::spawn(async move { ipc.serve().await });
 
-    // Issue code via IPC (no set_pairing_approver registered — pure daemon IPC flow!)
+    // Issue code via IPC (no set_pairing_approver registered - pure daemon IPC flow!)
     let code = match send_ipc_command(&sock_path, &IpcCommand::IssuePairingCode { ttl_secs: 120 })
         .await
         .unwrap()

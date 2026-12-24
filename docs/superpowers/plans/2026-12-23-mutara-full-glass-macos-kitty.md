@@ -32,7 +32,7 @@
 
 ---
 
-### Task 1: Design System Compiler — `Mutara-Glass` XFWM4, `picom` Configs, `kitty.conf`, `Plank` Themes & Full-Glass CSS
+### Task 1: Design System Compiler - `Mutara-Glass` XFWM4, `picom` Configs, `kitty.conf`, `Plank` Themes & Full-Glass CSS
 
 **Files:**
 - Modify: `design-system/svg_catalog.py`
@@ -109,7 +109,7 @@ git commit -m "feat(design-system): compile Mutara-Glass xfwm4, picom, kitty, Pl
 
 ---
 
-### Task 2: `mutara-osd` — `desktop_layout` Schema, Unprivileged XInput 2.4 Touchpad Swipes & Native `Mutara Launchpad`
+### Task 2: `mutara-osd` - `desktop_layout` Schema, Unprivileged XInput 2.4 Touchpad Swipes & Native `Mutara Launchpad`
 
 **Files:**
 - Modify: `apps/mutara-osd/src/config_ui.h`
@@ -199,7 +199,7 @@ git commit -m "feat(osd): add XInput 2.4 touchpad swipe grab, desktop_layout con
 
 ---
 
-### Task 3: `Mutara Control Center`, `Mutara App Center` & `mutara-sysadmin-helper` — Downloadable `macos-glass` Theme Pack & Layout Switcher
+### Task 3: `Mutara Control Center`, `Mutara App Center` & `mutara-sysadmin-helper` - Downloadable `macos-glass` Theme Pack & Layout Switcher
 
 **Files:**
 - Modify: `apps/mutara-control-center/crates/mutara-tuner/src/sysadmin.rs`
@@ -302,7 +302,7 @@ git commit -m "feat(control-center): add Polkit macos-glass theme pack installer
     - GTK3/GTK4 `mutara-glass-active.css`, `qt5ct.conf` QSS, and `~/.config/kitty/mutara-glass-active.conf` (`background_opacity 0.74` in Glass, `1.0` in Solid/RAM Saver + `pkill -USR1 -u "$(id -u)" -x kitty`)
     - `picom` lifecycle (`xfwm4` `/general/use_compositing = false` + `/general/theme = Mutara-Glass` + `picom` with GLX/XRender config when `eff_style == glass`; `pkill -u "$(id -u)" -x picom` + `/general/theme = Mutara-Dark` + `use_compositing` only for `live_preview` when `eff_style == solid`)
     - Panel & Dock switching (`xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r` before `-n -a -t double ...` with `0.58` alpha in Glass / `1.0` in Solid; `mutara_top` = `32px` panel with `[1,2,3,4,5,6,7,8,9,10]` and `plank` stopped; `macos_dock` when `plank` exists = `28px` status bar with `[11,4,5,6,7,8,9,10]` omitting `tasklist`, seeded `~/.config/plank/dock1/launchers/*.dockitem`, `dconf` `/net/launchpad/plank/docks/dock1/` theme `Mutara-MacGlass`/`Mutara-MacSolid`, and `plank` running; falls back to `mutara_top` if `plank` is missing!)
-  - `kitty` as sole default terminal across shortcuts (`<Super>Return`, `<Primary><Alt>t`), `<Alt>F1` -> `mutara-osd --app-menu`, `helpers.rc` (`TerminalEmulator=kitty` + `custom-TerminalEmulator.desktop` not needed when `kitty` or custom helper is registered cleanly — include `~/.local/share/xfce4/helpers/kitty.desktop` / `/usr/share/xfce4/helpers/kitty.desktop` so `exo-open --launch TerminalEmulator` works 100% natively in XFCE 4.16!), `kdeglobals` (`TerminalApplication=kitty`, `TerminalService=kitty.desktop`), Whisker favorites, chroot scripts, and rootfs audit
+  - `kitty` as sole default terminal across shortcuts (`<Super>Return`, `<Primary><Alt>t`), `<Alt>F1` -> `mutara-osd --app-menu`, `helpers.rc` (`TerminalEmulator=kitty` + `custom-TerminalEmulator.desktop` not needed when `kitty` or custom helper is registered cleanly - include `~/.local/share/xfce4/helpers/kitty.desktop` / `/usr/share/xfce4/helpers/kitty.desktop` so `exo-open --launch TerminalEmulator` works 100% natively in XFCE 4.16!), `kdeglobals` (`TerminalApplication=kitty`, `TerminalService=kitty.desktop`), Whisker favorites, chroot scripts, and rootfs audit
   - Sub-`2.00 GiB` ISO pipeline (`02`, `03` purging `xfce4-terminal`, `libwebkit2gtk-*`, `libjavascriptcoregtk-*`, `libqt5webkit5`, `libllvm13`, `libicu-dev`, `mythes-*`, `libpinyin-data`, `ibus-data`; `05-pack-iso.sh` XZ `-b 1M -Xbcj x86` trigger lowered to `1,910,000,000` bytes; `test_iso_verify.sh` default `MAX_BYTES=2136997888`).
 
 - [ ] **Step 1: Add failing tests in `tests/test_v030_overlay_scripts.sh`**

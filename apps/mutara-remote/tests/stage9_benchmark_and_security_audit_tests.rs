@@ -329,7 +329,7 @@ async fn empirical_celeron_n4020_runtime_resource_and_latency_benchmarks() {
     drop(shell);
     tokio::time::sleep(Duration::from_millis(80)).await;
 
-    // Regime C: Desktop Mode (Static Screen — DirtyTiles)
+    // Regime C: Desktop Mode (Static Screen - DirtyTiles)
     let mut dt_stream = sess
         .open_desktop_stream(CodecKind::DirtyTiles, 20, 100)
         .await
@@ -347,7 +347,7 @@ async fn empirical_celeron_n4020_runtime_resource_and_latency_benchmarks() {
     let static_m1 = sample_proc_metrics(pid);
     let static_cpu = cpu_percent_delta(static_m0, static_m1, static_t0.elapsed());
 
-    // Regime D: Desktop Mode (Active Motion — DirtyTiles & OpenH264)
+    // Regime D: Desktop Mode (Active Motion - DirtyTiles & OpenH264)
     let motion_t0 = Instant::now();
     let motion_m0 = sample_proc_metrics(pid);
     let mut received_updates = 0usize;

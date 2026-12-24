@@ -266,13 +266,13 @@ impl SettingsPage {
         env_hdr.add_css_class("inspector-section-label");
         env_hdr.set_hexpand(true);
         env_hdr.set_halign(gtk4::Align::Start);
-        let theme_active_badge = StatusBadge::new(BadgeTone::Info, true, "Mutara Dark — Slate");
+        let theme_active_badge = StatusBadge::new(BadgeTone::Info, true, "Mutara Dark - Slate");
         env_top.append(&env_hdr);
         env_top.append(theme_active_badge.widget());
         env_card.append(&env_top);
 
         let token_desc =
-            gtk4::Label::new(Some("Theme: Mutara Dark (Slate) — Centralized tokens.css"));
+            gtk4::Label::new(Some("Theme: Mutara Dark (Slate) - Centralized tokens.css"));
         token_desc.add_css_class("mono-xs-muted");
         token_desc.set_halign(gtk4::Align::Start);
         token_desc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
@@ -280,7 +280,7 @@ impl SettingsPage {
 
         let init_mode = read_persisted_os_mode();
         let init_env_status = format!(
-            "Active OS Mode: {} — {}",
+            "Active OS Mode: {} - {}",
             init_mode.label(),
             init_mode.summary()
         );
@@ -547,7 +547,7 @@ impl SettingsPage {
         }
         self.inner
             .theme_active_badge
-            .set_state(BadgeTone::Info, "Mutara Dark — Slate");
+            .set_state(BadgeTone::Info, "Mutara Dark - Slate");
     }
 
     pub fn set_dashboard_interval_for_test(&self, secs: u32) {
@@ -578,7 +578,7 @@ impl SettingsPage {
 
     pub fn refresh_active_mode_summary(&self) {
         let mode = read_persisted_os_mode();
-        let txt = format!("Active OS Mode: {} — {}", mode.label(), mode.summary());
+        let txt = format!("Active OS Mode: {} - {}", mode.label(), mode.summary());
         {
             let mut st = self.inner.state.borrow_mut();
             st.env_status_txt = txt;
@@ -648,7 +648,7 @@ fn mark_draft_changed(st: &mut MutableSettingsState) {
         st.status_tone = BadgeTone::Info;
         st.status_badge_txt = "Unsaved".to_string();
         st.status_msg_txt =
-            "Unsaved changes — click Save & Apply to apply intervals and persist to disk."
+            "Unsaved changes - click Save & Apply to apply intervals and persist to disk."
                 .to_string();
     } else if st.preserve_existing_on_next_save || !st.startup_warnings.is_empty() {
         st.status_tone = BadgeTone::Warning;
@@ -820,7 +820,7 @@ fn refresh_settings_ui(inner: &SettingsInner) {
             msg.push_str(&format!(" (+{} more)", warnings.len() - 2));
         }
         if preserve_bak {
-            msg.push_str(" — Saving preserves the previous file as settings.conf.bak.");
+            msg.push_str(" - Saving preserves the previous file as settings.conf.bak.");
         }
         inner.notice_lbl.set_text(&msg);
         inner.notice_box.set_visible(true);
@@ -836,7 +836,7 @@ fn refresh_settings_ui(inner: &SettingsInner) {
 
     inner
         .theme_active_badge
-        .set_state(BadgeTone::Info, "Mutara Dark — Slate");
+        .set_state(BadgeTone::Info, "Mutara Dark - Slate");
     inner.env_status_lbl.set_text(&env_txt);
     inner
         .env_status_lbl

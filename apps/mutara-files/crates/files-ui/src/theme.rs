@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Mutara File Manager (`mutara-files`) — Centralized Mutara Design System GTK4 Integration.
+// Mutara File Manager (`mutara-files`) - Centralized Mutara Design System GTK4 Integration.
 // Loads canonical color tokens from `/usr/share/mutara/design-system/tokens.css` (zero per-app ad-hoc hexes).
 
 use files_core::config::ThemePreference;

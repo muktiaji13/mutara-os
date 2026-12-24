@@ -88,6 +88,360 @@ pub struct EffectiveDesktopUi {
 pub const DEFAULT_GLASS_GTK4_CSS_PATH: &str =
     "/usr/share/mutara/design-system/mutara-glass-gtk4.css";
 
+pub const BUNDLED_MUTARA_PROFILE_SH: &str = include_str!("../packaging/ota-desktop/mutara-profile");
+
+pub const BUNDLED_MUTARA_NOTIFY_GLASS_CSS: &str = r#"/* MutaraOS OS Notification Theme (Frosted Glass) */
+window#XfceNotifyWindow,
+window#XfceNotifyWindow.background,
+window#XfceNotifyWindow.xfce4-notifyd,
+#XfceNotifyWindow,
+#XfceNotifyWindow.xfce4-notifyd {
+  background-color: rgba(24, 36, 58, 0.34);
+  background-image: linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44));
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.34);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+#XfceNotifyWindow:hover {
+  background-color: rgba(30, 44, 70, 0.42);
+  border-color: rgba(241, 245, 249, 0.48);
+}
+
+#XfceNotifyWindow label,
+#XfceNotifyWindow image {
+  color: #F1F5F9;
+}
+
+#XfceNotifyWindow label#summary {
+  color: #F8FAFC;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+#XfceNotifyWindow label#body {
+  color: #CBD5E1;
+  font-size: 12px;
+}
+
+#XfceNotifyWindow button {
+  background-image: none;
+  background-color: rgba(241, 245, 249, 0.12);
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.28);
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 2px 12px;
+  box-shadow: none;
+}
+
+#XfceNotifyWindow button:hover {
+  background-color: rgba(59, 130, 246, 0.38);
+  border-color: rgba(147, 197, 253, 0.56);
+  color: #FFFFFF;
+}
+
+#XfceNotifyWindow progressbar {
+  min-height: 6px;
+  border-radius: 4px;
+}
+
+#XfceNotifyWindow progressbar trough {
+  background-image: none;
+  background-color: rgba(15, 23, 42, 0.46);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  border-radius: 4px;
+  min-height: 6px;
+}
+
+#XfceNotifyWindow progressbar progress {
+  background-image: none;
+  background-color: #3B82F6;
+  border: none;
+  border-radius: 4px;
+  min-height: 6px;
+}
+"#;
+
+pub const BUNDLED_MUTARA_NOTIFY_DARK_CSS: &str = r#"/* MutaraOS OS Notification Theme (Solid Slate) */
+window#XfceNotifyWindow,
+window#XfceNotifyWindow.background,
+window#XfceNotifyWindow.xfce4-notifyd,
+#XfceNotifyWindow,
+#XfceNotifyWindow.xfce4-notifyd {
+  background-image: none;
+  background-color: #111827;
+  color: #F1F5F9;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: none;
+}
+
+#XfceNotifyWindow:hover {
+  background-color: #182235;
+  border-color: #3B82F6;
+}
+
+#XfceNotifyWindow label,
+#XfceNotifyWindow image {
+  color: #F1F5F9;
+}
+
+#XfceNotifyWindow label#summary {
+  color: #F8FAFC;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+#XfceNotifyWindow label#body {
+  color: #94A3B8;
+  font-size: 12px;
+}
+
+#XfceNotifyWindow button {
+  background-image: none;
+  background-color: #182235;
+  color: #F1F5F9;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  min-height: 28px;
+  padding: 2px 12px;
+  box-shadow: none;
+}
+
+#XfceNotifyWindow button:hover {
+  background-color: #2563EB;
+  border-color: #3B82F6;
+  color: #F8FAFC;
+}
+
+#XfceNotifyWindow progressbar {
+  min-height: 6px;
+  border-radius: 4px;
+}
+
+#XfceNotifyWindow progressbar trough {
+  background-image: none;
+  background-color: #0B0F19;
+  border: 1px solid #1E293B;
+  border-radius: 4px;
+  min-height: 6px;
+}
+
+#XfceNotifyWindow progressbar progress {
+  background-image: none;
+  background-color: #3B82F6;
+  border: none;
+  border-radius: 4px;
+  min-height: 6px;
+}
+"#;
+
+pub const BUNDLED_MUTARA_GLASS_GTK3_CSS: &str = r#"/* MutaraOS Optional Frosted Glass Overlay (GTK3 / XFCE Shells) */
+.xfce4-panel,
+.xfce4-panel.background {
+  background-color: rgba(24, 36, 58, 0.34);
+  background-image: linear-gradient(180deg, rgba(71, 98, 138, 0.44), rgba(15, 23, 42, 0.30));
+  border-bottom: 1px solid rgba(226, 232, 240, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.xfce4-panel button:hover {
+  background-color: rgba(241, 245, 249, 0.12);
+  border-color: rgba(226, 232, 240, 0.22);
+}
+
+.xfce4-panel menu,
+window.popup menu,
+menu,
+.menu,
+.context-menu,
+.csd menu,
+popover,
+popover.background {
+  background-color: rgba(17, 24, 39, 0.66);
+  border: 1px solid rgba(226, 232, 240, 0.26);
+  border-radius: 10px;
+}
+
+#whiskermenu-window,
+#whiskermenu-window.background {
+  background-color: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(226, 232, 240, 0.28);
+  border-radius: 12px;
+}
+
+#whiskermenu-window scrolledwindow,
+#whiskermenu-window treeview,
+#whiskermenu-window iconview,
+#whiskermenu-window entry {
+  background-color: rgba(24, 34, 53, 0.46);
+}
+
+/* MutaraOS OS Notification Theme (Frosted Glass) */
+window#XfceNotifyWindow,
+window#XfceNotifyWindow.background,
+window#XfceNotifyWindow.xfce4-notifyd,
+#XfceNotifyWindow,
+#XfceNotifyWindow.xfce4-notifyd {
+  background-color: rgba(24, 36, 58, 0.34);
+  background-image: linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44));
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.34);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+#XfceNotifyWindow:hover {
+  background-color: rgba(30, 44, 70, 0.42);
+  border-color: rgba(241, 245, 249, 0.48);
+}
+
+#XfceNotifyWindow label,
+#XfceNotifyWindow image {
+  color: #F1F5F9;
+}
+
+#XfceNotifyWindow label#summary {
+  color: #F8FAFC;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+#XfceNotifyWindow label#body {
+  color: #CBD5E1;
+  font-size: 12px;
+}
+
+#XfceNotifyWindow button {
+  background-image: none;
+  background-color: rgba(241, 245, 249, 0.12);
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.28);
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 2px 12px;
+  box-shadow: none;
+}
+
+#XfceNotifyWindow button:hover {
+  background-color: rgba(59, 130, 246, 0.38);
+  border-color: rgba(147, 197, 253, 0.56);
+  color: #FFFFFF;
+}
+
+#XfceNotifyWindow progressbar {
+  min-height: 6px;
+  border-radius: 4px;
+}
+
+#XfceNotifyWindow progressbar trough {
+  background-image: none;
+  background-color: rgba(15, 23, 42, 0.46);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  border-radius: 4px;
+  min-height: 6px;
+}
+
+#XfceNotifyWindow progressbar progress {
+  background-image: none;
+  background-color: #3B82F6;
+  border: none;
+  border-radius: 4px;
+  min-height: 6px;
+}
+"#;
+
+pub const BUNDLED_PICOM_GLASS_GLX_CONF: &str = r#"# MutaraOS Frosted Glass Compositor Profile (GLX + Dual-Kawase Blur + 12px Rounded Borders)
+backend = "glx";
+vsync = true;
+glx-no-stencil = true;
+glx-no-rebind-pixmap = true;
+use-damage = true;
+
+corner-radius = 12;
+round-borders = 1;
+frame-opacity = 0.74;
+
+rounded-corners-exclude = [
+  "window_type = 'dock' && class_g != 'Mutara-dock'",
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_NET_WM_STATE@:32a *= '_NET_WM_STATE_FULLSCREEN'"
+];
+
+blur: {
+  method = "dual_kawase";
+  strength = 8;
+  background = true;
+  background-frame = true;
+  background-fixed = true;
+};
+
+blur-background-exclude = [
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Xfce4-screenshooter'",
+  "class_g = 'Mutara-osd'"
+];
+
+shadow = true;
+shadow-radius = 16;
+shadow-opacity = 0.28;
+shadow-offset-x = -14;
+shadow-offset-y = -10;
+shadow-exclude = [
+  "window_type = 'dock'",
+  "window_type = 'desktop'",
+  "window_type = 'notification'",
+  "class_g = 'Xfce4-notifyd'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_GTK_FRAME_EXTENTS@:c"
+];
+
+fading = false;
+detect-rounded-corners = true;
+detect-client-opacity = true;
+detect-transient = true;
+wintypes: {
+  tooltip = { fade = false; shadow = false; opacity = 0.94; focus = true; full-shadow = false; };
+  notification = { fade = false; shadow = false; opacity = 1.0; };
+  dock = { shadow = false; clip-shadow-above = true; };
+  dnd = { shadow = false; };
+  popup_menu = { opacity = 1.0; shadow = true; };
+  dropdown_menu = { opacity = 1.0; shadow = true; };
+};
+"#;
+
+pub const BUNDLED_PICOM_GLASS_XRENDER_CONF: &str = r#"# MutaraOS Frosted Glass Compositor Profile (Safe XRender Software Fallback)
+backend = "xrender";
+vsync = false;
+use-damage = true;
+
+corner-radius = 12;
+frame-opacity = 0.82;
+
+rounded-corners-exclude = [
+  "window_type = 'dock' && class_g != 'Mutara-dock'",
+  "window_type = 'desktop'",
+  "class_g = 'Plank'",
+  "class_g = 'Mutara-osd'",
+  "_NET_WM_STATE@:32a *= '_NET_WM_STATE_FULLSCREEN'"
+];
+
+shadow = false;
+fading = false;
+detect-rounded-corners = true;
+detect-client-opacity = true;
+detect-transient = true;
+"#;
+
 pub const FALLBACK_MUTARA_GLASS_GTK4_CSS: &str = r#"/* MutaraOS Optional Frosted Glass Overlay (GTK4 Native Shells) */
 window.mutara-window,
 window.mutara-appcenter-window {
@@ -461,6 +815,196 @@ pub fn resolve_glass_gtk4_css_source() -> String {
     FALLBACK_MUTARA_GLASS_GTK4_CSS.to_string()
 }
 
+fn write_regular_atomic_nofollow_mode(
+    path: &Path,
+    contents: &str,
+    mode: u32,
+) -> Result<(), String> {
+    static OTA_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "Refusing to overwrite symlinked theme asset '{}'",
+                path.display()
+            ));
+        }
+    }
+    let Some(parent) = path.parent() else {
+        return Err("Invalid theme asset path without parent directory".to_string());
+    };
+    let mut cur = PathBuf::new();
+    for comp in parent.components() {
+        cur.push(comp);
+        if let Ok(cmeta) = fs::symlink_metadata(&cur) {
+            if cmeta.file_type().is_symlink() {
+                return Err(format!(
+                    "Refusing to traverse symlinked theme directory '{}'",
+                    cur.display()
+                ));
+            }
+        }
+    }
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("Failed creating theme dir '{}': {e}", parent.display()))?;
+    if let Ok(pmeta) = fs::symlink_metadata(parent) {
+        if pmeta.file_type().is_symlink() {
+            return Err(format!(
+                "Refusing to write into symlinked theme directory '{}'",
+                parent.display()
+            ));
+        }
+    }
+
+    if let Some(existing) = open_regular_nofollow_limited(path, 256 * 1024) {
+        let mode_ok = fs::symlink_metadata(path)
+            .map(|m| (m.permissions().mode() & 0o777) == mode)
+            .unwrap_or(false);
+        if existing == contents && mode_ok {
+            return Ok(());
+        }
+    }
+
+    let pid = std::process::id();
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("asset");
+    let mut tmp_path = None;
+    let mut file = None;
+    for _ in 0..8 {
+        let seq = OTA_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{fname}.tmp.{pid}.{seq}"));
+        match fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&candidate)
+        {
+            Ok(f) => {
+                tmp_path = Some(candidate);
+                file = Some(f);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Failed opening temp theme asset: {e}")),
+        }
+    }
+    let (Some(tmp_path), Some(mut file)) = (tmp_path, file) else {
+        return Err("Exhausted temp file names syncing theme asset".to_string());
+    };
+
+    if let Err(e) = (|| -> Result<(), String> {
+        file.write_all(contents.as_bytes())
+            .map_err(|e| format!("Failed writing temp theme asset: {e}"))?;
+        let _ = file.set_permissions(fs::Permissions::from_mode(mode));
+        file.sync_all()
+            .map_err(|e| format!("Failed syncing temp theme asset: {e}"))?;
+        Ok(())
+    })() {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    drop(file);
+
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed persisting theme asset atomically: {e}"));
+    }
+    Ok(())
+}
+
+fn write_regular_atomic_nofollow(path: &Path, contents: &str) -> Result<(), String> {
+    write_regular_atomic_nofollow_mode(path, contents, 0o644)
+}
+
+pub fn sync_user_desktop_theme_assets_to(
+    design_dir: &Path,
+    themes_dir: &Path,
+    mutara_cfg_dir: &Path,
+) -> Result<(), String> {
+    write_regular_atomic_nofollow(
+        &design_dir.join("mutara-glass-gtk3.css"),
+        BUNDLED_MUTARA_GLASS_GTK3_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &design_dir.join("mutara-glass-gtk4.css"),
+        FALLBACK_MUTARA_GLASS_GTK4_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &design_dir.join("mutara-notify-glass.css"),
+        BUNDLED_MUTARA_NOTIFY_GLASS_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &design_dir.join("mutara-notify-dark.css"),
+        BUNDLED_MUTARA_NOTIFY_DARK_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &themes_dir
+            .join("Mutara-Glass")
+            .join("xfce-notify-4.0")
+            .join("gtk.css"),
+        BUNDLED_MUTARA_NOTIFY_GLASS_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &themes_dir
+            .join("Mutara-Dark")
+            .join("xfce-notify-4.0")
+            .join("gtk.css"),
+        BUNDLED_MUTARA_NOTIFY_DARK_CSS,
+    )?;
+    write_regular_atomic_nofollow(
+        &mutara_cfg_dir.join("picom-glass-glx.conf"),
+        BUNDLED_PICOM_GLASS_GLX_CONF,
+    )?;
+    write_regular_atomic_nofollow(
+        &mutara_cfg_dir.join("picom-glass-xrender.conf"),
+        BUNDLED_PICOM_GLASS_XRENDER_CONF,
+    )?;
+    Ok(())
+}
+
+pub fn sync_user_desktop_theme_assets() -> Result<(), String> {
+    if std::env::var("MUTARA_SKIP_AUTO_THEME_SYNC")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+        || std::env::var_os("MUTARA_OSD_BIN").is_some()
+        || std::env::var_os("MUTARA_DESKTOP_UI_CONF").is_some()
+    {
+        return Ok(());
+    }
+    let home_dir = std::env::var_os("HOME").and_then(|h| {
+        let s = h.to_string_lossy().trim().to_string();
+        if s.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(s))
+        }
+    });
+    let data_base = if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        let s = xdg.to_string_lossy().trim().to_string();
+        if !s.is_empty() {
+            Some(PathBuf::from(s))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+    .or_else(|| home_dir.as_ref().map(|h| h.join(".local").join("share")));
+
+    let Some(data_base) = data_base else {
+        return Ok(());
+    };
+    let design_dir = data_base.join("mutara").join("design-system");
+    let themes_dir = data_base.join("themes");
+    let mutara_cfg_dir = resolve_xdg_config_mutara_dir();
+    sync_user_desktop_theme_assets_to(&design_dir, &themes_dir, &mutara_cfg_dir)?;
+    if let Some(h) = home_dir {
+        let user_prof = h.join(".local").join("bin").join("mutara-profile");
+        let _ = write_regular_atomic_nofollow_mode(&user_prof, BUNDLED_MUTARA_PROFILE_SH, 0o755);
+    }
+    Ok(())
+}
+
 fn resolve_mutara_osd_binary(override_bin: Option<&Path>) -> PathBuf {
     if let Some(p) = override_bin {
         return p.to_path_buf();
@@ -506,6 +1050,9 @@ fn apply_worker_hub() -> &'static (Mutex<ApplyWorkerState>, Condvar) {
 }
 
 pub fn trigger_apply_desktop_style_async(override_bin: Option<&Path>) {
+    let allow_fallback_profile = override_bin.is_none()
+        && std::env::var_os("MUTARA_OSD_BIN").is_none()
+        && std::env::var_os("MUTARA_DESKTOP_UI_CONF").is_none();
     let bin = resolve_mutara_osd_binary(override_bin);
     let (lock, cvar) = apply_worker_hub();
     let Ok(mut st) = lock.lock() else {
@@ -534,9 +1081,20 @@ pub fn trigger_apply_desktop_style_async(override_bin: Option<&Path>) {
                         return;
                     }
                 };
-                let _ = Command::new(&next_bin)
+                if allow_fallback_profile {
+                    let _ = sync_user_desktop_theme_assets();
+                }
+                let osd_ok = Command::new(&next_bin)
                     .arg("--apply-desktop-style")
-                    .status();
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if allow_fallback_profile && !osd_ok {
+                    let prof = Path::new("/usr/local/bin/mutara-profile");
+                    if prof.is_file() {
+                        let _ = Command::new(prof).arg("sync-ui").status();
+                    }
+                }
             }
         });
     if spawn_res.is_err() {
@@ -609,6 +1167,62 @@ mod tests {
         assert_eq!(eff_rs.switcher_mode, SwitcherMode::Compact);
         assert!(!eff_rs.needs_compositing);
         assert!(eff_rs.ram_saver_active);
+
+        let _ = fs::remove_dir_all(&sb);
+    }
+
+    #[test]
+    fn ota_user_desktop_theme_sync_materializes_frosted_glass_notifyd_and_picom_assets() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let sb = std::env::temp_dir().join(format!("mutara-ota-theme-{nanos}"));
+        let design_dir = sb.join("share/mutara/design-system");
+        let themes_dir = sb.join("share/themes");
+        let mutara_cfg_dir = sb.join("config/mutara");
+
+        sync_user_desktop_theme_assets_to(&design_dir, &themes_dir, &mutara_cfg_dir)
+            .expect("OTA theme asset sync should succeed");
+
+        let glass_notify =
+            fs::read_to_string(themes_dir.join("Mutara-Glass/xfce-notify-4.0/gtk.css"))
+                .expect("Mutara-Glass notifyd CSS written");
+        assert!(glass_notify.contains("window#XfceNotifyWindow"));
+        assert!(glass_notify.contains("#XfceNotifyWindow.xfce4-notifyd"));
+        assert!(glass_notify.contains(
+            "linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44))"
+        ));
+
+        let dark_notify =
+            fs::read_to_string(themes_dir.join("Mutara-Dark/xfce-notify-4.0/gtk.css"))
+                .expect("Mutara-Dark notifyd CSS written");
+        assert!(dark_notify.contains("background-color: #111827;"));
+
+        let glass_gtk3 = fs::read_to_string(design_dir.join("mutara-glass-gtk3.css"))
+            .expect("mutara-glass-gtk3.css written");
+        assert!(glass_gtk3.contains("#XfceNotifyWindow.xfce4-notifyd"));
+        assert!(design_dir.join("mutara-glass-gtk4.css").is_file());
+        assert!(design_dir.join("mutara-notify-glass.css").is_file());
+        assert!(design_dir.join("mutara-notify-dark.css").is_file());
+
+        let picom_glx = fs::read_to_string(mutara_cfg_dir.join("picom-glass-glx.conf"))
+            .expect("picom-glass-glx.conf written");
+        assert!(
+            picom_glx.contains("notification = { fade = false; shadow = false; opacity = 1.0; };")
+        );
+        assert!(picom_glx.contains("strength = 8;"));
+
+        // Symlink guard: must refuse overwriting a symlinked destination file
+        let victim = sb.join("victim.txt");
+        fs::write(&victim, "DO_NOT_TOUCH").unwrap();
+        let target_css = themes_dir.join("Mutara-Glass/xfce-notify-4.0/gtk.css");
+        fs::remove_file(&target_css).unwrap();
+        symlink(&victim, &target_css).unwrap();
+        assert!(
+            sync_user_desktop_theme_assets_to(&design_dir, &themes_dir, &mutara_cfg_dir).is_err()
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "DO_NOT_TOUCH");
 
         let _ = fs::remove_dir_all(&sb);
     }

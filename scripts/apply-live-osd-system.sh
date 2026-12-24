@@ -47,7 +47,7 @@ install -D -m 0644 "${OVERLAY}/etc/udev/rules.d/70-mutara-touchpad-gesture.rules
 DESIGN_TMP="/mnt/hdd/home/mukti/.cache/mutara-build/tmp/design-live-sync"
 rm -rf "${DESIGN_TMP}"
 python3 "${REPO_ROOT}/design-system/build-tokens.py" --out-dir "${DESIGN_TMP}" >/dev/null
-for css_file in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gtk4.css; do
+for css_file in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gtk4.css mutara-notify-dark.css mutara-notify-glass.css; do
   install -D -m 0644 "${DESIGN_TMP}/usr/share/mutara/design-system/${css_file}" \
     "/usr/share/mutara/design-system/${css_file}"
 done
@@ -145,7 +145,7 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" ]]; then
         /usr/local/bin/mutara-profile "${USER_HOME}/.local/bin/mutara-profile"
     fi
     if [[ -d "${USER_HOME}/.local/share/mutara/design-system" ]]; then
-      for css_f in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gtk4.css; do
+      for css_f in tokens.css mutara-gtk4.css mutara-glass-gtk3.css mutara-glass-gtk4.css mutara-notify-dark.css mutara-notify-glass.css; do
         install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
           "/usr/share/mutara/design-system/${css_f}" "${USER_HOME}/.local/share/mutara/design-system/${css_f}"
       done

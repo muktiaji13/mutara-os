@@ -6,11 +6,11 @@ use mutara_pterodactyl::ui::{build_ui, load_and_validate_css};
 fn print_cli_status() {
     let snap = collect_live_snapshot();
     println!(
-        "Mutara Pterodactyl Local Stack — Total RAM: {}",
+        "Mutara Pterodactyl Local Stack - Total RAM: {}",
         format_megabytes(snap.total_ram_bytes())
     );
     println!(
-        "\nPterodactyl Panel [{}] ({}) — http://localhost:8000",
+        "\nPterodactyl Panel [{}] ({}) - http://localhost:8000",
         if snap.panel_online { "ONLINE" } else { "STOPPED" },
         format_megabytes(snap.panel_ram_bytes)
     );
@@ -24,7 +24,7 @@ fn print_cli_status() {
     }
 
     println!(
-        "\nWings & Docker Node [{}] ({}) — localhost:8080",
+        "\nWings & Docker Node [{}] ({}) - localhost:8080",
         if snap.wings_online { "ONLINE" } else { "STOPPED" },
         format_megabytes(snap.wings_ram_bytes)
     );

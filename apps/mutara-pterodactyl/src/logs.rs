@@ -70,7 +70,7 @@ pub fn read_diagnostic_log(tab: LogTab) -> String {
                 ));
             } else {
                 sections.push(
-                    "=== Laravel Application Log ===\n(No laravel-*.log generated yet — Panel is clean.)"
+                    "=== Laravel Application Log ===\n(No laravel-*.log generated yet - Panel is clean.)"
                         .to_string(),
                 );
             }

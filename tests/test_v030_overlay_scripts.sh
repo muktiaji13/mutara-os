@@ -143,10 +143,13 @@ MOCK_QT5CT_CONF="${SANDBOX}/qt5ct/qt5ct.conf"
 MOCK_KITTY_DIR="${SANDBOX}/kitty"
 MOCK_PICOM_DIR="${SANDBOX}/xdg-mutara"
 MOCK_PLANK_CFG="${SANDBOX}/plank-cfg"
+MOCK_USER_THEMES="${SANDBOX}/user-themes"
 UI_CONF="${SANDBOX}/desktop-ui.conf"
-mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}" "${MOCK_QSS}" "${MOCK_KITTY_DIR}" "${MOCK_PICOM_DIR}" "${MOCK_PLANK_CFG}"
+mkdir -p "${MOCK_DESIGN}" "${MOCK_GTK3}" "${MOCK_GTK4}" "${MOCK_QSS}" "${MOCK_KITTY_DIR}" "${MOCK_PICOM_DIR}" "${MOCK_PLANK_CFG}" "${MOCK_USER_THEMES}"
 printf '/* GTK3 Glass */\n.xfce4-panel { background-color: rgba(11, 15, 25, 0.58); }\n' > "${MOCK_DESIGN}/mutara-glass-gtk3.css"
 printf '/* GTK4 Glass */\nwindow.mutara-window { background-color: transparent; }\n' > "${MOCK_DESIGN}/mutara-glass-gtk4.css"
+printf '/* Notify Dark */\n#XfceNotifyWindow { background-color: #111827; }\n' > "${MOCK_DESIGN}/mutara-notify-dark.css"
+printf '/* Notify Glass */\n#XfceNotifyWindow { background-color: rgba(24, 36, 58, 0.34); }\n' > "${MOCK_DESIGN}/mutara-notify-glass.css"
 printf '/* Qt5 Solid */\n' > "${MOCK_QSS}/mutara-slate-dark.qss"
 printf '/* Qt5 Glass */\n' > "${MOCK_QSS}/mutara-glass-dark.qss"
 printf 'backend = "glx";\n' > "${MOCK_PICOM_DIR}/picom-glass-glx.conf"
@@ -193,6 +196,7 @@ run_prof() {
     MUTARA_PICOM_BIN="${MOCK_BIN}/mock-picom" \
     MUTARA_PICOM_FORCE_XRENDER="1" \
     MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
+    MUTARA_USER_THEMES_DIR="${MOCK_USER_THEMES}" \
     MUTARA_PLANK_BIN="${MOCK_PLANK_OVERRIDE:-/nonexistent/plank}" \
     "${PROF_SCRIPT}" "$@"
 }
@@ -203,7 +207,11 @@ run_prof apply daily --user-only
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/scroll_workspaces -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity -s 1.0"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 1"
+assert_file "${MOCK_USER_THEMES}/Mutara-Dark/xfce-notify-4.0/gtk.css"
+assert_file "${MOCK_USER_THEMES}/Mutara-Glass/xfce-notify-4.0/gtk.css"
 assert_contains "${MOCK_KITTY_DIR}/mutara-glass-active.conf" "background_opacity 1.0"
 ! grep -Fq ".xfce4-panel" "${MOCK_GTK3}/mutara-glass-active.css" || fail "Solid mode must keep gtk3 glass empty"
 ! grep -Fq "window.mutara-window" "${MOCK_GTK4}/mutara-glass-active.css" || fail "Solid mode must keep gtk4 glass empty"
@@ -220,6 +228,11 @@ run_prof sync-ui
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/scroll_workspaces -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Glass"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /theme -s Mutara-Glass"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity -s 1.0"
+if grep -Fq "/initial-opacity -s 0.88" "${MOCK_LOG}"; then
+  fail "Glass notifications must keep initial-opacity=1.0 so text stays crisp over RGBA frosted glass"
+fi
 assert_contains "${MOCK_LOG}" "picom --config ${MOCK_PICOM_DIR}/picom-glass-xrender.conf"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -s 0"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-panel -p /panels/panel-1/background-rgba -r"
@@ -294,6 +307,8 @@ run_prof apply ram-saver --user-only
 [[ "$(cat "${ACTIVE_PROF}")" == "ram-saver" ]] || fail "Expected active-profile=ram-saver"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/use_compositing -s false"
 assert_contains "${MOCK_LOG}" "xfconf-query -c xfwm4 -p /general/theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /theme -s Mutara-Dark"
+assert_contains "${MOCK_LOG}" "xfconf-query -c xfce4-notifyd -p /initial-opacity -s 1.0"
 assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/theme 'Mutara-MacSolid'"
 assert_contains "${MOCK_LOG}" "dconf write /net/launchpad/plank/docks/dock1/zoom-enabled false"
 assert_contains "${MOCK_LOG}" "waydroid session stop"

@@ -1,4 +1,4 @@
-# MutaraOS On-Demand Windows (`.exe`) Native Wine Subsystem — Short Design
+# MutaraOS On-Demand Windows (`.exe`) Native Wine Subsystem - Short Design
 
 ## Intent & Why
 Add lightweight, on-demand Windows `.exe` execution support to **MutaraOS** and live-update **Mutara Control Center** on the user's running laptop so Windows desktop utilities and `.exe` installers/apps run smoothly on low-power hardware (Intel Celeron N4020, 8 GB RAM) with **`0 MB` pre-installed bloat** and **`0 MB` idle RAM/CPU** when no Windows app is open.
@@ -18,10 +18,10 @@ Add lightweight, on-demand Windows `.exe` execution support to **MutaraOS** and 
 - Repo builds must pass `cargo fmt --all -- --check`, `cargo clippy --workspace --locked --all-targets -- -D warnings`, and Xvfb GTK4 lifecycle tests.
 
 ## Approaches Considered
-1. **Approach A (Selected by User — WineHQ Official Stable `winehq-stable` 64-bit + 32-bit):**
+1. **Approach A (Selected by User - WineHQ Official Stable `winehq-stable` 64-bit + 32-bit):**
    `mutara-sysadmin-helper` enables `i386` multiarch (`dpkg --add-architecture i386`), installs `https://dl.winehq.org/wine-builds/winehq.key` into `/etc/apt/keyrings/winehq-archive.key`, writes explicit Jammy source `/etc/apt/sources.list.d/winehq-jammy.sources` (bypassing `add-apt-repository`), runs `apt-get update`, and installs `winehq-stable` (`--install-recommends` for WineHQ's own 32/64-bit audio/font libraries so modern `.exe` apps work out of the box, with zero background systemd daemons).
    - *Trade-off:* Larger initial download on disk (accepted explicitly by user: *"gapapa ngabisin penyimpanan, yang penting ram sama cpu aman dan wine bisa jalan"*), in exchange for Wine 10/11+ modern Windows 10/11 `.exe` compatibility.
-2. **Approach B (Rejected — Ubuntu Jammy Built-in Wine 6.0.3):**
+2. **Approach B (Rejected - Ubuntu Jammy Built-in Wine 6.0.3):**
    Smaller download from `jammy/universe`, but stuck on 2021 Wine `6.0.3` which fails on many modern `.exe` binaries.
 
 ## User-Decided Design Details
@@ -31,4 +31,4 @@ Add lightweight, on-demand Windows `.exe` execution support to **MutaraOS** and 
 
 ## Builder Decisions
 - **Compact 5-Tab Segmented Bar in `Software & Updates`:** Use concise labels (`Updates (APT)`, `Toolchains`, `Kali-Sec`, `Android (.apk)`, `Windows (.exe)`) so all 5 buttons fit comfortably inside `min_w = 860px` on `1366x768` screens.
-- **`mutara-wine` CLI Contract:** `mutara-wine [status | run <file.exe> [args...] | cfg | stop]` — sets `WINEDEBUG=-all`, `cd`s to the `.exe`'s parent directory before launching (preventing relative-path asset lookup failures common in portable `.exe` apps), detects running Wine processes via `pgrep -u "$(id -u)" -x wineserver`, and calls `wineserver -k` on `stop` and during `mutara-profile apply ram-saver`.
+- **`mutara-wine` CLI Contract:** `mutara-wine [status | run <file.exe> [args...] | cfg | stop]` - sets `WINEDEBUG=-all`, `cd`s to the `.exe`'s parent directory before launching (preventing relative-path asset lookup failures common in portable `.exe` apps), detects running Wine processes via `pgrep -u "$(id -u)" -x wineserver`, and calls `wineserver -k` on `stop` and during `mutara-profile apply ram-saver`.

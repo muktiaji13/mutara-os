@@ -102,7 +102,7 @@ git commit -m "feat(osd): add native Wi-Fi quick flyout with explicit Disable/En
 
 ---
 
-### Task 2: Design System v0.4.0 — GTK3 Menu Checkmarks, Dolphin `Mutara-Slate-Dark.qss` & Enriched `Mutara-Icons`
+### Task 2: Design System v0.4.0 - GTK3 Menu Checkmarks, Dolphin `Mutara-Slate-Dark.qss` & Enriched `Mutara-Icons`
 
 **Files:**
 - Modify: `design-system/tokens.json`
@@ -146,7 +146,7 @@ Expected: FAIL (`0.3.0 != 0.4.0` and missing QSS / expanded SVG artifacts).
 Key implementation details:
 - In `svg_catalog.py`:
   - `build_folder_svg(...)`: `#243247` front body, `#1E293B` back tab, `#475569` border, `#3B82F6` / `#06B6D4` top bar accent, crisp `#E2E8F0` inner vector glyph for every folder variant + trash/network/remote.
-  - `build_mimetype_svg(bg_card, border_hex, accent_hex, glyph_d, badge_label="")`: clean `64x64` rounded Slate document sheet (`#182235` body, `#334155` `1.5px` stroke, `#243247` folded top-right corner, `3px` accent bar in `#3B82F6` / `#06B6D4` / `#10B981` / `#F59E0B`, crisp vector glyph — no text font dependency so Qt `QSvgRenderer` renders identically everywhere!).
+  - `build_mimetype_svg(bg_card, border_hex, accent_hex, glyph_d, badge_label="")`: clean `64x64` rounded Slate document sheet (`#182235` body, `#334155` `1.5px` stroke, `#243247` folded top-right corner, `3px` accent bar in `#3B82F6` / `#06B6D4` / `#10B981` / `#F59E0B`, crisp vector glyph - no text font dependency so Qt `QSvgRenderer` renders identically everywhere!).
   - `build_device_svg(...)`: clean `64x64` Slate hardware drive card with Cyan/Blue LED indicator.
   - Stroke-free filled paths in `SYMBOLIC_PATHS` for `object-select-symbolic`, `radio-checked-symbolic`, `pan-end-symbolic`, `pan-down-symbolic`, `pan-up-symbolic`, `pan-start-symbolic`, `network-wireless-signal-{excellent,good,ok,weak,none}-symbolic`, `network-wireless-offline-symbolic`, `changes-prevent-symbolic`, `folder-new-symbolic`, `edit-find-symbolic`, `view-list-icons-symbolic`, `view-list-details-symbolic`, `view-list-tree-symbolic`, `view-split-left-right-symbolic`, `application-menu-symbolic`, `go-home-symbolic`, `view-hidden-symbolic`, `view-sort-symbolic`, `configure-symbolic`, `document-properties-symbolic`, plus non-`-symbolic` copies in `scalable/actions/` so KDE `KIconLoader` action lookups (`go-previous`, `view-list-icons`, `view-split-left-right`, `edit-find`, `folder-new`, `application-menu`, etc.) always use Mutara crisp monochrome glyphs.
 - In `build-tokens.py`:

@@ -21,7 +21,7 @@ Existing Linux distributions force a daily compromise on the operator's hardware
 **MutaraOS** is a lightweight, modern, cohesive Linux desktop operating system engineered around two inseparable pillars:
 
 1. **Ergonomic Daily Developer & System Workflow:** Ubuntu 22.04.5 LTS reliability stripped of all GNOME and Snapd bloat, paired with a Kali-inspired XFCE desktop layout, 2-line Zsh developer shell, pre-installed **RustGravity `v0.1.3`**, and essential developer tooling.
-2. **Cohesive End-to-End Visual Identity (`Mutara Master Design System`):** A single centralized token architecture governing every screen from power-on to power-off — **GRUB Bootloader → Animated Plymouth Boot Splash → Custom Native LightDM Login Form → XFCE Panel & Window Manager → Showcase File Manager → Calamares Installer → Animated Plymouth Shutdown** — delivering a premium dark interface without expensive GPU blur or background resource overhead.
+2. **Cohesive End-to-End Visual Identity (`Mutara Master Design System`):** A single centralized token architecture governing every screen from power-on to power-off - **GRUB Bootloader → Animated Plymouth Boot Splash → Custom Native LightDM Login Form → XFCE Panel & Window Manager → Showcase File Manager → Calamares Installer → Animated Plymouth Shutdown** - delivering a premium dark interface without expensive GPU blur or background resource overhead.
 
 **Primary Design Philosophy:**
 > *"Premium appearance without unnecessary resource consumption."*
@@ -80,16 +80,16 @@ Existing Linux distributions force a daily compromise on the operator's hardware
 
 ## 4. Approaches Considered
 
-### Approach 1: Automated Modular Chroot Remaster on HDD + QEMU/KVM SSH & Framebuffer QA Pipeline — **Selected**
+### Approach 1: Automated Modular Chroot Remaster on HDD + QEMU/KVM SSH & Framebuffer QA Pipeline - **Selected**
 - **How it works:** Unpacks `ubuntu-22.04.5-desktop-amd64.iso` and `casper/filesystem.squashfs` directly on `/mnt/hdd`; compiles centralized design tokens first; builds & validates native representative apps inside the Ubuntu 22.04 chroot; executes deterministic modular provisioning scripts (`debloat`, `design-system`, `desktop-xfce`, `boot-login`, `apps-dev`); repacks hybrid BIOS+UEFI ISO via `mksquashfs` + `xorriso` replaying Ubuntu 22.04.5's exact El Torito/GPT boot intervals; and boots the ISO in QEMU/KVM with SSH port-forwarding (`127.0.0.1:2222 -> :22`) and QMP `screendump` / X11 screenshot inspection.
 - **Tradeoffs:** Requires careful scripting of bind-mount cleanup, initramfs regeneration, and `xorriso` hybrid boot flags, all of which we can automate and verify deterministically.
 - **Why selected:** Chosen by the operator (`"pendekatan 1"`). Zero manual GUI steps in Cubic, 100% reproducible in Git, keeps SSD usage at zero, and gives direct SSH + pixel-accurate screenshot verification of GRUB, Plymouth boot/shutdown, Login Greeter, and Desktop apps.
 
-### Approach 2: Interactive Cubic GUI Remastering — **Rejected**
+### Approach 2: Interactive Cubic GUI Remastering - **Rejected**
 - **How it works:** Launches Cubic's graphical wizard over X11 to manually run chroot commands and click through ISO generation.
 - **Tradeoffs:** Fragile manual UI workflow, hard to version-control or iterate automatically when fixing visual QA findings, and requires interactive human clicking on every rebuild.
 
-### Approach 3: `debootstrap` Minimal Rootfs from Scratch — **Rejected**
+### Approach 3: `debootstrap` Minimal Rootfs from Scratch - **Rejected**
 - **How it works:** Bootstraps an empty Ubuntu Jammy rootfs via `debootstrap` instead of remastering the local `4.5 GB` `ubuntu-22.04.5-desktop-amd64.iso`.
 - **Tradeoffs:** Re-downloads ~1.5+ GB over USB tethering on first build and requires manually reconstructing Ubuntu's signed Secure Boot EFI shim, Casper live-boot hooks, and hardware firmware bundles already present in the operator's downloaded ISO.
 
@@ -164,7 +164,7 @@ All OS shell styling and newly built MutaraOS system applications originate from
    - Applied **only** to the top desktop panel, Whisker launcher popover, context menus, `xfce4-notifyd` notification cards, and the `mutara-greeter` login card using high-contrast translucent RGBA fills (`0.90–0.94` alpha) + `1px` `rgba(148, 163, 184, 0.16)` crisp border. **Zero real-time blur shaders anywhere in the OS.**
 5. **Unified SVG Icon System (`Mutara-Icons`):**
    - Inherits `Papirus-Dark` vector SVGs for complete third-party app coverage, overlaid with custom **Mutara SVG** assets:
-     - Mutara geometric brand mark SVG (`mutara-logo.svg` — sharp interlocking `M` prism in Electric Blue `#3B82F6` & Cyan `#06B6D4`).
+     - Mutara geometric brand mark SVG (`mutara-logo.svg` - sharp interlocking `M` prism in Electric Blue `#3B82F6` & Cyan `#06B6D4`).
      - Custom Mutara folder & place SVGs (`64px` / `48px` / `24px` / `16px` in Deep Slate + Electric Blue/Cyan tab accent) so every directory view has uniform visual bounding dimensions.
      - Uniform `1.75px`-stroke monochrome symbolic SVGs (`16px`, `20px`, `24px`) for all toolbar, window, panel, and greeter actions.
    - **Zero emojis and zero mixed raster/3D icon styles anywhere.**
@@ -236,7 +236,7 @@ All OS shell styling and newly built MutaraOS system applications originate from
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                          │
 │                        Clean Deep Slate / Geometric Vector Wallpaper                     │
-│                       (Minimal clutter — optional "Install MutaraOS"                     │
+│                       (Minimal clutter - optional "Install MutaraOS"                     │
 │                            launcher only during Live ISO session)                        │
 │                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
@@ -253,7 +253,7 @@ All OS shell styling and newly built MutaraOS system applications originate from
     - System Tray (`square-icons=true`, `16px` icon size) + NetworkManager (`nm-applet`), PulseAudio/PipeWire (`xfce4-pulseaudio-plugin`), Power/Battery (`xfce4-power-manager-plugin`, auto-hidden on desktop VMs without battery, crisp SVG gauge on laptops).
     - Clock & Calendar (`13px` Medium `#F1F5F9`, format `EEE, dd MMM  HH:mm`; click opens clean GTK3 calendar popover).
 - **Window Manager (`xfwm4`):**
-  - Default mode: **Lightweight unblurred Xfwm4** (compositor OFF by default on `< 4 GB` / iGPU Saver profile, or lightweight damage-only Xfwm4 compositor without shadows/blur so panel/menu RGBA alpha renders cleanly at `0%` idle GPU cost — verified via QEMU & CPU telemetry).
+  - Default mode: **Lightweight unblurred Xfwm4** (compositor OFF by default on `< 4 GB` / iGPU Saver profile, or lightweight damage-only Xfwm4 compositor without shadows/blur so panel/menu RGBA alpha renders cleanly at `0%` idle GPU cost - verified via QEMU & CPU telemetry).
   - Keyboard shortcuts aligned with Kali XFCE muscle memory: `Super` opens Application Launcher, `Ctrl+Alt+T` opens Terminal, `Super+E` opens `mutara-files`, `Super+L` locks screen to `mutara-greeter` (`dm-tool lock`), `Print` captures screenshot (`xfce4-screenshooter`).
 
 ### 6.3 File Manager Showcase (`mutara-files`)
@@ -340,15 +340,15 @@ Refactored directly from `/home/mukti/Projects/SO/banyux-file-manager` into `/mn
     └── 06-vm-visual-and-perf-qa.sh  # Boots QEMU/KVM, connects via SSH, runs 12-point screenshot & RAM/CPU audit
 ```
 
-*(Scratch build workdirs — `iso-extract/`, `squashfs-root/`, `cargo-cache/`, `apt-cache/`, `vm/` — live in `/mnt/hdd/home/mukti/.cache/mutara-build/` and are excluded via `.gitignore`.)*
+*(Scratch build workdirs - `iso-extract/`, `squashfs-root/`, `cargo-cache/`, `apt-cache/`, `vm/` - live in `/mnt/hdd/home/mukti/.cache/mutara-build/` and are excluded via `.gitignore`.)*
 
 ### Mandatory 12-Point Visual & Performance QA Protocol
 Before any UI component or ISO build is marked complete, we execute it in Xephyr/headless-X11 (Phase 1 app validation) and full **QEMU/KVM** (`2 vCPU`, `2048 MiB` & `4096 MiB` RAM tests, `virtio-vga`, forwarded SSH `127.0.0.1:2222`, QMP socket for `screendump`) at **`1366×768`** and **`1920×1080`**, inspecting actual PNG screenshots via `read_file` against all 12 checks:
 
 1. **Horizontal alignment** (toolbar buttons, breadcrumbs, search box, panel zones, form inputs).
 2. **Vertical alignment** (icon centers aligned to label baselines across buttons, menus, panel, and tabs).
-3. **Consistent button dimensions** (`32px` compact/toolbar, `36px` form/dialog — zero random heights).
-4. **Consistent icon dimensions** (`16px` controls/panel/menus, `20px` categories, `64px` file grid — 100% SVG, zero emojis).
+3. **Consistent button dimensions** (`32px` compact/toolbar, `36px` form/dialog - zero random heights).
+4. **Consistent icon dimensions** (`16px` controls/panel/menus, `20px` categories, `64px` file grid - 100% SVG, zero emojis).
 5. **Spacing uniformity** (`4px`/`8px` grid verified across margins, paddings, and gaps).
 6. **Typography hierarchy** (`Inter` + `JetBrains Mono`, 6-tier scale, max 3 weights).
 7. **Color contrast** (`>= 4.5:1` on controls/secondary text, `>= 14:1` on primary text).

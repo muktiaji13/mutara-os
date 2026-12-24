@@ -1322,7 +1322,7 @@ def build_qt5_qss(t: dict, glass: bool = False) -> str:
     menu_bg = "rgba(17, 24, 39, 0.76)" if glass else c["bg"]["surface"]
     surface_border = "rgba(148, 163, 184, 0.24)" if glass else c["border"]["subtle"]
     mode_name = "Frosted Glass" if glass else "Solid Slate"
-    return f"""/* MutaraOS Qt5 / KDE Dolphin Stylesheet ({mode_name}) — tokens.json v{ver} */
+    return f"""/* MutaraOS Qt5 / KDE Dolphin Stylesheet ({mode_name}) - tokens.json v{ver} */
 QMainWindow,
 QDialog {{
     background-color: {win_bg};
@@ -1794,7 +1794,7 @@ Presentation {{
             color: "#0B0F19"
             Text {{
                 anchors.centerIn: parent
-                text: "MutaraOS {ver} — Lightweight. Cohesive. Ready."
+                text: "MutaraOS {ver} - Lightweight. Cohesive. Ready."
                 color: "#F1F5F9"
                 font.pixelSize: 20
             }}
@@ -1884,8 +1884,162 @@ MiscDefaultGeometry=104x28
     )
 
 
+def build_notify_css(t: dict, glass: bool = False) -> str:
+    r = t["radius"]
+    if glass:
+        return f"""/* MutaraOS OS Notification Theme (Frosted Glass) */
+window#XfceNotifyWindow,
+window#XfceNotifyWindow.background,
+window#XfceNotifyWindow.xfce4-notifyd,
+#XfceNotifyWindow,
+#XfceNotifyWindow.xfce4-notifyd {{
+  background-color: rgba(24, 36, 58, 0.34);
+  background-image: linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44));
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.34);
+  border-radius: {r['xl']}px;
+  padding: 16px 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}}
+
+#XfceNotifyWindow:hover {{
+  background-color: rgba(30, 44, 70, 0.42);
+  border-color: rgba(241, 245, 249, 0.48);
+}}
+
+#XfceNotifyWindow label,
+#XfceNotifyWindow image {{
+  color: #F1F5F9;
+}}
+
+#XfceNotifyWindow label#summary {{
+  color: #F8FAFC;
+  font-weight: 700;
+  font-size: 13px;
+}}
+
+#XfceNotifyWindow label#body {{
+  color: #CBD5E1;
+  font-size: 12px;
+}}
+
+#XfceNotifyWindow button {{
+  background-image: none;
+  background-color: rgba(241, 245, 249, 0.12);
+  color: #F8FAFC;
+  border: 1px solid rgba(226, 232, 240, 0.28);
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 2px 12px;
+  box-shadow: none;
+}}
+
+#XfceNotifyWindow button:hover {{
+  background-color: rgba(59, 130, 246, 0.38);
+  border-color: rgba(147, 197, 253, 0.56);
+  color: #FFFFFF;
+}}
+
+#XfceNotifyWindow progressbar {{
+  min-height: 6px;
+  border-radius: {r['sm']}px;
+}}
+
+#XfceNotifyWindow progressbar trough {{
+  background-image: none;
+  background-color: rgba(15, 23, 42, 0.46);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  border-radius: {r['sm']}px;
+  min-height: 6px;
+}}
+
+#XfceNotifyWindow progressbar progress {{
+  background-image: none;
+  background-color: #3B82F6;
+  border: none;
+  border-radius: {r['sm']}px;
+  min-height: 6px;
+}}
+"""
+    return f"""/* MutaraOS OS Notification Theme (Solid Slate) */
+window#XfceNotifyWindow,
+window#XfceNotifyWindow.background,
+window#XfceNotifyWindow.xfce4-notifyd,
+#XfceNotifyWindow,
+#XfceNotifyWindow.xfce4-notifyd {{
+  background-image: none;
+  background-color: #111827;
+  color: #F1F5F9;
+  border: 1px solid #334155;
+  border-radius: {r['xl']}px;
+  padding: 16px 18px;
+  box-shadow: none;
+}}
+
+#XfceNotifyWindow:hover {{
+  background-color: #182235;
+  border-color: #3B82F6;
+}}
+
+#XfceNotifyWindow label,
+#XfceNotifyWindow image {{
+  color: #F1F5F9;
+}}
+
+#XfceNotifyWindow label#summary {{
+  color: #F8FAFC;
+  font-weight: 700;
+  font-size: 13px;
+}}
+
+#XfceNotifyWindow label#body {{
+  color: #94A3B8;
+  font-size: 12px;
+}}
+
+#XfceNotifyWindow button {{
+  background-image: none;
+  background-color: #182235;
+  color: #F1F5F9;
+  border: 1px solid #334155;
+  border-radius: {r['md']}px;
+  min-height: 28px;
+  padding: 2px 12px;
+  box-shadow: none;
+}}
+
+#XfceNotifyWindow button:hover {{
+  background-color: #2563EB;
+  border-color: #3B82F6;
+  color: #F8FAFC;
+}}
+
+#XfceNotifyWindow progressbar {{
+  min-height: 6px;
+  border-radius: {r['sm']}px;
+}}
+
+#XfceNotifyWindow progressbar trough {{
+  background-image: none;
+  background-color: #0B0F19;
+  border: 1px solid #1E293B;
+  border-radius: {r['sm']}px;
+  min-height: 6px;
+}}
+
+#XfceNotifyWindow progressbar progress {{
+  background-image: none;
+  background-color: #3B82F6;
+  border: none;
+  border-radius: {r['sm']}px;
+  min-height: 6px;
+}}
+"""
+
+
 def build_glass_gtk3_css(t: dict) -> str:
     r = t["radius"]
+    notify_glass = build_notify_css(t, glass=True)
     return f"""/* MutaraOS Optional Frosted Glass Overlay (GTK3 / XFCE Shells) */
 .xfce4-panel,
 .xfce4-panel.background {{
@@ -1927,12 +2081,7 @@ popover.background {{
   background-color: rgba(24, 34, 53, 0.46);
 }}
 
-#XfceNotifyWindow {{
-  background-color: rgba(17, 24, 39, 0.66);
-  border: 1px solid rgba(226, 232, 240, 0.26);
-  border-radius: {r['lg']}px;
-}}
-"""
+{notify_glass}"""
 
 
 def build_glass_gtk4_css(t: dict) -> str:
@@ -2035,6 +2184,8 @@ shadow-offset-y = -10;
 shadow-exclude = [
   "window_type = 'dock'",
   "window_type = 'desktop'",
+  "window_type = 'notification'",
+  "class_g = 'Xfce4-notifyd'",
   "class_g = 'Plank'",
   "class_g = 'Mutara-osd'",
   "_GTK_FRAME_EXTENTS@:c"
@@ -2046,6 +2197,7 @@ detect-client-opacity = true;
 detect-transient = true;
 wintypes: {
   tooltip = { fade = false; shadow = false; opacity = 0.94; focus = true; full-shadow = false; };
+  notification = { fade = false; shadow = false; opacity = 1.0; };
   dock = { shadow = false; clip-shadow-above = true; };
   dnd = { shadow = false; };
   popup_menu = { opacity = 1.0; shadow = true; };
@@ -2197,6 +2349,8 @@ def compile_all(out_dir: Path) -> None:
     gtk4_css = build_gtk4_css(tokens, tokens_css)
     glass_gtk3_css = build_glass_gtk3_css(tokens)
     glass_gtk4_css = build_glass_gtk4_css(tokens)
+    notify_dark_css = build_notify_css(tokens, glass=False)
+    notify_glass_css = build_notify_css(tokens, glass=True)
 
     ds_share = out_dir / "usr/share/mutara/design-system"
     ds_share.mkdir(parents=True, exist_ok=True)
@@ -2204,10 +2358,13 @@ def compile_all(out_dir: Path) -> None:
     (ds_share / "mutara-gtk4.css").write_text(gtk4_css, encoding="utf-8")
     (ds_share / "mutara-glass-gtk3.css").write_text(glass_gtk3_css, encoding="utf-8")
     (ds_share / "mutara-glass-gtk4.css").write_text(glass_gtk4_css, encoding="utf-8")
+    (ds_share / "mutara-notify-dark.css").write_text(notify_dark_css, encoding="utf-8")
+    (ds_share / "mutara-notify-glass.css").write_text(notify_glass_css, encoding="utf-8")
 
     theme_root = out_dir / "usr/share/themes/Mutara-Dark"
     (theme_root / "gtk-3.0").mkdir(parents=True, exist_ok=True)
     (theme_root / "gtk-4.0").mkdir(parents=True, exist_ok=True)
+    (theme_root / "xfce-notify-4.0").mkdir(parents=True, exist_ok=True)
     (theme_root / "index.theme").write_text(
         """[Desktop Entry]
 Type=X-GNOME-Metatheme
@@ -2226,12 +2383,14 @@ ButtonLayout=:minimize,maximize,close
     )
     (theme_root / "gtk-3.0/gtk.css").write_text(gtk3_css, encoding="utf-8")
     (theme_root / "gtk-4.0/gtk.css").write_text(gtk4_css, encoding="utf-8")
+    (theme_root / "xfce-notify-4.0/gtk.css").write_text(notify_dark_css, encoding="utf-8")
 
     compile_xfwm4(theme_root / "xfwm4", tokens)
 
     glass_theme_root = out_dir / "usr/share/themes/Mutara-Glass"
     (glass_theme_root / "gtk-3.0").mkdir(parents=True, exist_ok=True)
     (glass_theme_root / "gtk-4.0").mkdir(parents=True, exist_ok=True)
+    (glass_theme_root / "xfce-notify-4.0").mkdir(parents=True, exist_ok=True)
     (glass_theme_root / "index.theme").write_text(
         """[Desktop Entry]
 Type=X-GNOME-Metatheme
@@ -2250,6 +2409,7 @@ ButtonLayout=:minimize,maximize,close
     )
     (glass_theme_root / "gtk-3.0/gtk.css").write_text(gtk3_css + "\n" + glass_gtk3_css, encoding="utf-8")
     (glass_theme_root / "gtk-4.0/gtk.css").write_text(gtk4_css + "\n" + glass_gtk4_css, encoding="utf-8")
+    (glass_theme_root / "xfce-notify-4.0/gtk.css").write_text(notify_glass_css, encoding="utf-8")
     compile_xfwm4_glass(glass_theme_root / "xfwm4", tokens)
 
     compile_icons(out_dir / "usr/share/icons/Mutara-Icons")

@@ -87,15 +87,19 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/mutara/design-system/mutara-gtk4.css",
                 "usr/share/mutara/design-system/mutara-glass-gtk3.css",
                 "usr/share/mutara/design-system/mutara-glass-gtk4.css",
+                "usr/share/mutara/design-system/mutara-notify-dark.css",
+                "usr/share/mutara/design-system/mutara-notify-glass.css",
                 "usr/share/themes/Mutara-Dark/index.theme",
                 "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
                 "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
+                "usr/share/themes/Mutara-Dark/xfce-notify-4.0/gtk.css",
                 "usr/share/themes/Mutara-Dark/xfwm4/themerc",
                 "usr/share/themes/Mutara-Dark/xfwm4/close-active.xpm",
                 "usr/share/themes/Mutara-Dark/xfwm4/title-1-active.xpm",
                 "usr/share/themes/Mutara-Glass/index.theme",
                 "usr/share/themes/Mutara-Glass/gtk-3.0/gtk.css",
                 "usr/share/themes/Mutara-Glass/gtk-4.0/gtk.css",
+                "usr/share/themes/Mutara-Glass/xfce-notify-4.0/gtk.css",
                 "usr/share/themes/Mutara-Glass/xfwm4/themerc",
                 "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.xpm",
                 "usr/share/themes/Mutara-Glass/xfwm4/title-1-active.png",
@@ -292,22 +296,58 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/mutara/design-system/mutara-gtk4.css",
                 "usr/share/mutara/design-system/mutara-glass-gtk3.css",
                 "usr/share/mutara/design-system/mutara-glass-gtk4.css",
+                "usr/share/mutara/design-system/mutara-notify-dark.css",
+                "usr/share/mutara/design-system/mutara-notify-glass.css",
                 "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
                 "usr/share/themes/Mutara-Dark/gtk-4.0/gtk.css",
+                "usr/share/themes/Mutara-Dark/xfce-notify-4.0/gtk.css",
+                "usr/share/themes/Mutara-Glass/xfce-notify-4.0/gtk.css",
             ]:
                 css_text = (out_dir / gtk_rel).read_text(encoding="utf-8")
                 self.assertNotIn("var(--", css_text, f"Forbidden CSS var(-- in {gtk_rel}")
                 self.assertNotIn("backdrop-filter", css_text, f"Forbidden blur in {gtk_rel}")
                 self.assertNotIn("filter: blur(", css_text, f"Forbidden filter blur in {gtk_rel}")
 
+            notify_dark_txt = (out_dir / "usr/share/themes/Mutara-Dark/xfce-notify-4.0/gtk.css").read_text(encoding="utf-8")
+            for nd_sel in (
+                "window#XfceNotifyWindow",
+                "#XfceNotifyWindow.xfce4-notifyd",
+                "#111827",
+                "#334155",
+                "border-radius: 12px;",
+                "#XfceNotifyWindow label#summary",
+                "#XfceNotifyWindow label#body",
+                "#XfceNotifyWindow button",
+                "#XfceNotifyWindow progressbar",
+            ):
+                self.assertIn(nd_sel, notify_dark_txt)
+
+            notify_glass_txt = (out_dir / "usr/share/themes/Mutara-Glass/xfce-notify-4.0/gtk.css").read_text(encoding="utf-8")
+            for ng_sel in (
+                "window#XfceNotifyWindow",
+                "#XfceNotifyWindow.xfce4-notifyd",
+                "rgba(24, 36, 58, 0.34)",
+                "linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44))",
+                "border: 1px solid rgba(226, 232, 240, 0.34);",
+                "border-radius: 12px;",
+                "box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);",
+                "#XfceNotifyWindow label#summary",
+                "#XfceNotifyWindow label#body",
+                "#XfceNotifyWindow button",
+                "#XfceNotifyWindow progressbar",
+            ):
+                self.assertIn(ng_sel, notify_glass_txt)
+
             glass_gtk3_txt = (out_dir / "usr/share/mutara/design-system/mutara-glass-gtk3.css").read_text(encoding="utf-8")
             for sel in (
                 ".xfce4-panel",
                 "#whiskermenu-window",
                 "#whiskermenu-window entry",
-                "#XfceNotifyWindow",
+                "window#XfceNotifyWindow",
+                "#XfceNotifyWindow.xfce4-notifyd",
                 "rgba(24, 36, 58, 0.34)",
                 "linear-gradient(180deg, rgba(71, 98, 138, 0.44), rgba(15, 23, 42, 0.30))",
+                "linear-gradient(160deg, rgba(76, 106, 150, 0.46), rgba(24, 36, 58, 0.34) 52%, rgba(15, 23, 42, 0.44))",
                 "border-bottom: 1px solid rgba(226, 232, 240, 0.28)",
                 "rgba(15, 23, 42, 0.58)",
                 "rgba(24, 34, 53, 0.46)",
@@ -347,12 +387,17 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "strength = 8;",
                 "background-fixed = true;",
                 "window_type = 'dock' && class_g != 'Mutara-dock'",
+                "window_type = 'notification'",
+                "class_g = 'Xfce4-notifyd'",
+                "notification = { fade = false; shadow = false; opacity = 1.0; };",
                 "class_g = 'Plank'",
                 "class_g = 'Mutara-osd'",
             ):
                 self.assertIn(p_needle, picom_glx)
             blur_excl_block = picom_glx.split("blur-background-exclude", 1)[1].split("];", 1)[0]
             self.assertNotIn("Mutara-dock", blur_excl_block)
+            self.assertNotIn("Xfce4-notifyd", blur_excl_block)
+            self.assertNotIn("notification", blur_excl_block)
 
             picom_xr = (out_dir / "etc/xdg/mutara/picom-glass-xrender.conf").read_text(encoding="utf-8")
             for px_needle in (
@@ -462,6 +507,19 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 env=env,
             )
             self.assertIn("GTK3_CSS_OK", res_g3.stdout)
+
+            for notify_rel in (
+                "usr/share/themes/Mutara-Dark/xfce-notify-4.0/gtk.css",
+                "usr/share/themes/Mutara-Glass/xfce-notify-4.0/gtk.css",
+            ):
+                res_nt = subprocess.run(
+                    ["xvfb-run", "-a", sys.executable, "-c", check_script, str(out_dir / notify_rel)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                self.assertIn("GTK3_CSS_OK", res_nt.stdout)
 
             combined_g4 = Path(tmp) / "test-glass-gtk4.css"
             combined_g4.write_text(

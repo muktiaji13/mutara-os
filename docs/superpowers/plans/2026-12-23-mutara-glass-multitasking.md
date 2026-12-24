@@ -128,7 +128,7 @@ git commit -m "feat(osd): add desktop-ui config, 3-finger libinput swipe engine,
 
 ---
 
-### Task 4: `mutara-osd` Overlays — Solid/Glass Skin Parity, Workspace Pill, `Super + Tab` Overview & `Alt + Tab` Switcher
+### Task 4: `mutara-osd` Overlays - Solid/Glass Skin Parity, Workspace Pill, `Super + Tab` Overview & `Alt + Tab` Switcher
 
 **Files:**
 - Create: `apps/mutara-osd/src/workspace_overview.h`, `apps/mutara-osd/src/workspace_overview.c`

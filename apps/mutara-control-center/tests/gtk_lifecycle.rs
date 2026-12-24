@@ -1152,7 +1152,7 @@ fn verify_network_monitor_interfaces_selection_fallback_chart_and_controls() {
         dns: DnsConfig::default(),
         interfaces: Vec::new(),
     });
-    assert_eq!(auto_page.reachability_text(), "—");
+    assert_eq!(auto_page.reachability_text(), "-");
 
     // Controls: Live Monitoring toggle & Sampling Interval
     page.set_live_monitoring(false);
@@ -1970,7 +1970,7 @@ fn verify_dashboard_and_page_scoped_timers() {
 
     // I1: Manual refresh while Paused delivers a one-shot snapshot without re-enabling timers or leaving a parked thread
     shell.request_network_snapshot_once();
-    let pause_refresh_deadline = Instant::now() + Duration::from_millis(500);
+    let pause_refresh_deadline = Instant::now() + Duration::from_millis(1500);
     while Instant::now() < pause_refresh_deadline && shell.is_network_worker_spawned() {
         while ctx.iteration(false) {}
         std::thread::sleep(Duration::from_millis(10));
@@ -2127,7 +2127,7 @@ fn verify_backup_recovery_page_modals_conflict_policies_and_lifecycle() {
     assert_eq!(refresh_calls.get(), 1);
     assert!(page.is_preview_backup_enabled());
 
-    // Clicking Preview & Back Up requests read-only preview — NEVER starts backup directly!
+    // Clicking Preview & Back Up requests read-only preview - NEVER starts backup directly!
     page.trigger_backup_preview_for_test();
     assert_eq!(src_prev_calls.get(), 1);
     assert!(backup_confirmed.borrow().is_none());

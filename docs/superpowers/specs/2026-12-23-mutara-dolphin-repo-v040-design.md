@@ -1,4 +1,4 @@
-# MutaraOS v0.4.0 — Desktop UX Bug Fixes, Native Wi-Fi Flyout, Dolphin Slate UI & Professional Repository Design
+# MutaraOS v0.4.0 - Desktop UX Bug Fixes, Native Wi-Fi Flyout, Dolphin Slate UI & Professional Repository Design
 
 **Date:** 2026-12-23  
 **Branch Target:** `feat/mutara-os-v0.3.0` -> `main` (release tag `v0.4.0`)  
@@ -14,7 +14,7 @@ Before bumping MutaraOS from `v0.3.0` to `v0.4.0` and building a new release ISO
    - `nm-applet` displays a legacy `GtkCheckMenuItem` always labeled `"Enable Wi-Fi"` even when Wi-Fi is already ON, and clutters the menu with virtual container bridges (`docker0`, `pterodactyl0`, `lxcbr0`, `vh0`).
    - Compounding this, `Mutara-Dark/gtk-3.0/gtk.css` never styled `menuitem check`, `menuitem radio`, `menuitem:disabled`, or `menuitem arrow` (and cleared `background-image` on `checkbutton check` without setting `-gtk-icon-source`), making checkmarks `[✓]` and active Wi-Fi radio dots **100% invisible** across all GTK3 menus (`nm-applet`, PulseAudio `"Mute audio"`, XFCE panel, Mousepad, Terminal) while highlighting non-clickable disabled section headers in bright blue on hover.
 2. **Additional Desktop UX Bugs Found in Audit:**
-   - **Broken Laptop Window Snapping (`xfce4-keyboard-shortcuts.xml`):** Only `<Super>KP_Left`/`KP_Right` (Numpad) were bound — standard `<Super>Left` / `<Super>Right` / `<Super>Up` / `<Super>Down` arrow snapping does nothing on numpad-less laptops (such as VivoBook 14"), and `KP_Up`/`KP_Down` were inverted (`KP_Up` -> `tile_down_key`).
+   - **Broken Laptop Window Snapping (`xfce4-keyboard-shortcuts.xml`):** Only `<Super>KP_Left`/`KP_Right` (Numpad) were bound - standard `<Super>Left` / `<Super>Right` / `<Super>Up` / `<Super>Down` arrow snapping does nothing on numpad-less laptops (such as VivoBook 14"), and `KP_Up`/`KP_Down` were inverted (`KP_Up` -> `tile_down_key`).
    - **Dolphin `"Open Terminal Here"` (`Shift+F4`) Failure (`kdeglobals`):** Missing `TerminalApplication=xfce4-terminal` under `[General]` causes Dolphin to invoke `/usr/bin/konsole` (not installed) and fail.
    - **`.deb` Double-Click Hijacked by Archive Manager (`mimeapps.list`):** `mutara-app-center <file.deb>` already implements a verified `.deb` installer dialog, yet `mimeapps.list` omitted `application/vnd.debian.binary-package` and `application/x-deb`.
    - **Missing Native Image Viewer:** Neither `ristretto`, `feh`, nor `eog` is installed, forcing `.png`/`.jpg`/`.webp` files opened in Dolphin into Firefox or an app-chooser prompt.
@@ -31,7 +31,7 @@ Before bumping MutaraOS from `v0.3.0` to `v0.4.0` and building a new release ISO
    - Fix GTK3 & GTK4 CSS menu checkmarks, radios, disabled headers, and submenu arrows globally in `design-system/build-tokens.py` + `svg_catalog.py`.
    - Add a native **Mutara Wi-Fi & Network Quick Flyout** inside `mutara-osd` (`0 MB` extra daemon) featuring explicit **`Disable Wi-Fi`** (when ON) / **`Enable Wi-Fi`** (when OFF) toggle text, filtered real network status (hiding `docker*`/`lxc*`/`pterodactyl*`/`veth*` bridge clutter, showing active SSID + IPv4 + optional VPN/Tailscale pill), 1-click saved network connect + inline password entry for new secured networks via async `nmcli`, and quick buttons for `Rescan`, `Advanced` (`nm-connection-editor`), and `Network Monitor`; hide duplicate `nm-applet` tray autostart (`Hidden=true`).
    - Fix `<Super>Left`/`Right`/`Up`/`Down` window snapping + inverted `KP_Up`/`KP_Down`, Dolphin `TerminalApplication=xfce4-terminal`, `.deb` & archive/image `mimeapps.list` associations, lightweight `ristretto` image viewer integration in base scripts, and `geoclue-demo-agent.desktop` autostart masking.
-2. **Dolphin Slate UI & Expanded `Mutara-Icons` (Phase 2 — Approach A):**
+2. **Dolphin Slate UI & Expanded `Mutara-Icons` (Phase 2 - Approach A):**
    - Compile `mutara-slate-dark.qss` and `mutara-glass-dark.qss` from `design-system/tokens.json` (synced via `mutara-profile sync-ui`, compatible with both system `/usr/share/qt5ct/qss/` and user `~/.config/qt5ct/qss/`) so Dolphin matches `mutara-files` (`#0B0F19` canvas/URL capsule, `#111827` sidebars/toolbars/tabs, `#182235` buttons, `2px` `#3B82F6` active tab underline, rounded pill selections, `6px` slim scrollbars).
    - Switch `kdeglobals` and `qt5ct.conf` to `Mutara-Icons` (`Inherits=Papirus-Dark,Adwaita,hicolor`) and expand `Mutara-Icons` pure-vector SVGs for all Folders/Places, Drives/Trash, Core MIME Types, and Dolphin toolbar actions.
 3. **Professional Repository & `v0.4.0` Release Readiness (Phase 3 & 4):**
@@ -63,7 +63,7 @@ Before bumping MutaraOS from `v0.3.0` to `v0.4.0` and building a new release ISO
 
 ## 4. Architecture & Component Breakdown
 
-### 4.1 Phase 1 — Internet Menu & Desktop UX Bug Fixes
+### 4.1 Phase 1 - Internet Menu & Desktop UX Bug Fixes
 1. **GTK3 & GTK4 Menu / Control CSS (`design-system/svg_catalog.py`, `design-system/build-tokens.py`):**
    - Add stroke-free symbolic SVGs `object-select-symbolic.svg`, `pan-end-symbolic.svg`, `pan-down-symbolic.svg`, `pan-up-symbolic.svg`, `pan-start-symbolic.svg`, `network-wireless-signal-excellent-symbolic.svg` (and good/ok/weak/none/offline + lock symbolic icons) into `Mutara-Icons`.
    - Style `menuitem check`, `menuitem radio`, `checkbutton check`, `radiobutton radio` (`16x16`, `@bg_primary` resting, `@accent_primary` `:checked` with `-gtk-icon-source: -gtk-icontheme("object-select-symbolic")` for check and inner pill/dot for radio), `menuitem:disabled` / `menuitem:disabled:hover` (`color: @fg_disabled; background-color: transparent;`), and `menuitem arrow` (`-gtk-icon-source: -gtk-icontheme("pan-end-symbolic")`).
@@ -79,13 +79,13 @@ Before bumping MutaraOS from `v0.3.0` to `v0.4.0` and building a new release ISO
    - `rootfs-overlay/etc/skel/.config/mimeapps.list`: map `application/vnd.debian.binary-package` & `application/x-deb` -> `org.mutara.AppCenter.desktop;`, archives (`.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z`, `.rar`) -> `org.gnome.FileRoller.desktop;`, and images (`.png`, `.jpeg`, `.gif`, `.webp`, `.bmp`, `.svg+xml`) -> `org.xfce.ristretto.desktop;`.
    - `scripts/02-debloat-and-base.sh` & `tests/test_rootfs_audit.sh`: add `ristretto` (`--no-install-recommends`) and mask `geoclue-demo-agent.desktop` (`rootfs-overlay/etc/skel/.config/autostart/geoclue-demo-agent.desktop` with `Hidden=true`).
 
-### 4.2 Phase 2 — Dolphin Slate UI & Enriched `Mutara-Icons`
+### 4.2 Phase 2 - Dolphin Slate UI & Enriched `Mutara-Icons`
 - Compile `usr/share/qt5ct/colors/Mutara-Slate-Dark.conf`, `usr/share/qt5ct/qss/mutara-slate-dark.qss`, and `usr/share/qt5ct/qss/mutara-glass-dark.qss` from `design-system/tokens.json`.
 - Expand `Mutara-Icons` (`index.theme` directories: `scalable/apps,scalable/places,scalable/mimetypes,scalable/devices,scalable/actions,scalable/status`) with cohesive Slate `#243247`/`#182235` + Electric Blue `#3B82F6` / Cyan `#06B6D4` vector SVGs for all standard user folders, drives, trash, common file types, and Dolphin toolbar actions.
 - Configure `kdeglobals` & `qt5ct.conf` to use `Mutara-Icons` and `mutara-slate-dark.qss` (with `mutara-profile sync-ui` dynamically switching between `mutara-slate-dark.qss` and `mutara-glass-dark.qss`, falling back cleanly to `~/.config/qt5ct/qss/` when user-deployed without `sudo`).
 - Deploy live to `~/.config` / `~/.local/share/icons/Mutara-Icons` on `:0` and capture live Dolphin + Wi-Fi flyout QA screenshots (`qa-dolphin-mutara-slate.png`, `qa-wifi-flyout.png`).
 
-### 4.3 Phase 3 & 4 — `v0.4.0` Version Sync, Professional Repo & ISO Release Handoff
+### 4.3 Phase 3 & 4 - `v0.4.0` Version Sync, Professional Repo & ISO Release Handoff
 - Synchronize `0.4.0` across `os-release`, `lsb-release`, `tokens.json`, `build-tokens.py`, `boot_assets.py`, `03`..`07` scripts, and test suites (`test_design_system.py`, `test_v030_overlay_scripts.sh`, `test_rootfs_audit.sh`, `test_iso_verify.sh`).
 - Create root `LICENSE` (`GPL-3.0`), comprehensive `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/ci.yml`, `.github/ISSUE_TEMPLATE/{bug_report.md,feature_request.md}`, and `.github/pull_request_template.md`.
 - Merge into local `main` after full regression verification, then deliver copy-paste commands for incremental HDD ISO build (`mutara-os-0.4.0-amd64.iso`), `gh repo edit` (About + topics), `git push`, and `gh release create v0.4.0`.

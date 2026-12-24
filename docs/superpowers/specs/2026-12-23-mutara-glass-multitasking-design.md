@@ -1,4 +1,4 @@
-# MutaraOS Optional Frosted Glass UI, 3-Finger Touchpad Workspace Gestures, & Modern Switcher — Design Specification
+# MutaraOS Optional Frosted Glass UI, 3-Finger Touchpad Workspace Gestures, & Modern Switcher - Design Specification
 
 ## 1. Intent & Why
 MutaraOS targets low-power x86_64 laptops (Intel Celeron N4020, Integrated UHD Graphics 600, 4–8 GB RAM) with a signature ~400 MB idle RAM footprint under XFCE + X11. By default, XFWM4 runs with `/general/use_compositing = false` and solid `#0B0F19` / `#111827` Slate surfaces so users get maximum battery life and headroom.
@@ -113,8 +113,8 @@ When entering `ram-saver`: `desktop-ui.conf` is **untouched**, while runtime swi
      - `.xfce4-panel`, `#whiskermenu-window`, `.xfce4-panel menu`, `window.popup menu`, `#XfceNotifyWindow`: smoked dark slate `background-color: rgba(11, 15, 25, 0.80);`, thin `1px solid rgba(148, 163, 184, 0.22);` glass rim, top inner highlight border, while keeping menus readable (`>= 10:1` text contrast for `#F1F5F9` over `rgba(17, 24, 39, 0.88)`).
      - `xdg-desktop-portal` / Mutara native GTK3 overlays inherit `.mutara-glass-surface` when active.
    - **GTK4 Glass Overlay Targets (`mutara-glass-gtk4.css`, loaded at `STYLE_PROVIDER_PRIORITY_USER + 2` above each app's base `style.css` at `+1`):**
-     - Targets the real verified widget classes in both native Rust GTK4 apps (`apps/mutara-control-center/resources/style.css` and `apps/mutara-app-center/resources/style.css`) plus standard GTK4 popovers (`popover.background > contents`, `window.dialog`, `dialog > box`) — **strictly zero `backdrop-filter` and zero `blur()`** (`tests/test_design_system.py` compliant):
-       - **Mutara Control Center:** `window.mutara-window` (`background-color: transparent;`), `.mutara-sidebar` (`background-color: rgba(17, 24, 39, 0.80); border-right: 1px solid rgba(148, 163, 184, 0.20);`), `.mutara-canvas` (`background-color: rgba(11, 15, 25, 0.94);` — preserves >= 14:1 contrast and prevents background text bleed behind dense `Task Manager` / `System Tuner` tables), `.surface-card`, `.surface-panel`, `.st-card`, `.st-action-bar` (`background-color: rgba(17, 24, 39, 0.86); border-color: rgba(148, 163, 184, 0.18);`).
+     - Targets the real verified widget classes in both native Rust GTK4 apps (`apps/mutara-control-center/resources/style.css` and `apps/mutara-app-center/resources/style.css`) plus standard GTK4 popovers (`popover.background > contents`, `window.dialog`, `dialog > box`) - **strictly zero `backdrop-filter` and zero `blur()`** (`tests/test_design_system.py` compliant):
+       - **Mutara Control Center:** `window.mutara-window` (`background-color: transparent;`), `.mutara-sidebar` (`background-color: rgba(17, 24, 39, 0.80); border-right: 1px solid rgba(148, 163, 184, 0.20);`), `.mutara-canvas` (`background-color: rgba(11, 15, 25, 0.94);` - preserves >= 14:1 contrast and prevents background text bleed behind dense `Task Manager` / `System Tuner` tables), `.surface-card`, `.surface-panel`, `.st-card`, `.st-action-bar` (`background-color: rgba(17, 24, 39, 0.86); border-color: rgba(148, 163, 184, 0.18);`).
        - **Mutara App Center:** `window.mutara-appcenter-window` (`background-color: transparent;`), `.mc-sidebar` (`background-color: rgba(11, 15, 25, 0.80); border-right: 1px solid rgba(148, 163, 184, 0.20);`), `.mc-topbar` (`background-color: rgba(17, 24, 39, 0.84); border-bottom: 1px solid rgba(148, 163, 184, 0.18);`), `.mc-workspace` (`background-color: rgba(17, 24, 39, 0.94);`), `.mc-card`, `.mc-modal-card` (`background-color: rgba(24, 34, 53, 0.86); border-color: rgba(148, 163, 184, 0.18);`).
        - Note on GTK3 Login Greeter: `.mutara-greeter-card` in `apps/mutara-greeter` (GTK3) already consumes `@glass_floating` from `gtk-3.0` and stays unchanged.
      - Both `apps/mutara-control-center/src/ui/theme.rs` and `apps/mutara-app-center/src/ui/theme.rs` load an optional persistent `gtk4::CssProvider` at `STYLE_PROVIDER_PRIORITY_USER + 2` (env override `MUTARA_GLASS_GTK4_CSS` -> `/usr/share/mutara/design-system/mutara-glass-gtk4.css`) populated **only** when `effective_style == glass`, and cleared to empty CSS when `effective_style == solid` (with `inotify`/focus or helper-triggered refresh so live open windows update seamlessly alongside GTK4's native `~/.config/gtk-4.0/mutara-glass-active.css`).
@@ -134,12 +134,12 @@ When entering `ram-saver`: `desktop-ui.conf` is **untouched**, while runtime swi
 ### 5.3 Mutara Control Center UI (`apps/mutara-control-center/src/ui/pages/settings.rs`)
 Extend **Settings** right/main section with a card **`DESKTOP APPEARANCE & MULTITASKING`** (preserving all existing tokens, spacing 8px/12px, height 32/36px, zero emojis, fitting `min_w = 860px`):
 
-1. **Row 1 — Visual Style (Segmented 2-button toggle + RAM badge):**
+1. **Row 1 - Visual Style (Segmented 2-button toggle + RAM badge):**
    - `[ Solid Slate (Default) ]` (`+0 MB RAM • Best battery & low-RAM`) vs `[ Frosted Glass ]` (`Translucent panel, menus & acrylic popups • +8 MB XRender`).
-2. **Row 2 — `Alt + Tab` Switcher Mode (Segmented 2-button toggle):**
+2. **Row 2 - `Alt + Tab` Switcher Mode (Segmented 2-button toggle):**
    - `[ Compact (Icon & Tab) ]` (`0 MB buffers • Ultra-fast`) vs `[ Live Preview ]` (`Real-time app/video preview while holding Alt`).
    - Selecting `Live Preview` displays a clear inline note (`"Enables lightweight XFWM4 compositing only so covered windows render live behind Alt+Tab; minimized windows use last snapshot."`).
-3. **Row 3 — Touchpad Multitasking (`Switch` + compact legend):**
+3. **Row 3 - Touchpad Multitasking (`Switch` + compact legend):**
    - Label: `"3-Finger Workspace Gestures"` with subtitle `"Right/Left: cycle 1..4 (loop)  •  Up / Super+Tab: Overview  •  Down: previous workspace"`.
 4. **Live Feedback & Action-Bar Separation (Instant-Apply vs `settings.conf`):**
    - Unlike Control Center's polling intervals (which belong to `settings.conf` and use the bottom `Unsaved` / `Save & Apply` / `Discard Changes` bar), the 3 **`DESKTOP APPEARANCE & MULTITASKING`** toggles operate as **instant-apply OS controls** backed directly by `~/.config/mutara/desktop-ui.conf` (respecting optional `MUTARA_DESKTOP_UI_CONF` env override for isolated tests):
@@ -207,7 +207,7 @@ Extend **Settings** right/main section with a card **`DESKTOP APPEARANCE & MULTI
    - Passive grabs in `mutara-osd --daemon`: `Mod1Mask + XK_Tab` and `Mod1Mask | ShiftMask + XK_Tab` (plus `XK_ISO_Left_Tab`, with NumLock/CapsLock variants).
    - While Switcher is open: grab keyboard (`XGrabKeyboard`) and pointer (`XGrabPointer`) on `overlay` / `root` so `KeyRelease(Alt_L / Alt_R / Meta_L)`, `Tab`, `Shift+Tab`, `Left`/`Right`, `Escape`, `Return`, and mouse click/hover work deterministically. Add a `100 ms` safety fallback poll `XQueryKeymap` during open state in case an external window/XTest drops the `Alt` `KeyRelease` event, guaranteeing focus never gets stuck.
 
-2. **Window Enumeration (Active Workspace Only — EWMH `x11_windows.c`):**
+2. **Window Enumeration (Active Workspace Only - EWMH `x11_windows.c`):**
    - Read `_NET_CURRENT_DESKTOP` (`current_ws`) and `_NET_NUMBER_OF_DESKTOPS`.
    - Read `_NET_CLIENT_LIST_STACKING` (top-to-bottom MRU stacking order). Reverse order so most-recently-focused window is index `0`, and pre-select index `1` on first `Alt + Tab` press (wrapping to `0` if only 1 window exists; if 0 windows exist on `current_ws`, flash `750 ms` pill `"No open windows on Workspace N"` and return cleanly).
    - Filter each client window:
@@ -218,7 +218,7 @@ Extend **Settings** right/main section with a card **`DESKTOP APPEARANCE & MULTI
    - Read title via `_NET_WM_NAME` (UTF-8) -> fallback `WM_NAME`, `WM_CLASS`, and highest-res icon (`<= 48px` best match) from `_NET_WM_ICON` -> fallback `GtkIconTheme` using lowercase `WM_CLASS` (`class_name` / `instance_name`) -> generic `application-x-executable`.
 
 3. **Two Render Modes (`Compact` Default vs `Live Preview`):**
-   - **`Compact` Mode (Default — `0 MB` Video Buffers):**
+   - **`Compact` Mode (Default - `0 MB` Video Buffers):**
      - Horizontal card strip (wrapping cleanly to 2 rows max or horizontal scroll arrows if `> 6` windows on `1366px` / `> 8` windows on `1920px`).
      - Each card (`144x112`): `48x48` sharp icon + app/window title (2 lines ellipsized) + `"Minimized"` muted badge if `is_minimized`.
      - Bottom status bar inside the Switcher card displays the **full, clear title/tab name** of the currently highlighted window (so long YouTube titles/IDE filenames are always legible).
@@ -229,7 +229,7 @@ Extend **Settings** right/main section with a card **`DESKTOP APPEARANCE & MULTI
        - Call `XCompositeNameWindowPixmap(dpy, xid)` wrapped in an `XSetErrorHandler` trap (falling back gracefully if a window unmaps mid-capture).
        - Create `XRenderPicture` wrapped cleanly and bilinear-scale (`XRenderSetPictureFilter(..., "bilinear", ...)` + `XTransform`) onto an ARGB `cairo_image_surface` (`208x118`), rounding corners seamlessly via Cairo clip.
        - Update cached per-window snapshot (`208x118`, max `<= 12` slots MRU-evicted) so if the user later minimizes that window, the cached frame remains visible under a subtle `"Minimized"` overlay pill instead of going blank.
-       - Destroy the `83 ms` `g_timeout_add` timer AND `XFreePixmap` immediately when `Alt + Tab` closes — **`0%` CPU and zero XComposite pixmap churn whenever the Switcher is closed**.
+       - Destroy the `83 ms` `g_timeout_add` timer AND `XFreePixmap` immediately when `Alt + Tab` closes - **`0%` CPU and zero XComposite pixmap churn whenever the Switcher is closed**.
 
 4. **Surface Styling Parity (Glass vs Solid):**
    - When `effective_style == SOLID`: Switcher, Workspace Overview, Workspace Pill, and Brightness/Volume OSD use crisp opaque Slate (`#111827` surface, `#182235` active card, `1px` `#334155` border, `1px` `#3B82F6` focus outline, optional soft `4px` drop shadow when compositing off).

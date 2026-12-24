@@ -1,4 +1,4 @@
-# MutaraOS Zsh Configuration — Kali-Inspired 2-Line Prompt in Electric Blue & Cyan
+# MutaraOS Zsh Configuration - Kali-Inspired 2-Line Prompt in Electric Blue & Cyan
 setopt PROMPT_SUBST
 setopt HIST_IGNORE_DUPS
 setopt SHARE_HISTORY

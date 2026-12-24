@@ -6,7 +6,8 @@
 use crate::config::ThemePreference;
 use crate::config_desktop::{
     active_profile_path, load_desktop_ui_config, read_active_profile_name,
-    resolve_effective_desktop_ui, resolve_glass_gtk4_css_source, VisualStyle,
+    resolve_effective_desktop_ui, resolve_glass_gtk4_css_source, sync_user_desktop_theme_assets,
+    VisualStyle,
 };
 use crate::ui::icons::apply_resolved_theme_to_icons;
 use crate::ui::load_css_provider;
@@ -123,6 +124,7 @@ pub fn is_glass_css_active_for_test() -> bool {
 }
 
 pub fn reload_desktop_glass_css() -> bool {
+    let _ = sync_user_desktop_theme_assets();
     let cfg = load_desktop_ui_config();
     let prof = read_active_profile_name(&active_profile_path());
     let eff = resolve_effective_desktop_ui(&cfg, &prof);

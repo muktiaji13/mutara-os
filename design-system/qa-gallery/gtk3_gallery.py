@@ -62,7 +62,7 @@ def main() -> int:
         screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER
     )
 
-    win = Gtk.Window(title="MutaraOS Design System — GTK3 Validation Gallery")
+    win = Gtk.Window(title="MutaraOS Design System - GTK3 Validation Gallery")
     win.set_default_size(1240, 720)
     win.set_decorated(False)
 
@@ -82,7 +82,7 @@ def main() -> int:
 
     active_task = Gtk.ToggleButton(label="Mutara Files")
     active_task.set_active(True)
-    inactive_task = Gtk.Button(label="Terminal — zsh")
+    inactive_task = Gtk.Button(label="Terminal - zsh")
     panel.pack_start(active_task, False, False, 0)
     panel.pack_start(inactive_task, False, False, 0)
 
@@ -117,7 +117,7 @@ def main() -> int:
     toolbar.pack_end(search_entry, False, False, 0)
     root.pack_start(toolbar, False, False, 0)
 
-    # 3. Content Grid (16px margins & spacing — strict 8px grid)
+    # 3. Content Grid (16px margins & spacing - strict 8px grid)
     content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
     content.set_margin_top(16)
     content.set_margin_bottom(16)
@@ -133,12 +133,12 @@ def main() -> int:
     # Typography Card
     typo_card, typo_body = make_card("Typography Hierarchy (Inter)")
     for cls, sample in [
-        ("mutara-page-title", "Page Title — 20px SemiBold (#F1F5F9)"),
-        ("mutara-section-title", "Section Title — 16px SemiBold (#F1F5F9)"),
-        ("mutara-subsection-title", "Subsection Title — 14px SemiBold (#F1F5F9)"),
-        ("", "Body Text — 13px Regular (#F1F5F9) for clean daily readability"),
-        ("mutara-secondary", "Secondary Text — 12px Regular (#94A3B8) for descriptions"),
-        ("mutara-metadata", "Metadata — 11px Regular (#94A3B8) · Modified 2m ago · 4.2 KiB"),
+        ("mutara-page-title", "Page Title - 20px SemiBold (#F1F5F9)"),
+        ("mutara-section-title", "Section Title - 16px SemiBold (#F1F5F9)"),
+        ("mutara-subsection-title", "Subsection Title - 14px SemiBold (#F1F5F9)"),
+        ("", "Body Text - 13px Regular (#F1F5F9) for clean daily readability"),
+        ("mutara-secondary", "Secondary Text - 12px Regular (#94A3B8) for descriptions"),
+        ("mutara-metadata", "Metadata - 11px Regular (#94A3B8) · Modified 2m ago · 4.2 KiB"),
     ]:
         lbl = Gtk.Label(label=sample, xalign=0.0)
         if cls:
@@ -147,7 +147,7 @@ def main() -> int:
     left_col.pack_start(typo_card, False, False, 0)
 
     # Button Variants Card (Standard 36px & Compact 32px)
-    btn_card, btn_body = make_card("Buttons — 36px Standard & 32px Compact Variants")
+    btn_card, btn_body = make_card("Buttons - 36px Standard & 32px Compact Variants")
     std_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     btn_primary = Gtk.Button(label="Primary Action")
     btn_primary.get_style_context().add_class("suggested-action")
@@ -171,7 +171,7 @@ def main() -> int:
     left_col.pack_start(btn_card, False, False, 0)
 
     # Input Fields Card (36px Standard + Error Validation)
-    inp_card, inp_body = make_card("Input Fields — 36px Standard & Validation States")
+    inp_card, inp_body = make_card("Input Fields - 36px Standard & Validation States")
     inp_normal = Gtk.Entry()
     inp_normal.set_text("mutara-workstation")
     inp_err = Gtk.Entry()

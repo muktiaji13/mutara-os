@@ -76,6 +76,33 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
         self.assertIn("theyogapratama87@gmail.com", sec_txt)
         self.assertIn("Polkit", sec_txt)
 
+    def test_feature_showcase_screenshots_exist_and_are_embedded_in_readme(self) -> None:
+        expected_screenshots = [
+            "docs/screenshots/01-frosted-glass-desktop-and-notify.png",
+            "docs/screenshots/02-mutara-launchpad-glass.png",
+            "docs/screenshots/03-workspace-overview-glass.png",
+            "docs/screenshots/04-mutara-control-center-settings.png",
+            "docs/screenshots/05-mutara-software-and-toolchains.png",
+            "docs/screenshots/06-dolphin-mutara-slate-glass.png",
+            "docs/screenshots/07-mutara-app-center.png",
+        ]
+        readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("## Desktop & Feature Showcase", readme_txt)
+        self.assertIn("sudo apt update && sudo apt install -y mutara-control-center", readme_txt)
+
+        for rel in expected_screenshots:
+            shot_path = REPO_ROOT / rel
+            self.assertTrue(shot_path.is_file(), f"Missing showcase screenshot: {rel}")
+            self.assertGreater(
+                shot_path.stat().st_size,
+                32 * 1024,
+                f"Showcase screenshot unexpectedly small (<32 KiB): {rel}",
+            )
+            with shot_path.open("rb") as fh:
+                magic = fh.read(8)
+            self.assertEqual(magic, b"\x89PNG\r\n\x1a\n", f"Invalid PNG header in {rel}")
+            self.assertIn(rel, readme_txt, f"README.md does not embed showcase screenshot: {rel}")
+
     def test_ci_workflow_valid_yaml_and_runs_core_suites(self) -> None:
         ci_path = REPO_ROOT / ".github/workflows/ci.yml"
         self.assertTrue(ci_path.is_file(), "Missing .github/workflows/ci.yml")
@@ -120,6 +147,52 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
                 FORBIDDEN_COMPANION_RE.search(txt),
                 f"Forbidden excluded third-party companion reference in {p}",
             )
+            self.assertNotIn("\u2014", txt, f"Forbidden em-dash character found in {p}")
+
+    def test_zero_em_dashes_across_all_repo_sources_and_docs(self) -> None:
+        text_exts = {
+            ".md",
+            ".txt",
+            ".rs",
+            ".c",
+            ".h",
+            ".py",
+            ".sh",
+            ".css",
+            ".qss",
+            ".qml",
+            ".xml",
+            ".yml",
+            ".yaml",
+            ".json",
+            ".toml",
+            ".conf",
+            ".desktop",
+            ".policy",
+            ".desc",
+            ".theme",
+        }
+        offenders: list[str] = []
+        for p in sorted(REPO_ROOT.rglob("*")):
+            if not p.is_file() or ".git" in p.parts or "target" in p.parts:
+                continue
+            if p.suffix.lower() not in text_exts and p.name not in {
+                "LICENSE",
+                "Makefile",
+                "control",
+                "copyright",
+                ".zshrc",
+                "mutara-profile",
+                "mutara-android",
+                "mutara-bluetooth",
+                "mutara-wine",
+                "mutara-efi-postinstall",
+            }:
+                continue
+            txt = p.read_text(encoding="utf-8")
+            if "\u2014" in txt:
+                offenders.append(f"{p.relative_to(REPO_ROOT)} ({txt.count(chr(0x2014))})")
+        self.assertEqual(offenders, [], f"Em-dash (U+2014) is forbidden across repository files: {offenders[:15]}")
 
 
 if __name__ == "__main__":

@@ -130,7 +130,7 @@ static void sync_error_ui(MutaraGreeterApp *app) {
     }
     if (app->auth.state == GREETER_STATE_READY_NOPASSWD) {
         gtk_entry_set_placeholder_text(GTK_ENTRY(app->pass_entry),
-                                       "Live session ready — press Enter");
+                                       "Live session ready - press Enter");
     } else {
         gtk_entry_set_placeholder_text(GTK_ENTRY(app->pass_entry), "Password");
     }

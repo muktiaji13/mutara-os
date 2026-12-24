@@ -173,6 +173,39 @@ EOF
 }
 
 MUTARA_GLASS_CSS_CHANGED=0
+MUTARA_NOTIFY_CSS_CHANGED=0
+
+sync_notify_theme_file() {
+  local src="$1"
+  local dst="$2"
+  [[ -f "${src}" && ! -L "${src}" ]] || return 0
+  local dst_dir
+  dst_dir="$(dirname "${dst}")"
+  [[ -L "${dst_dir}" || -L "${dst}" ]] && return 0
+  mkdir -p "${dst_dir}"
+  local tmp
+  tmp="$(mktemp "${dst_dir}/.$(basename "${dst}").tmp.XXXXXX")"
+  cp -f "${src}" "${tmp}"
+  chmod 0644 "${tmp}"
+  if [[ -f "${dst}" && ! -L "${dst}" ]] && cmp -s "${tmp}" "${dst}"; then
+    rm -f "${tmp}"
+    return 0
+  fi
+  MUTARA_NOTIFY_CSS_CHANGED=1
+  mv -f "${tmp}" "${dst}"
+}
+
+sync_notifyd_user_themes() {
+  local share_dir="$1"
+  [[ -n "${share_dir}" && -d "${share_dir}" ]] || return 0
+  local themes_root="${MUTARA_USER_THEMES_DIR:-${HOME}/.local/share/themes}"
+  [[ -L "${themes_root}" ]] && return 0
+  mkdir -p "${themes_root}"
+  [[ -L "${themes_root}/Mutara-Dark" ]] || \
+    sync_notify_theme_file "${share_dir}/mutara-notify-dark.css" "${themes_root}/Mutara-Dark/xfce-notify-4.0/gtk.css"
+  [[ -L "${themes_root}/Mutara-Glass" ]] || \
+    sync_notify_theme_file "${share_dir}/mutara-notify-glass.css" "${themes_root}/Mutara-Glass/xfce-notify-4.0/gtk.css"
+}
 
 write_gtk_glass_file() {
   local dst="$1"
@@ -476,6 +509,8 @@ sync_desktop_ui() {
 
   local gtk3_changed=0
   MUTARA_GLASS_CSS_CHANGED=0
+  MUTARA_NOTIFY_CSS_CHANGED=0
+  sync_notifyd_user_themes "${share_dir}"
   if [[ "${eff_style}" == "glass" ]]; then
     write_gtk_glass_file "${gtk3_dir}/mutara-glass-active.css" "${share_dir}/mutara-glass-gtk3.css" true
     gtk3_changed="${MUTARA_GLASS_CSS_CHANGED}"
@@ -495,12 +530,17 @@ sync_desktop_ui() {
       xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
     sync_picom_compositor "$([[ "${eff_style}" == "glass" ]] && echo true || echo false)" "${eff_switcher}"
 
-    local notify_op="1.0"
+    local notify_theme="Mutara-Dark"
     if [[ "${eff_style}" == "glass" ]]; then
-      notify_op="0.88"
+      notify_theme="Mutara-Glass"
     fi
-    xfconf-query -c xfce4-notifyd -p /initial-opacity -s "${notify_op}" 2>/dev/null || \
-      xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s "${notify_op}" 2>/dev/null || true
+    xfconf-query -c xfce4-notifyd -p /theme -s "${notify_theme}" 2>/dev/null || \
+      xfconf-query -c xfce4-notifyd -p /theme -n -t string -s "${notify_theme}" 2>/dev/null || true
+    xfconf-query -c xfce4-notifyd -p /initial-opacity -s 1.0 2>/dev/null || \
+      xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s 1.0 2>/dev/null || true
+    if ! is_test_sandbox; then
+      pkill -u "$(id -u)" -x xfce4-notifyd 2>/dev/null || true
+    fi
 
     sync_panel_and_dock_layout "${eff_layout}" "${eff_style}" "${mode}" "${plank_bin}" "${gtk3_changed}"
     if ! is_test_sandbox; then

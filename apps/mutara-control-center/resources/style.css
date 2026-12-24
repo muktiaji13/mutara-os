@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Mutara Control Center v0.2.0 — Centralized Mutara Master Design System Stylesheet */
+/* Mutara Control Center v0.2.0 - Centralized Mutara Master Design System Stylesheet */
 /* Consumes @define-color variables from /usr/share/mutara/design-system/tokens.css */
 
 window.mutara-window {

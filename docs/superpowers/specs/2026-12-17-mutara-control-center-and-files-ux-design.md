@@ -1,4 +1,4 @@
-# MutaraOS v0.2.0 — Mutara Control Center, System Tuner & Dolphin-Grade File Manager UX Design Specification
+# MutaraOS v0.2.0 - Mutara Control Center, System Tuner & Dolphin-Grade File Manager UX Design Specification
 
 - **Status:** Draft (Pending Operator Approval)
 - **Author:** Mukti & Antigravity
@@ -72,12 +72,12 @@ From hands-on daily-driver evaluation against polished Linux desktop benchmarks 
 
 ## 4. Approaches Considered
 
-### Approach A: Native GTK `4.6` Port + Lightweight Tabular Task Manager + Centralized `tokens.css` — **Selected**
+### Approach A: Native GTK `4.6` Port + Lightweight Tabular Task Manager + Centralized `tokens.css` - **Selected**
 - **How it works:** Ports `banyux-control-center` & `banyux-tuner` natively to GTK `4.6` under `apps/mutara-control-center`, replaces standalone BANYUX stylesheets with centralized `tokens.css` rules, slims Task Manager rows from 11 widgets (`GtkProgressBar` + nested badges) down to 6 flat tabular labels defaulting to `User Processes` + `libc::malloc_trim(0)` on tab leave, and upgrades `Mutara Files` selection/paste/hidden/cut/close-button UX in parallel.
 - **Tradeoffs:** Requires refactoring GTK `4.10` `FileDialog` calls, updating component CSS classes across 10 Control Center pages, and reworking `TaskManagerPage` row factories & `Mutara Files` grid/clipboard state.
 - **Why selected:** Chosen by operator (`"gas pendekatan A"`). Preserves native `< 35–40 MiB` RAM efficiency and instant startup on Celeron N4020 while achieving 100% visual cohesion with `Mutara Files`.
 
-### Approach B: Tauri / WebKit2GTK Frontend Over `mutara-tuner` CLI — **Rejected**
+### Approach B: Tauri / WebKit2GTK Frontend Over `mutara-tuner` CLI - **Rejected**
 - **How it works:** Wraps `mutara-tuner` JSON subcommands in a Tauri HTML/CSS WebView app.
 - **Tradeoffs:** Consumes `~160–220 MiB` RAM for `WebKitWebProcess` and adds multi-second WebView cold-start latency, directly contradicting the goal of a lightweight system monitor & RAM optimizer.
 
@@ -112,7 +112,7 @@ From hands-on daily-driver evaluation against polished Linux desktop benchmarks 
      - `CPU_WARMUP_MS` increased from `250 ms` to `600 ms` so initial tab switch renders frame 1 calmly before computing calibrated CPU deltas.
      - Switching away from `PageId::TaskManager`, `PageId::StorageAnalyzer`, or `PageId::SystemCare` invokes `TaskManagerPage::release_inactive_buffers()` (shrinking `StringList` to `0` while hidden and shrinking collector hashmaps) followed by `unsafe { libc::malloc_trim(0); }` on Linux glibc so freed heap arenas return to the OS immediately.
 4. **Dark-Only Centralized Theme & `Settings` Environment Card (Builder Call):**
-   - Per Section 2 & 13 of the `Mutara Master Design System` (*"Use a dark-first interface... Light mode may be supported later, but dark mode must be the primary visual identity"*), `Mutara Control Center` in `v0.2.0` is strictly **Dark-only (`Mutara Dark — Slate`)** on `/usr/share/mutara/design-system/tokens.css`.
+   - Per Section 2 & 13 of the `Mutara Master Design System` (*"Use a dark-first interface... Light mode may be supported later, but dark mode must be the primary visual identity"*), `Mutara Control Center` in `v0.2.0` is strictly **Dark-only (`Mutara Dark - Slate`)** on `/usr/share/mutara/design-system/tokens.css`.
    - `style_light.css` and `ResolvedTheme::Light` are removed so `Mutara Control Center` never turns white against dark XFWM4 titlebars and `Mutara Files`.
    - In `Settings` (`src/ui/pages/settings.rs`), the legacy BANYUX 3-way `System / Dark / Light` card is replaced by a **`Design System & OS Environment`** card showing active centralized `Mutara Dark (Slate)` token status plus 1-click GUI buttons for `/usr/local/bin/mutara-profile` (`Daily`, `Developer`, `Security`, and `RAM Saver`).
    - Legacy `style_light.css` switching assertions in `tests/gtk_lifecycle.rs` are updated to verify centralized `tokens.css` dark-token loading and zero off-palette colors.
@@ -138,7 +138,7 @@ From hands-on daily-driver evaluation against polished Linux desktop benchmarks 
 ### 5.3 Summary of Builder Calls
 
 1. **Rebranding & Binary Names:** `mutara-control-center` (`org.mutara.ControlCenter.desktop`), `mutara-tuner`, `mutara-tuner-helper`, and `/usr/share/polkit-1/actions/org.mutara.SystemTuner.policy`.
-2. **Dark-Only `v0.2.0` Theme & `mutara-profile` GUI Integration:** Retire `style_light.css` in favor of centralized `/usr/share/mutara/design-system/tokens.css` (`Mutara Dark — Slate`) and repurpose the `Settings` appearance card into a `Design System & OS Environment` card with 1-click `Daily / Developer / Security` + `RAM Saver` profile controls.
+2. **Dark-Only `v0.2.0` Theme & `mutara-profile` GUI Integration:** Retire `style_light.css` in favor of centralized `/usr/share/mutara/design-system/tokens.css` (`Mutara Dark - Slate`) and repurpose the `Settings` appearance card into a `Design System & OS Environment` card with 1-click `Daily / Developer / Security` + `RAM Saver` profile controls.
 3. **Task Manager Row & Memory Architecture:** Default scope = `User Processes` (`All System` 1 click away), flat 6-label tabular rows (`32px` height, no per-row `GtkProgressBar`), `600 ms` initial CPU delta warmup, and `libc::malloc_trim(0)` on tab exit.
 4. **Dimming Opacity Values in `Mutara Files`:** `.is-hidden-entry` = `0.58` opacity; `.is-cut-pending` = `0.42` opacity; `8px` (`4px + 4px` outer cell margin) physical separation between adjacent selected `GtkGridView` cards.
 5. **Git Branch & Release Versioning:** Create `feat/mutara-os-v0.2.0` on top of the verified `v0.1.0` commit (`320ea29`), bump `/etc/os-release` to `0.2.0`, and emit `mutara-os-0.2.0-amd64.iso` + `mutara-os-0.2.0-personal-agy-amd64.iso` on `/mnt/hdd`.
@@ -158,4 +158,4 @@ From hands-on daily-driver evaluation against polished Linux desktop benchmarks 
    - Extended to capture & inspect live VM screenshots of:
      - **`Mutara Control Center`** (`Dashboard`, `Task Manager`, and `System Tuner` / `900×600` resize)
      - **`Mutara Files` v0.2.0 UX** (showing 2 adjacent selected items cleanly separated + dimmed hidden/cut file + flat hover-only tab `x` button)
-   - Every screenshot inspected via `read_file` with zero clipped controls, zero resting `x` boxes, cold-boot OS effective RAM `<= 550 MiB`, and both hybrid ISOs (`mutara-os-0.2.0-amd64.iso` & `mutara-os-0.2.0-personal-agy-amd64.iso` — with backward-compatible symlinks or updated filenames) passing `test_iso_verify.sh`.
+   - Every screenshot inspected via `read_file` with zero clipped controls, zero resting `x` boxes, cold-boot OS effective RAM `<= 550 MiB`, and both hybrid ISOs (`mutara-os-0.2.0-amd64.iso` & `mutara-os-0.2.0-personal-agy-amd64.iso` - with backward-compatible symlinks or updated filenames) passing `test_iso_verify.sh`.

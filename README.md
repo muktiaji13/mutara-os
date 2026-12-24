@@ -24,6 +24,20 @@
 
 ---
 
+## Desktop & Feature Showcase
+
+![MutaraOS Frosted Glass Desktop, Mutara Dock, kitty Terminal, Brightness OSD Pill, and 32-Bit RGBA Frosted-Glass Notification](docs/screenshots/01-frosted-glass-desktop-and-notify.png)
+
+*System-wide Frosted Glass mode (`macOS Top + Dock` layout): `28px` frosted status bar, live `dual_kawase` blurred `kitty` terminal (`0.74` opacity), floating frosted-glass `Mutara Dock`, interactive bottom Brightness OSD pill, and 32-bit RGBA Frosted-Glass `xfce4-notifyd` OS Notification (`OTA v0.4.1`).*
+
+| Feature Preview | Feature Preview |
+| :---: | :---: |
+| ![Mutara Launchpad Frosted Glass App Grid](docs/screenshots/02-mutara-launchpad-glass.png)<br>**`Mutara Launchpad` (`6 x 4` Paginated Glass App Grid)**<br>Triggered via `Super` or `Alt + F1` under `macOS Top + Dock` with instant search filtering and pure-vector `Mutara-Icons`. | ![MutaraOS 4-Workspace Overview](docs/screenshots/03-workspace-overview-glass.png)<br>**4-Workspace Overview (`Super + Tab` & 3-Finger Swipe Up)**<br>Native C11 + GTK3 + Cairo multitasking switcher inside `mutara-osd` (`~6 MiB` PSS) with arrow navigation and click-to-focus. |
+| ![Mutara Control Center Desktop Appearance and Multitasking](docs/screenshots/04-mutara-control-center-settings.png)<br>**`Mutara Control Center v0.4.1` (`Desktop Appearance & Multitasking`)**<br>Live 1-click toggle between `Solid Slate` (`0 MB` compositor) and `Frosted Glass`, `Compact List` vs `Live Preview` `Alt + Tab`, 3-finger gestures, and layout switching. | ![Mutara Control Center Software and Modular Toolchains](docs/screenshots/05-mutara-software-and-toolchains.png)<br>**`Software & Updates` (OS Modes & On-Demand Packs)**<br>Switch between `Daily`, `Developer`, `Security`, and `RAM Saver` modes, control Never-Auto-On Bluetooth, and install `Toolchains`, `Kali-Sec`, `Android (.apk)`, and `Windows (.exe)`. |
+| ![KDE Dolphin Mutara Slate and Glass Edition](docs/screenshots/06-dolphin-mutara-slate-glass.png)<br>**KDE Dolphin (`Mutara Slate & Glass Edition`)**<br>Styled via `qt5ct` (`mutara-slate-dark.qss` / `mutara-glass-dark.qss`) and pure-vector `Mutara-Icons` with `kitty` (`Shift + F4`) and `File Roller` integration. | ![Mutara App Center Unified Software Store](docs/screenshots/07-mutara-app-center.png)<br>**`Mutara App Center` & Official Signed APT Repository**<br>Native Rust + GTK 4.6 store managing Ubuntu APT, GPG-signed Mutara ecosystem packages (including OTA desktop upgrades), Flatpak, and local `.deb` installers. |
+
+---
+
 ## Architecture & Core Components
 
 | Layer | Component | Implementation & Resource Profile |
@@ -96,6 +110,15 @@ copy /b mutara-os-0.4.0-amd64.iso.part* mutara-os-0.4.0-amd64.iso
 certutil -hashfile mutara-os-0.4.0-amd64.iso SHA256
 ```
 
+### Over-the-Air (OTA) Desktop Updates (No ISO Re-Download Needed)
+
+Installed `MutaraOS v0.4.0` systems already trust the GPG-signed **Mutara Official APT Repository** (`https://muktiaji13.github.io/mutara-apt-repo`). New desktop UI upgrades, theme assets, and `mutara-profile` enhancements (such as **`Mutara Control Center v0.4.1`** with true 32-bit RGBA Frosted-Glass OS Notifications) can be applied directly via **`Mutara App Center`** or APT without downloading or flashing a new ISO:
+
+```bash
+sudo apt update && sudo apt install -y mutara-control-center
+mutara-profile sync-ui
+```
+
 ---
 
 ## On-Demand Profiles, Theme Packs & Runtime CLI (`mutara-profile`)
@@ -137,6 +160,7 @@ mutara-profile install windows-wine         # WineHQ Official Stable 64/32-bit r
 ```text
 MutaraOS/
 |-- .github/                           # GitHub Actions CI workflow, Issue & Pull Request templates
+|-- docs/screenshots/                  # Desktop & feature showcase screenshots embedded in README.md
 |-- design-system/
 |   |-- tokens.json                    # Centralized v0.4.0 palette, spacing, radii & typography tokens
 |   |-- build-tokens.py                # Compiles GTK3/4, Qt5 QSS, Mutara-Dark/Mutara-Glass XFWM4, picom, kitty, Plank, GRUB, Plymouth
@@ -198,12 +222,12 @@ bash tests/test_iso_verify.sh /mnt/hdd/home/mukti/.cache/mutara-build/output/mut
 
 ## Mutara Ecosystem Repositories
 
-- **[mutara-os](https://github.com/muktiaji13/mutara-os)** — OS remaster pipeline, centralized design system, `mutara-greeter`, `mutara-osd`, and declarative rootfs overlay
-- **[mutara-system](https://github.com/muktiaji13/mutara-system)** — `Mutara Control Center`, `Mutara System Tuner`, and Polkit privileged helpers
-- **[mutara-app-center](https://github.com/muktiaji13/mutara-app-center)** — `Mutara App Center` unified GTK4 software store
-- **[mutara-apt-repo](https://github.com/muktiaji13/mutara-apt-repo)** — Signed official APT repository (`https://muktiaji13.github.io/mutara-apt-repo`)
-- **[mutara-remote](https://github.com/muktiaji13/mutara-remote)** — Native remote desktop & terminal session suite
-- **[mutara-files](https://github.com/muktiaji13/mutara-files)** — Lightweight Rust + GTK4 file manager
+- **[mutara-os](https://github.com/muktiaji13/mutara-os)** - OS remaster pipeline, centralized design system, `mutara-greeter`, `mutara-osd`, and declarative rootfs overlay
+- **[mutara-system](https://github.com/muktiaji13/mutara-system)** - `Mutara Control Center`, `Mutara System Tuner`, and Polkit privileged helpers
+- **[mutara-app-center](https://github.com/muktiaji13/mutara-app-center)** - `Mutara App Center` unified GTK4 software store
+- **[mutara-apt-repo](https://github.com/muktiaji13/mutara-apt-repo)** - Signed official APT repository (`https://muktiaji13.github.io/mutara-apt-repo`)
+- **[mutara-remote](https://github.com/muktiaji13/mutara-remote)** - Native remote desktop & terminal session suite
+- **[mutara-files](https://github.com/muktiaji13/mutara-files)** - Lightweight Rust + GTK4 file manager
 
 ---
 
