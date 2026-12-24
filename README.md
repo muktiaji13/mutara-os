@@ -75,13 +75,25 @@
 
 ## Download, Integrity Verification & Flashing
 
-Download the single-file `< 2.00 GiB` `mutara-os-0.4.0-amd64.iso` and `mutara-os-0.4.0-amd64.iso.sha256` from [GitHub Releases](https://github.com/muktiaji13/mutara-os/releases), verify the SHA-256 checksum, and write the hybrid BIOS/UEFI image to a USB drive (`>= 4 GB`):
+Download `mutara-os-0.4.0-amd64.iso.part*` and `mutara-os-0.4.0-amd64.iso.sha256` (or the single-file `< 2.00 GiB` `mutara-os-0.4.0-amd64.iso` when available) from [GitHub Releases](https://github.com/muktiaji13/mutara-os/releases), reassemble the split chunks if downloading the multi-part assets, verify the SHA-256 checksum, and write the hybrid BIOS/UEFI image to a USB drive (`>= 4 GB` via `dd`, Ventoy, or Rufus):
 
 ```bash
+# 1. Reassemble split release parts (Linux / macOS)
+cat mutara-os-0.4.0-amd64.iso.part* > mutara-os-0.4.0-amd64.iso
+
+# 2. Verify per-part and full-ISO SHA-256 integrity
+sha256sum -c mutara-os-0.4.0-amd64.iso.parts.sha256
 sha256sum -c mutara-os-0.4.0-amd64.iso.sha256
 
-# Replace /dev/sdX with your target USB block device (verify via lsblk first)
+# 3. Flash to USB (replace /dev/sdX with your target USB block device; verify via lsblk first)
 sudo dd if=mutara-os-0.4.0-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+On Windows (`cmd.exe`):
+
+```bat
+copy /b mutara-os-0.4.0-amd64.iso.part* mutara-os-0.4.0-amd64.iso
+certutil -hashfile mutara-os-0.4.0-amd64.iso SHA256
 ```
 
 ---
