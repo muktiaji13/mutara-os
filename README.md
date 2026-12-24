@@ -81,9 +81,9 @@ Download `mutara-os-0.4.0-amd64.iso.part*` and `mutara-os-0.4.0-amd64.iso.sha256
 # 1. Reassemble split release parts (Linux / macOS)
 cat mutara-os-0.4.0-amd64.iso.part* > mutara-os-0.4.0-amd64.iso
 
-# 2. Verify per-part and full-ISO SHA-256 integrity
-sha256sum -c mutara-os-0.4.0-amd64.iso.parts.sha256
+# 2. Verify full-ISO (and per-part) SHA-256 integrity
 sha256sum -c mutara-os-0.4.0-amd64.iso.sha256
+sha256sum -c SHA256SUMS.txt
 
 # 3. Flash to USB (replace /dev/sdX with your target USB block device; verify via lsblk first)
 sudo dd if=mutara-os-0.4.0-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
