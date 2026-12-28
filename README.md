@@ -112,7 +112,7 @@ certutil -hashfile mutara-os-0.4.0-amd64.iso SHA256
 
 ### Over-the-Air (OTA) Desktop Updates (No ISO Re-Download Needed)
 
-Installed `MutaraOS v0.4.0` systems already trust the GPG-signed **Mutara Official APT Repository** (`https://muktiaji13.github.io/mutara-apt-repo`). New desktop UI upgrades, theme assets, and `mutara-profile` enhancements (such as **`Mutara Control Center v0.4.1`** with true 32-bit RGBA Frosted-Glass OS Notifications) can be applied directly via **`Mutara App Center`** or APT without downloading or flashing a new ISO:
+Installed `MutaraOS v0.4.0` systems already trust the GPG-signed **Mutara Official APT Repository** (`https://apt.mutaras.my.id`). New desktop UI upgrades, theme assets, and `mutara-profile` enhancements (such as **`Mutara Control Center v0.4.1`** with true 32-bit RGBA Frosted-Glass OS Notifications) can be applied directly via **`Mutara App Center`** or APT without downloading or flashing a new ISO:
 
 ```bash
 sudo apt update && sudo apt install -y mutara-control-center
@@ -225,7 +225,7 @@ bash tests/test_iso_verify.sh /mnt/hdd/home/mukti/.cache/mutara-build/output/mut
 - **[mutara-os](https://github.com/muktiaji13/mutara-os)** - OS remaster pipeline, centralized design system, `mutara-greeter`, `mutara-osd`, and declarative rootfs overlay
 - **[mutara-system](https://github.com/muktiaji13/mutara-system)** - `Mutara Control Center`, `Mutara System Tuner`, and Polkit privileged helpers
 - **[mutara-app-center](https://github.com/muktiaji13/mutara-app-center)** - `Mutara App Center` unified GTK4 software store
-- **[mutara-apt-repo](https://github.com/muktiaji13/mutara-apt-repo)** - Signed official APT repository (`https://muktiaji13.github.io/mutara-apt-repo`)
+- **[mutara-apt-repo](https://github.com/muktiaji13/mutara-apt-repo)** - Signed official APT repository (`https://apt.mutaras.my.id`)
 - **[mutara-remote](https://github.com/muktiaji13/mutara-remote)** - Native remote desktop & terminal session suite
 - **[mutara-files](https://github.com/muktiaji13/mutara-files)** - Lightweight Rust + GTK4 file manager
 
