@@ -81,7 +81,8 @@ PURGE_PATTERNS=(
   apport 'apport-*' whoopsie kerneloops
   update-notifier 'update-manager*'
   zsys 'system-config-printer*'
-  xfce4-terminal plank
+  xfce4-terminal plank bamfdaemon 'libplank*'
+  'xdg-desktop-portal-gnome*' 'thunar*'
   'libwebkit2gtk-*' 'libjavascriptcoregtk-*'
   yelp libyelp0 gnome-user-docs ubuntu-docs zenity zenity-common
   libllvm13
@@ -125,9 +126,9 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   xfce4-whiskermenu-plugin kitty picom x11-utils mesa-utils xfce4-notifyd \
   xfce4-pulseaudio-plugin xfce4-power-manager xfce4-power-manager-plugins \
   xfce4-screenshooter mousepad ristretto \
-  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart \
+  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart ffmpegthumbs \
   gvfs gvfs-backends gvfs-fuse udisks2 policykit-1-gnome \
-  network-manager-gnome iwd pavucontrol pulseaudio-utils brightnessctl \
+  network-manager-gnome iwd pavucontrol pulseaudio-utils brightnessctl libnotify-bin \
   bluez blueman rfkill \
   lightdm liblightdm-gobject-1-0 \
   libgtk-3-0 libgtk-4-1 librsvg2-common \
@@ -189,6 +190,7 @@ chmod 0755 \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-bluetooth" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-android" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-tinydroid" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall"
 chmod 0644 "${SQUASHFS_ROOT}/etc/profile.d/mutara-perf.sh" \
   "${SQUASHFS_ROOT}/etc/X11/Xsession.d/90mutara-qt" \
@@ -196,6 +198,10 @@ chmod 0644 "${SQUASHFS_ROOT}/etc/profile.d/mutara-perf.sh" \
   "${SQUASHFS_ROOT}/etc/apt/sources.list.d/mutara.list"
 if [[ -f "${SQUASHFS_ROOT}/usr/lib/x86_64-linux-gnu/qt5/plugins/styles/breeze.so" ]] && [[ -f "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf" ]]; then
   sed -i 's|^style=.*|style=Breeze|' "${SQUASHFS_ROOT}/etc/skel/.config/qt5ct/qt5ct.conf"
+fi
+
+if [[ -f "${SQUASHFS_ROOT}/usr/share/xdg-desktop-portal/portals/gtk.portal" ]]; then
+  sed -i 's|^UseIn=.*|UseIn=gnome;xfce;|' "${SQUASHFS_ROOT}/usr/share/xdg-desktop-portal/portals/gtk.portal"
 fi
 
 # Ensure XFCE system-wide fallback panel matches skel

@@ -28,9 +28,11 @@ cp -a "${OVERLAY_SRC}/." "${SQUASHFS_ROOT}/"
 ln -sf ../usr/lib/os-release "${SQUASHFS_ROOT}/etc/os-release"
 cp -f "${OVERLAY_SRC}/etc/skel/.zshrc" "${SQUASHFS_ROOT}/root/.zshrc"
 chmod 0755 \
+  "${SQUASHFS_ROOT}/usr/local/bin/dolphin" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-profile" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-bluetooth" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-android" \
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-tinydroid" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-installer" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
@@ -70,7 +72,7 @@ cp -f "${DESIGN_OUT}/boot/grub/grub.cfg" "${ISO_EXTRACT}/boot/grub/grub.cfg"
 cp -f "${DESIGN_OUT}/boot/grub/loopback.cfg" "${ISO_EXTRACT}/boot/grub/loopback.cfg"
 
 if [[ -d "${ISO_EXTRACT}/.disk" ]]; then
-  printf 'MutaraOS 0.4.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
+  printf 'MutaraOS 0.5.0 LTS "Slate" - Release amd64 (%s)\n' "$(date -u +%Y%m%d)" > "${ISO_EXTRACT}/.disk/info"
 fi
 
 cat > "${SQUASHFS_ROOT}/etc/default/grub" <<'EOF'
@@ -202,6 +204,11 @@ find / -xdev \( -uid 1000 -o -gid 1000 \) -exec chown -h root:root {} + || true
 rm -f /var/lib/locales/supported.d/*
 printf 'en_US.UTF-8 UTF-8\nid_ID.UTF-8 UTF-8\n' > /var/lib/locales/supported.d/local
 /usr/sbin/locale-gen en_US.UTF-8 id_ID.UTF-8
+
+# Pin xdg-desktop-portal-gtk for XFCE so native GTK file/folder choosers never crash via xdg-desktop-portal-gnome
+if [ -f /usr/share/xdg-desktop-portal/portals/gtk.portal ]; then
+  sed -i 's|^UseIn=.*|UseIn=gnome;xfce;|' /usr/share/xdg-desktop-portal/portals/gtk.portal
+fi
 
 # Update icon, desktop & system-wide dconf dark-mode caches
 gtk-update-icon-cache -f -t /usr/share/icons/Mutara-Icons || true

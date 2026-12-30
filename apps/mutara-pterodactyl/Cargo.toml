@@ -1,6 +1,6 @@
 [package]
 name = "mutara-pterodactyl"
-version = "0.1.0"
+version = "0.5.0"
 edition = "2021"
 description = "MutaraOS Native GTK4 Local Pterodactyl Panel & Wings Controller"
 license = "MIT"

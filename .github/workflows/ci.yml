@@ -26,7 +26,7 @@ jobs:
             python3 python3-yaml python3-gi python3-gi-cairo python3-cairo python3-pil \
             gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-gdkpixbuf-2.0 \
             librsvg2-bin grub-common desktop-file-utils hicolor-icon-theme adwaita-icon-theme fonts-inter \
-            libgtk-3-dev liblightdm-gobject-1-dev \
+            libgtk-3-dev liblightdm-gobject-1-dev libqt5core5a \
             libx11-dev libxi-dev libxcomposite-dev libxrender-dev \
             xvfb xauth dbus-x11 dbus-user-session xfwm4 xfconf x11-utils mesa-utils libgl1-mesa-dri wmctrl xdotool
 
@@ -55,11 +55,14 @@ jobs:
           bash -n scripts/*.sh tests/*.sh rootfs-overlay/usr/local/bin/*
           bash tests/test_storage_guard.sh
           bash tests/test_mutara_wine.sh
+          bash tests/test_mutara_tinydroid.sh
           bash tests/test_v030_overlay_scripts.sh
 
-      - name: Build and verify mutara-greeter & mutara-osd (unit + X11 E2E)
+      - name: Build and verify mutara-greeter, mutara-osd, mutara-tinydroid-view & mutara-dolphin-tip
         working-directory: /mnt/hdd/home/mukti/Projects/MutaraOS
         run: |
           make -C apps/mutara-greeter test release
           make -C apps/mutara-osd test release
+          make -C apps/mutara-tinydroid-view test release
+          make -C apps/mutara-dolphin-tip test release
           bash apps/mutara-osd/tests/test_osd_x11_e2e.sh

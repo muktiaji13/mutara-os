@@ -16,7 +16,7 @@ pkg_installed() {
 }
 
 # 1. Bloatware & on-demand optional packs MUST be purged from base rootfs
-for bad_pkg in snapd gnome-shell gdm3 ubuntu-desktop libreoffice-core xfce4-terminal plank libwebkit2gtk-4.1-0 libllvm13; do
+for bad_pkg in snapd gnome-shell gdm3 ubuntu-desktop libreoffice-core xfce4-terminal plank xdg-desktop-portal-gnome thunar libwebkit2gtk-4.1-0 libllvm13; do
   if pkg_installed "${bad_pkg}"; then
     log_err "FAIL: Bloat/on-demand package '${bad_pkg}' is still installed!"
     exit 1
@@ -27,8 +27,9 @@ done
 REQ_PKGS=(
   casper user-setup
   xfce4-session xfwm4 xfce4-panel xfce4-whiskermenu-plugin kitty picom x11-utils mesa-utils ristretto
-  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart
-  gvfs-backends lightdm calamares firefox zsh zram-tools
+  dolphin kio-extras file-roller qt5ct libqt5svg5 kde-style-breeze konsole-kpart ffmpegthumbs
+  xdg-desktop-portal xdg-desktop-portal-gtk libnotify-bin
+  gvfs-backends lightdm calamares firefox zsh zsh-autosuggestions zsh-syntax-highlighting zram-tools
   openssh-server libgtk-4-1
   bluez blueman rfkill iwd
 )
@@ -65,7 +66,7 @@ fi
 # 3. OS Identity & APT nosnap guard
 [[ -f "${ROOT}/etc/apt/preferences.d/nosnap.pref" ]] || { log_err "FAIL: nosnap.pref missing!"; exit 1; }
 grep -q '^NAME="MutaraOS"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release NAME mismatch"; exit 1; }
-grep -q '^VERSION_ID="0.4.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.4.0"; exit 1; }
+grep -q '^VERSION_ID="0.5.0"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release VERSION_ID!=0.5.0"; exit 1; }
 grep -q '^ID=mutara' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID mismatch"; exit 1; }
 grep -q '^ID_LIKE="ubuntu debian"' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release ID_LIKE mismatch"; exit 1; }
 grep -q '^UBUNTU_CODENAME=jammy' "${ROOT}/usr/lib/os-release" || { log_err "FAIL: os-release UBUNTU_CODENAME mismatch"; exit 1; }
@@ -95,6 +96,8 @@ fi
 for bin_rel in \
   /usr/sbin/mutara-greeter \
   /usr/bin/mutara-osd \
+  /usr/bin/mutara-tinydroid-view \
+  /usr/lib/mutara/libmutara-dolphin-places-tip.so \
   /usr/bin/mutara-control-center \
   /usr/bin/mutara-tuner \
   /usr/libexec/mutara-tuner-helper \
@@ -140,6 +143,9 @@ done
 [[ -f "${ROOT}/usr/share/applications/mutara-apk-installer.desktop" ]] || { log_err "FAIL: mutara-apk-installer.desktop missing"; exit 1; }
 [[ -x "${ROOT}/usr/local/bin/mutara-bluetooth" ]] || { log_err "FAIL: mutara-bluetooth missing"; exit 1; }
 [[ -x "${ROOT}/usr/local/bin/mutara-android" ]] || { log_err "FAIL: mutara-android missing"; exit 1; }
+[[ -x "${ROOT}/usr/local/bin/mutara-tinydroid" ]] || { log_err "FAIL: mutara-tinydroid missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/applications/mutara-apk-launcher.desktop" ]] || { log_err "FAIL: mutara-apk-launcher.desktop missing"; exit 1; }
+[[ -f "${ROOT}/usr/share/xdg-desktop-portal/xfce-portals.conf" ]] || { log_err "FAIL: xfce-portals.conf missing"; exit 1; }
 [[ -x "${ROOT}/usr/local/bin/mutara-efi-postinstall" ]] || { log_err "FAIL: mutara-efi-postinstall missing"; exit 1; }
 [[ -f "${ROOT}/etc/X11/xorg.conf.d/40-mutara-touchpad.conf" ]] || { log_err "FAIL: 40-mutara-touchpad.conf missing"; exit 1; }
 [[ -f "${ROOT}/etc/udev/rules.d/90-mutara-backlight.rules" ]] || { log_err "FAIL: 90-mutara-backlight.rules missing"; exit 1; }

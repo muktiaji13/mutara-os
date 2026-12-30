@@ -3,7 +3,8 @@ MUTARA_BUILD_TMP ?= /tmp
 BUILD_DIR ?= $(MUTARA_BUILD_TMP)/mutara-osd-build
 QA_DIR ?= $(MUTARA_BUILD_TMP)/qa-screenshots
 
-CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror
+EXTRA_CFLAGS ?=
+CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror $(EXTRA_CFLAGS)
 PKG_MODULES := gtk+-3.0 gdk-x11-3.0 gio-unix-2.0 x11 xi xcomposite xrender cairo
 GTK_CFLAGS := $(shell pkg-config --cflags $(PKG_MODULES))
 GTK_LIBS := $(shell pkg-config --libs $(PKG_MODULES)) -lm -ldl

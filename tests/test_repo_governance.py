@@ -34,8 +34,14 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
 
         readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         for needle in (
-            "MutaraOS 0.4.0",
+            "MutaraOS 0.5.0",
             "img.shields.io",
+            "TinyDroid",
+            "Waydroid",
+            "mutara-tinydroid",
+            "libmutara-dolphin-places-tip.so",
+            "https://apt.mutaras.my.id",
+            "mutara-desktop",
             "Disable Wi-Fi",
             "mutara-slate-dark.qss",
             "mutara-glass-dark.qss",
@@ -48,17 +54,21 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
             "Super + Tab",
             "Alt + Tab",
             "Super + Left",
-            "mutara-os-0.4.0-amd64.iso",
+            "mutara-os-0.5.0-amd64.iso",
             "sha256sum",
         ):
-            self.assertIn(needle, readme_txt, f"README.md missing expected v0.4.0 content: {needle}")
+            self.assertIn(needle, readme_txt, f"README.md missing expected v0.5.0 content: {needle}")
         self.assertNotIn("MutaraOS 0.3.0 LTS", readme_txt)
+        self.assertNotIn("MutaraOS 0.4.0 LTS", readme_txt)
         self.assertNotIn("xfce4-terminal", readme_txt)
 
         changelog_txt = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        for ver_hdr in ("[0.4.0]", "[0.3.0]", "[0.2.0]", "[0.1.0]"):
+        for ver_hdr in ("[0.5.0]", "[0.4.0]", "[0.3.0]", "[0.2.0]", "[0.1.0]"):
             self.assertIn(ver_hdr, changelog_txt, f"CHANGELOG.md missing version section: {ver_hdr}")
         for cl_needle in (
+            "TinyDroid",
+            "libmutara-dolphin-places-tip.so",
+            "xdg-desktop-portal-gtk",
             "Mutara-Glass",
             "picom",
             "kitty",
@@ -66,7 +76,7 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
             "theme-macos-glass",
             "XInput 2.4",
         ):
-            self.assertIn(cl_needle, changelog_txt, f"CHANGELOG.md missing expected v0.4.0 entry: {cl_needle}")
+            self.assertIn(cl_needle, changelog_txt, f"CHANGELOG.md missing expected v0.5.0 entry: {cl_needle}")
 
         contrib_txt = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
         self.assertIn("tokens.json", contrib_txt)
