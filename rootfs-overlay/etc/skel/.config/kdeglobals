@@ -42,7 +42,7 @@ ForegroundVisited=148,163,184
 
 [Colors:Selection]
 BackgroundAlternate=37,99,235
-BackgroundNormal=37,99,235
+BackgroundNormal=59,130,246
 DecorationFocus=6,182,212
 DecorationHover=59,130,246
 ForegroundActive=248,250,252
@@ -84,7 +84,7 @@ ForegroundVisited=148,163,184
 
 [Colors:Window]
 BackgroundAlternate=24,34,53
-BackgroundNormal=17,24,39
+BackgroundNormal=21,30,48
 DecorationFocus=37,99,235
 DecorationHover=6,182,212
 ForegroundActive=241,245,249
@@ -116,4 +116,4 @@ Theme=Mutara-Icons
 
 [KDE]
 SingleClick=false
-widgetStyle=Fusion
+widgetStyle=Breeze

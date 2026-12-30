@@ -10,7 +10,7 @@ EditableUrl=false
 GlobalViewProps=true
 ShowFullPath=false
 ShowSpaceInfo=true
-ShowToolTips=false
+ShowToolTips=true
 ShowZoomSlider=false
 Version=201
 
@@ -24,4 +24,4 @@ MenuBar=Disabled
 ToolBarsMovable=Disabled
 
 [PreviewSettings]
-Plugins=imagethumbnail,jpegthumbnail,svgthumbnail
+Plugins=imagethumbnail,jpegthumbnail,svgthumbnail,directorythumbnail,ffmpegthumbs,windowsexethumbnail

@@ -38,7 +38,7 @@ class MutaraDesignSystemTests(unittest.TestCase):
     def test_tokens_schema_and_wcag_contrast(self) -> None:
         self.assertTrue(TOKENS_PATH.is_file(), f"Missing {TOKENS_PATH}")
         data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(data["meta"]["version"], "0.4.0")
+        self.assertEqual(data["meta"]["version"], "0.5.0")
 
         colors = data["color"]
         self.assertEqual(colors["bg"]["primary"], "#0B0F19")
@@ -107,7 +107,23 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/icons/Mutara-Icons/index.theme",
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-launchpad.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/org.kde.dolphin.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.AppCenter.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.FileManager.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-home-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-desktop-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-documents-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-download-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-downloads-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-music-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-pictures-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/folder-videos-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/user-trash-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/places/network-workgroup-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/devices/drive-harddisk-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/devices/drive-harddisk-root-symbolic.svg",
+                "usr/share/icons/Mutara-Icons/scalable/devices/drive-removable-media-symbolic.svg",
+                "usr/share/mutara/branding/mutara-fastfetch.png",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/inode-directory.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/user-home.svg",
@@ -199,13 +215,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
             self.assertNotIn("pcie_aspm=off", grub_cfg)
             self.assertIn("modprobe.blacklist=rtw88_8821ce,rtw88_pci", grub_cfg)
             self.assertIn("mutara_autologin=1", grub_cfg)
-            self.assertIn("MutaraOS 0.4.0", grub_cfg)
+            self.assertIn("MutaraOS 0.5.0", grub_cfg)
 
             cal_desc = (out_dir / "etc/calamares/branding/mutara/branding.desc").read_text(encoding="utf-8")
             self.assertIn("sidebarBackground:", cal_desc)
             self.assertIn("sidebarText:", cal_desc)
             self.assertIn("sidebarTextSelect:", cal_desc)
-            self.assertIn("MutaraOS 0.4.0 LTS (Slate)", cal_desc)
+            self.assertIn("MutaraOS 0.5.0 LTS (Slate)", cal_desc)
             cal_qss = (out_dir / "etc/calamares/branding/mutara/stylesheet.qss").read_text(encoding="utf-8")
             self.assertIn("#sidebarApp", cal_qss)
 
@@ -252,7 +268,29 @@ class MutaraDesignSystemTests(unittest.TestCase):
             self.assertIn("gridview > child", gtk4_css_txt)
             self.assertNotIn("gridview child:selected .bx-icon-card", gtk4_css_txt)
 
-            # v0.4.0: GTK3 menu checkmarks/radios/disabled headers & Dolphin Qt5 Slate QSS
+            # v0.5.0: GTK3 & GTK4 filechooser polish (no treeview.view:hover flash, compact sidebar eject buttons, solid-csd)
+            self.assertNotIn("treeview.view:hover", gtk3_css_txt)
+            for fc3_rule in (
+                "placessidebar button.sidebar-button",
+                "filechooser #pathbarbox",
+                ".solid-csd decoration",
+            ):
+                self.assertIn(fc3_rule, gtk3_css_txt)
+            for fc4_rule in (
+                "filechooser",
+                "placessidebar",
+                "columnview",
+                ".path-bar",
+            ):
+                self.assertIn(fc4_rule, gtk4_css_txt)
+
+            # v0.5.0: Dolphin app icon is a dedicated squircle badge (distinct from dark folder.svg)
+            dolphin_app_svg = (out_dir / "usr/share/icons/Mutara-Icons/scalable/apps/org.kde.dolphin.svg").read_text(encoding="utf-8")
+            folder_place_svg = (out_dir / "usr/share/icons/Mutara-Icons/scalable/places/folder.svg").read_text(encoding="utf-8")
+            self.assertNotEqual(dolphin_app_svg, folder_place_svg)
+            self.assertIn('rx="14"', dolphin_app_svg)
+
+            # v0.4.0+: GTK3 menu checkmarks/radios/disabled headers & Dolphin Qt5 Slate QSS
             for gtk3_menu_rule in (
                 "menuitem check",
                 "menuitem radio",
@@ -413,6 +451,12 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "font_family JetBrains Mono",
                 "background #0B0F19",
                 "foreground #F1F5F9",
+                "placement_strategy center",
+                "cursor_beam_thickness 1.8",
+                "url_style curly",
+                "tab_bar_edge top",
+                "tab_bar_style powerline",
+                "tab_powerline_style slanted",
                 "dynamic_background_opacity yes",
                 "include mutara-glass-active.conf",
             ):

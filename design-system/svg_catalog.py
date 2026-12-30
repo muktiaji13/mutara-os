@@ -72,6 +72,18 @@ def build_launchpad_svg(accent_primary: str, accent_hover: str, accent_cyan: str
 """
 
 
+def build_dolphin_app_svg(accent_primary: str, accent_hover: str, accent_cyan: str, bg_elevated: str) -> str:
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="{bg_elevated}" stroke="{accent_hover}" stroke-width="1.5" stroke-opacity="0.42"/>
+  <path d="M14 21C14 18.79 15.79 17 18 17H27.5L31.5 21H46C48.21 21 50 22.79 50 25V44C50 46.21 48.21 48 46 48H18C15.79 48 14 46.21 14 44V21Z" fill="{accent_primary}"/>
+  <rect x="17" y="23" width="30" height="6" rx="2" fill="#F8FAFC" fill-opacity="0.92"/>
+  <rect x="14" y="26" width="36" height="22" rx="4.5" fill="{accent_hover}"/>
+  <rect x="26" y="34" width="12" height="3" rx="1.5" fill="#F8FAFC"/>
+  <path d="M18 44H46" stroke="{accent_cyan}" stroke-width="2" stroke-linecap="round" stroke-opacity="0.85"/>
+</svg>
+"""
+
+
 def build_folder_svg(bg_elevated: str, bg_hover: str, border_ctrl: str, accent: str, glyph_d: str = "") -> str:
     glyph = ""
     if glyph_d:
@@ -195,6 +207,25 @@ SYMBOLIC_PATHS: dict[str, str] = {
     "avatar-default-symbolic": '<path d="M8 2.5A2.8 2.8 0 1 0 8 8.1A2.8 2.8 0 1 0 8 2.5ZM8 9.4C4.9 9.4 2.8 11.0 2.6 13.5H13.4C13.2 11.0 11.1 9.4 8 9.4Z"/>',
     "utilities-terminal-symbolic": '<path fill-rule="evenodd" d="M2 2.5H14V13.5H2V2.5ZM3.5 4V12H12.5V4H3.5ZM4.9 5.5L7.8 8L4.9 10.5L4.0 9.4L5.7 8L4.0 6.6L4.9 5.5ZM8.2 9.4H11.4V10.8H8.2V9.4Z"/>',
     "user-home-symbolic": '<path d="M8 2.3L2 7.4L3.1 8.6L4.2 7.7V13.5H7.1V10H8.9V13.5H11.8V7.7L12.9 8.6L14 7.4Z"/>',
+    "user-desktop-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V10.5C14 11.05 13.55 11.5 13 11.5H9V13H11.2V14.4H4.8V13H7V11.5H3C2.45 11.5 2 11.05 2 10.5V2.5ZM3.5 3V10H12.5V3H3.5Z"/>',
+    "folder-desktop-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V10.5C14 11.05 13.55 11.5 13 11.5H9V13H11.2V14.4H4.8V13H7V11.5H3C2.45 11.5 2 11.05 2 10.5V2.5ZM3.5 3V10H12.5V3H3.5Z"/>',
+    "folder-documents-symbolic": '<path fill-rule="evenodd" d="M3.5 1.5H9.8L13 4.7V13.5C13 14.05 12.55 14.5 12 14.5H3.5C2.95 14.5 2.5 14.05 2.5 13.5V2.5C2.5 1.95 2.95 1.5 3.5 1.5ZM4 3V13H11.5V5.5H9V3H4ZM5.2 7.2H10.3V8.5H5.2V7.2ZM5.2 9.8H9.2V11.1H5.2V9.8Z"/>',
+    "folder-download-symbolic": '<path d="M7.2 2H8.8V8.4L11.2 6L12.3 7.1L8 11.4L3.7 7.1L4.8 6L7.2 8.4V2ZM2.5 12.6H13.5V14.2H2.5V12.6Z"/>',
+    "folder-downloads-symbolic": '<path d="M7.2 2H8.8V8.4L11.2 6L12.3 7.1L8 11.4L3.7 7.1L4.8 6L7.2 8.4V2ZM2.5 12.6H13.5V14.2H2.5V12.6Z"/>',
+    "folder-music-symbolic": '<path d="M6 3.2L13 2V10.8A2.4 2.4 0 1 1 11.5 8.6V4.6L7.5 5.3V11.8A2.4 2.4 0 1 1 6 9.6V3.2Z"/>',
+    "folder-pictures-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5ZM3.5 3V11.2L6.2 8.5L8.6 10.9L10.4 9.1L12.5 11.2V3H3.5ZM10.2 4.6A1.3 1.3 0 1 0 10.2 7.2A1.3 1.3 0 1 0 10.2 4.6Z"/>',
+    "folder-videos-symbolic": '<path fill-rule="evenodd" d="M2 2.5C2 1.95 2.45 1.5 3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5ZM6.2 5.2V10.8L10.8 8L6.2 5.2Z"/>',
+    "folder-code-symbolic": '<path d="M5.6 4.4L2 8L5.6 11.6L6.7 10.5L4.2 8L6.7 5.5L5.6 4.4ZM10.4 4.4L9.3 5.5L11.8 8L9.3 10.5L10.4 11.6L14 8L10.4 4.4ZM8.6 3.2L6.2 12.8L7.5 13.1L9.9 3.5L8.6 3.2Z"/>',
+    "folder-templates-symbolic": '<path fill-rule="evenodd" d="M2.5 2.2L13.8 13.5H2.5V2.2ZM4.2 6.1V11.8H9.9L4.2 6.1Z"/>',
+    "folder-publicshare-symbolic": '<path d="M11.5 2.2A2.2 2.2 0 1 0 11.5 6.6A2.2 2.2 0 0 0 9.6 5.5L6.4 7.2A2.2 2.2 0 0 1 6.4 8.8L9.6 10.5A2.2 2.2 0 1 0 10.3 9.3L7.1 7.6A2.2 2.2 0 1 0 4.5 10.2A2.2 2.2 0 0 0 6.1 9.5L9.3 11.2A2.2 2.2 0 1 0 11.5 9.4A2.2 2.2 0 0 0 9.9 10.1L6.7 8.4A2.2 2.2 0 0 0 6.7 7.6L9.9 5.9A2.2 2.2 0 0 0 11.5 6.6Z"/>',
+    "network-workgroup-symbolic": '<path fill-rule="evenodd" d="M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 1 0 8 1.5ZM7.2 3.1C5.2 3.5 3.6 5.1 3.2 7.2H7.2V3.1ZM8.8 3.1V7.2H12.8C12.4 5.1 10.8 3.5 8.8 3.1ZM12.8 8.8H8.8V12.9C10.8 12.5 12.4 10.9 12.8 8.8ZM7.2 12.9V8.8H3.2C3.6 10.9 5.2 12.5 7.2 12.9Z"/>',
+    "folder-remote-symbolic": '<path fill-rule="evenodd" d="M2 3.5C2 2.95 2.45 2.5 3 2.5H6.3L7.7 4H13C13.55 4 14 4.45 14 5V11C14 11.55 13.55 12 13 12H8.8V13.2H11.5V14.5H4.5V13.2H7.2V12H3C2.45 12 2 11.55 2 11V3.5ZM3.5 5.2V10.5H12.5V5.2H3.5Z"/>',
+    "drive-harddisk-symbolic": '<path fill-rule="evenodd" d="M3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5C2 1.95 2.45 1.5 3 1.5ZM3.6 3V9.6H12.4V3H3.6ZM3.6 11V13H12.4V11H3.6ZM10.2 11.4H11.6V12.6H10.2V11.4Z"/>',
+    "drive-harddisk-root-symbolic": '<path fill-rule="evenodd" d="M3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5C2 1.95 2.45 1.5 3 1.5ZM3.6 3V9.6H12.4V3H3.6ZM8.8 4.1L6.2 8.7H7.5L10.1 4.1H8.8ZM3.6 11V13H12.4V11H3.6ZM10.2 11.4H11.6V12.6H10.2V11.4Z"/>',
+    "drive-harddisk-solidstate-symbolic": '<path fill-rule="evenodd" d="M3 1.5H13C13.55 1.5 14 1.95 14 2.5V13.5C14 14.05 13.55 14.5 13 14.5H3C2.45 14.5 2 14.05 2 13.5V2.5C2 1.95 2.45 1.5 3 1.5ZM3.6 3V9.6H12.4V3H3.6ZM5.5 4.5H10.5V8.1H5.5V4.5ZM3.6 11V13H12.4V11H3.6ZM10.2 11.4H11.6V12.6H10.2V11.4Z"/>',
+    "drive-removable-media-symbolic": '<path fill-rule="evenodd" d="M5 1.5H11V5H12.5C13.05 5 13.5 5.45 13.5 6V12.5C13.5 13.6 12.6 14.5 11.5 14.5H4.5C3.4 14.5 2.5 13.6 2.5 12.5V6C2.5 5.45 2.95 5 3.5 5H5V1.5ZM6.4 2.8V5H9.6V2.8H6.4ZM4 6.5V12.5H12V6.5H4Z"/>',
+    "drive-removable-media-usb-symbolic": '<path fill-rule="evenodd" d="M5 1.5H11V5H12.5C13.05 5 13.5 5.45 13.5 6V12.5C13.5 13.6 12.6 14.5 11.5 14.5H4.5C3.4 14.5 2.5 13.6 2.5 12.5V6C2.5 5.45 2.95 5 3.5 5H5V1.5ZM6.4 2.8V5H9.6V2.8H6.4ZM4 6.5V12.5H12V6.5H4Z"/>',
+    "media-eject-symbolic": '<path d="M8 3.2L3.2 9.2H12.8L8 3.2ZM3.2 11.2H12.8V12.8H3.2V11.2Z"/>',
     "user-trash-symbolic": '<path fill-rule="evenodd" d="M6 2.2H10V3.5H13V5H11.8L11.1 13.8H4.9L4.2 5H3V3.5H6V2.2ZM5.8 5L6.3 12.2H9.7L10.2 5H5.8Z"/>',
     "folder-symbolic": '<path fill-rule="evenodd" d="M2 3.8C2 3.1 2.6 2.5 3.3 2.5H6.5L7.9 4H12.7C13.4 4 14 4.6 14 5.3V12.2C14 12.9 13.4 13.5 12.7 13.5H3.3C2.6 13.5 2 12.9 2 12.2V3.8ZM3.5 5.5V12H12.5V5.5H3.5Z"/>',
     "mutara-dashboard-symbolic": '<path d="M2 2H7.2V7.2H2ZM8.8 2H14V5.6H8.8ZM8.8 7.2H14V14H8.8ZM2 8.8H7.2V14H2Z"/>',
@@ -267,6 +298,10 @@ def materialize_source_svgs() -> None:
     )
     (ICONS_SRC / "mutara-launchpad.svg").write_text(
         build_launchpad_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
+        encoding="utf-8",
+    )
+    (ICONS_SRC / "org.kde.dolphin.svg").write_text(
+        build_dolphin_app_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
         encoding="utf-8",
     )
 

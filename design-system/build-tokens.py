@@ -531,11 +531,19 @@ treeview header button {{
   padding: 0 10px;
 }}
 
-/* Sidebars, Lists & TreeViews */
+/* Sidebars, Lists, TreeViews & FileChooser */
 placessidebar,
-.sidebar,
-treeview.view {{
+.sidebar {{
   background-color: @bg_surface;
+  color: @fg_primary;
+}}
+
+placessidebar {{
+  border-right: 1px solid @border_subtle;
+}}
+
+treeview.view {{
+  background-color: @bg_primary;
   color: @fg_primary;
 }}
 
@@ -548,17 +556,63 @@ list row {{
 }}
 
 placessidebar row:hover,
-list row:hover,
-treeview.view:hover {{
+list row:hover {{
   background-color: @bg_hover;
 }}
 
 placessidebar row:selected,
-list row:selected,
-treeview.view:selected {{
+list row:selected {{
   background-color: @accent_subtle;
   color: @fg_primary;
   border: 1px solid @accent_primary_hover;
+}}
+
+treeview.view:selected,
+treeview.view:selected:focus {{
+  background-color: @accent_primary;
+  color: @fg_on_accent;
+  border: none;
+}}
+
+placessidebar button.sidebar-button {{
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  margin: 0 2px;
+  background-color: transparent;
+  border-color: transparent;
+  color: @fg_secondary;
+  box-shadow: none;
+}}
+
+placessidebar button.sidebar-button:hover {{
+  background-color: @bg_hover;
+  border-color: transparent;
+  color: @fg_primary;
+}}
+
+filechooser #pathbarbox {{
+  background-color: @bg_surface;
+  border-bottom: 1px solid @border_subtle;
+  padding: 4px 8px;
+}}
+
+filechooser .path-bar button {{
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0 10px;
+}}
+
+filechooser actionbar > revealer > box,
+actionbar > revealer > box {{
+  background-color: @bg_surface;
+  border-top: 1px solid @border_subtle;
+  padding: 6px 10px;
+}}
+
+.solid-csd decoration {{
+  background-color: @bg_surface;
+  border: 1px solid @border_control;
 }}
 
 /* Subtle Glassmorphism: Floating Menus, Popovers & Notifications ONLY */
@@ -947,6 +1001,90 @@ popover > contents {{
   padding: 6px;
   box-shadow: none;
 }}
+
+/* GTK4 FileChooser, PlacesSidebar & ColumnView */
+filechooser,
+window.filechooser {{
+  background-color: @bg_primary;
+  color: @fg_primary;
+}}
+
+placessidebar {{
+  background-color: @bg_surface;
+  border-right: 1px solid @border_subtle;
+}}
+
+placessidebar list {{
+  background-color: transparent;
+}}
+
+placessidebar row {{
+  border-radius: {r['md']}px;
+  min-height: 30px;
+  margin: 2px 6px;
+  padding: 2px 8px;
+}}
+
+placessidebar row:hover {{
+  background-color: @bg_hover;
+}}
+
+placessidebar row:selected {{
+  background-color: @accent_subtle;
+  color: @fg_primary;
+}}
+
+placessidebar button.sidebar-button {{
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  background-color: transparent;
+  border-color: transparent;
+  color: @fg_secondary;
+}}
+
+placessidebar button.sidebar-button:hover {{
+  background-color: @bg_hover;
+  color: @fg_primary;
+}}
+
+columnview,
+columnview > listview,
+listview {{
+  background-color: @bg_primary;
+  color: @fg_primary;
+}}
+
+columnview > header {{
+  background-color: @bg_surface;
+  border-bottom: 1px solid @border_subtle;
+}}
+
+columnview > header > button {{
+  background-color: @bg_surface;
+  color: @fg_secondary;
+  border: none;
+  border-right: 1px solid @border_subtle;
+  border-radius: 0;
+  min-height: 28px;
+  padding: 0 10px;
+}}
+
+.path-bar button {{
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0 10px;
+}}
+
+actionbar > revealer > box {{
+  background-color: @bg_surface;
+  border-top: 1px solid @border_subtle;
+  padding: 6px 10px;
+}}
+
+.solid-csd {{
+  border: 1px solid @border_control;
+}}
 """
 
 
@@ -1288,8 +1426,8 @@ MaxSize=64
     shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/mutara-remote.svg")
     shutil.copyfile(ICONS_SRC / "mutara-remote.svg", icons_dir / "scalable/apps/org.mutara.Remote.svg")
     shutil.copyfile(ICONS_SRC / "mutara-launchpad.svg", icons_dir / "scalable/apps/mutara-launchpad.svg")
-    shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/system-file-manager.svg")
-    shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.kde.dolphin.svg")
+    shutil.copyfile(ICONS_SRC / "org.kde.dolphin.svg", icons_dir / "scalable/apps/system-file-manager.svg")
+    shutil.copyfile(ICONS_SRC / "org.kde.dolphin.svg", icons_dir / "scalable/apps/org.kde.dolphin.svg")
     shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
 
     for place_file in (ICONS_SRC / "places").glob("*.svg"):
@@ -1301,9 +1439,39 @@ MaxSize=64
     for dev_file in (ICONS_SRC / "devices").glob("*.svg"):
         shutil.copyfile(dev_file, icons_dir / "scalable/devices" / dev_file.name)
 
+    places_symbolics = {
+        "user-home-symbolic.svg",
+        "user-desktop-symbolic.svg",
+        "folder-desktop-symbolic.svg",
+        "folder-documents-symbolic.svg",
+        "folder-download-symbolic.svg",
+        "folder-downloads-symbolic.svg",
+        "folder-music-symbolic.svg",
+        "folder-pictures-symbolic.svg",
+        "folder-videos-symbolic.svg",
+        "folder-code-symbolic.svg",
+        "folder-templates-symbolic.svg",
+        "folder-publicshare-symbolic.svg",
+        "user-trash-symbolic.svg",
+        "network-workgroup-symbolic.svg",
+        "folder-remote-symbolic.svg",
+        "folder-symbolic.svg",
+    }
+    devices_symbolics = {
+        "drive-harddisk-symbolic.svg",
+        "drive-harddisk-root-symbolic.svg",
+        "drive-harddisk-solidstate-symbolic.svg",
+        "drive-removable-media-symbolic.svg",
+        "drive-removable-media-usb-symbolic.svg",
+    }
+
     for sym_file in (ICONS_SRC / "symbolic").glob("*.svg"):
         shutil.copyfile(sym_file, icons_dir / "scalable/actions" / sym_file.name)
         shutil.copyfile(sym_file, icons_dir / "scalable/status" / sym_file.name)
+        if sym_file.name in places_symbolics:
+            shutil.copyfile(sym_file, icons_dir / "scalable/places" / sym_file.name)
+        if sym_file.name in devices_symbolics:
+            shutil.copyfile(sym_file, icons_dir / "scalable/devices" / sym_file.name)
         # Also expose non-symbolic action/status aliases for KDE KIconLoader toolbar lookups
         if sym_file.name.endswith("-symbolic.svg"):
             base_name = sym_file.name[: -len("-symbolic.svg")] + ".svg"
@@ -1718,9 +1886,9 @@ def compile_qt5ct_assets(qt5ct_dir: Path, t: dict) -> None:
 
     (colors_dir / "Mutara-Slate-Dark.conf").write_text(
         """[ColorScheme]
-active_colors=#fff1f5f9, #ff182235, #ff1e293b, #ff141c2c, #ff0b0f19, #ff151e30, #fff1f5f9, #fff8fafc, #fff1f5f9, #ff0b0f19, #ff111827, #ff080c14, #ff2563eb, #fff8fafc, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
-disabled_colors=#ff64748b, #ff141c2c, #ff1e293b, #ff111827, #ff0b0f19, #ff111827, #ff64748b, #ff94a3b8, #ff64748b, #ff0b0f19, #ff111827, #ff080c14, #ff1e3a8a, #ff94a3b8, #ff3b82f6, #ff64748b, #ff0f1522, #ff0b0f19, #ff141c2c, #ff64748b, #8064748b
-inactive_colors=#ffcbd5e1, #ff182235, #ff1e293b, #ff141c2c, #ff0b0f19, #ff151e30, #ffcbd5e1, #fff8fafc, #ffcbd5e1, #ff0b0f19, #ff111827, #ff080c14, #ff1d4ed8, #fff1f5f9, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+active_colors=#fff1f5f9, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #fff1f5f9, #fff8fafc, #fff1f5f9, #ff0b0f19, #ff151e30, #ff080c14, #ff3b82f6, #fff8fafc, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+disabled_colors=#ff64748b, #ff141c2c, #ff1e293b, #ff111827, #ff0b0f19, #ff151e30, #ff64748b, #ff94a3b8, #ff64748b, #ff0b0f19, #ff151e30, #ff080c14, #ff1e3a8a, #ff94a3b8, #ff3b82f6, #ff64748b, #ff0f1522, #ff0b0f19, #ff141c2c, #ff64748b, #8064748b
+inactive_colors=#ffcbd5e1, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #ffcbd5e1, #fff8fafc, #ffcbd5e1, #ff0b0f19, #ff151e30, #ff080c14, #ff2563eb, #fff1f5f9, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
 """,
         encoding="utf-8",
     )
@@ -2250,24 +2418,43 @@ font_size 10.5
 cursor {c['accent']['primary_hover']}
 cursor_text_color {c['bg']['primary']}
 cursor_shape beam
+cursor_beam_thickness 1.8
+cursor_blink_interval 0.5
+cursor_stop_blinking_after 15.0
 
-scrollback_lines 6000
+scrollback_lines 8000
 wheel_scroll_multiplier 4.0
 
 enable_audio_bell no
 visual_bell_duration 0.0
 confirm_os_window_close 0
 remember_window_size no
-initial_window_width 104c
+initial_window_width 106c
 initial_window_height 28c
-window_padding_width 10
-placement_strategy top-left
+window_padding_width 10 14
+placement_strategy center
+
+detect_urls yes
+url_color {c['accent']['secondary']}
+url_style curly
+open_url_with default
+
+tab_bar_edge top
+tab_bar_min_tabs 2
+tab_bar_style powerline
+tab_powerline_style slanted
+tab_bar_background {c['bg']['primary']}
+active_tab_foreground {c['text']['on_accent']}
+active_tab_background {c['accent']['primary']}
+active_tab_font_style bold
+inactive_tab_foreground {c['text']['secondary']}
+inactive_tab_background {c['bg']['surface']}
+inactive_tab_font_style normal
 
 foreground {c['text']['primary']}
 background {c['bg']['primary']}
 selection_foreground {c['text']['on_accent']}
 selection_background {c['accent']['primary']}
-url_color {c['accent']['secondary']}
 
 {ansi_lines}
 
@@ -2421,6 +2608,9 @@ ButtonLayout=:minimize,maximize,close
     bg_dir = out_dir / "usr/share/backgrounds/mutara"
     render_svg_png(ICONS_SRC / "wallpaper/mutara-slate.svg", bg_dir / "mutara-slate-1080p.png", 1920, 1080)
     render_svg_png(ICONS_SRC / "wallpaper/mutara-slate.svg", bg_dir / "mutara-slate-768p.png", 1366, 768)
+
+    branding_dir = out_dir / "usr/share/mutara/branding"
+    render_svg_png(ICONS_SRC / "mutara-logo.svg", branding_dir / "mutara-fastfetch.png", 256, 256)
 
     compile_terminalrc(out_dir / "etc/skel/.config/xfce4/terminal/terminalrc", tokens)
     compile_calamares(out_dir / "etc/calamares/branding/mutara", tokens)

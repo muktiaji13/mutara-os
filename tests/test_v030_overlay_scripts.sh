@@ -768,15 +768,34 @@ assert_file "${GEO_AUTO}"
 assert_contains "${GEO_AUTO}" 'Hidden=true'
 assert_file "${KDE_ETC}"
 assert_contains "${KDE_ETC}" 'Theme=Mutara-Icons'
+assert_contains "${KDE_ETC}" 'widgetStyle=Breeze'
 assert_contains "${KDE_ETC}" 'TerminalApplication=kitty'
 assert_contains "${KDE_ETC}" 'TerminalService=kitty.desktop'
 assert_file "${KDE_SKEL}"
 assert_contains "${KDE_SKEL}" 'Theme=Mutara-Icons'
+assert_contains "${KDE_SKEL}" 'widgetStyle=Breeze'
+assert_contains "${KDE_SKEL}" 'BackgroundNormal=59,130,246'
 assert_contains "${KDE_SKEL}" 'TerminalApplication=kitty'
 assert_contains "${KDE_SKEL}" 'TerminalService=kitty.desktop'
 assert_file "${QT5CT_SKEL}"
 assert_contains "${QT5CT_SKEL}" 'icon_theme=Mutara-Icons'
+assert_contains "${QT5CT_SKEL}" 'style=Breeze'
 assert_contains "${QT5CT_SKEL}" 'stylesheets=/usr/share/qt5ct/qss/mutara-slate-dark.qss'
+
+DOLPHIN_SKEL="${OVERLAY}/etc/skel/.config/dolphinrc"
+PORTALS_CONF="${OVERLAY}/usr/share/xdg-desktop-portal/xfce-portals.conf"
+MUTARA_APT_LIST="${OVERLAY}/etc/apt/sources.list.d/mutara.list"
+ZSHRC_SKEL="${OVERLAY}/etc/skel/.zshrc"
+assert_file "${DOLPHIN_SKEL}"
+assert_contains "${DOLPHIN_SKEL}" 'ShowToolTips=true'
+assert_contains "${DOLPHIN_SKEL}" 'ffmpegthumbs'
+assert_file "${PORTALS_CONF}"
+assert_contains "${PORTALS_CONF}" 'default=gtk'
+assert_file "${MUTARA_APT_LIST}"
+assert_contains "${MUTARA_APT_LIST}" 'https://apt.mutaras.my.id'
+assert_file "${ZSHRC_SKEL}"
+assert_contains "${ZSHRC_SKEL}" 'menu select'
+assert_contains "${ZSHRC_SKEL}" 'backward-kill-word'
 
 LP_DESKTOP="${OVERLAY}/usr/share/applications/mutara-launchpad.desktop"
 KITTY_HELPER="${OVERLAY}/usr/share/xfce4/helpers/kitty.desktop"
@@ -827,7 +846,7 @@ assert_contains "${PICOM_SKEL_AUTO}" 'Hidden=true'
 make -C "${REPO_ROOT}/apps/mutara-osd" test
 
 assert_file "${MIMEAPPS}"
-assert_contains "${MIMEAPPS}" 'application/vnd.android.package-archive=mutara-apk-installer.desktop;'
+assert_contains "${MIMEAPPS}" 'application/vnd.android.package-archive=mutara-apk-launcher.desktop;mutara-apk-installer.desktop;'
 assert_contains "${MIMEAPPS}" 'application/vnd.debian.binary-package=org.mutara.AppCenter.desktop;'
 assert_contains "${MIMEAPPS}" 'application/zip=org.gnome.FileRoller.desktop;'
 assert_contains "${MIMEAPPS}" 'image/png=org.xfce.ristretto.desktop;'
@@ -838,9 +857,9 @@ assert_file "${PERF_SH}"
 assert_contains "${PERF_SH}" '.cargo/bin'
 assert_contains "${PERF_SH}" '.local/bin'
 
-assert_contains "${OS_REL}" 'VERSION_ID="0.4.0"'
-assert_contains "${OS_REL}" 'PRETTY_NAME="MutaraOS 0.4.0"'
-assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.4.0'
+assert_contains "${OS_REL}" 'VERSION_ID="0.5.0"'
+assert_contains "${OS_REL}" 'PRETTY_NAME="MutaraOS 0.5.0"'
+assert_contains "${LSB_REL}" 'DISTRIB_RELEASE=0.5.0'
 
 RTW88_CONF="${OVERLAY}/etc/modprobe.d/70-mutara-rtw88.conf"
 WIFI_PS_CONF="${OVERLAY}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf"

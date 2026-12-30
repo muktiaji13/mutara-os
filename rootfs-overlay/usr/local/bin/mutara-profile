@@ -734,6 +734,14 @@ case "${cmd}" in
     prof="${2:-}"
     case "${prof}" in
       agy|dev-agy)
+        if [[ "${3:-}" != "--upgrade" ]] && { command -v agy >/dev/null 2>&1 || [[ -x /usr/bin/agy || -x "${HOME}/.local/bin/agy" || -x "${HOME}/.gemini/bin/agy" ]]; }; then
+          if [[ -x "${HOME}/.gemini/bin/agy" && ! -e "${HOME}/.local/bin/agy" ]]; then
+            mkdir -p "${HOME}/.local/bin"
+            ln -sf "${HOME}/.gemini/bin/agy" "${HOME}/.local/bin/agy"
+          fi
+          echo "[mutara-profile] Google Antigravity CLI (agy) is already installed."
+          exit 0
+        fi
         echo "[mutara-profile] Installing / Updating Google Antigravity CLI..."
         mkdir -p "${HOME}/.local/bin"
         curl -4fsSL https://antigravity.google/cli/install.sh | bash || {

@@ -1,1 +1,1 @@
-deb [arch=amd64 signed-by=/usr/share/keyrings/mutara-archive-keyring.gpg] https://muktiaji13.github.io/mutara-apt-repo stable main
+deb [arch=amd64 signed-by=/usr/share/keyrings/mutara-archive-keyring.gpg] https://apt.mutaras.my.id stable main

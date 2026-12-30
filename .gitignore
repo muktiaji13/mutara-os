@@ -1,4 +1,5 @@
 .superpowers/
+.agy_checkpoint/
 .worktrees/
 target/
 build/
