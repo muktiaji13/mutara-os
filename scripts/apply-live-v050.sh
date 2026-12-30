@@ -67,12 +67,12 @@ echo "=== [3/5] Provisioning TinyDroid runtime (if local archive exists) ==="
 TARGET_USER="${SUDO_USER:-mukti}"
 USER_HOME="$(getent passwd "${TARGET_USER}" | cut -d: -f6)"
 LOCAL_TD_TAR="${USER_HOME}/Projects/TinyDroid/tinydroid-v0.11.5-linux-x86_64.tar.xz"
-if [[ -f "${LOCAL_TD_TAR}" && ! -x /opt/mutara-tinydroid/tinydroid ]]; then
-  install -d -m 0755 /opt/mutara-tinydroid
-  tar -xJf "${LOCAL_TD_TAR}" --strip-components=1 -C /opt/mutara-tinydroid
-  chmod 0755 /opt/mutara-tinydroid/tinydroid
-  ln -sfn /opt/mutara-tinydroid/tinydroid /usr/local/bin/tinydroid
-  echo "    Installed local TinyDroid v0.11.5 runtime -> /opt/mutara-tinydroid/tinydroid"
+if [[ -f "${LOCAL_TD_TAR}" && ! -x /opt/tinydroid/tinydroid ]]; then
+  install -d -m 0755 /opt/tinydroid
+  tar -xJf "${LOCAL_TD_TAR}" --strip-components=1 -C /opt/tinydroid
+  chmod 0755 /opt/tinydroid/tinydroid
+  ln -sfn /opt/tinydroid/tinydroid /usr/local/bin/tinydroid
+  echo "    Installed local TinyDroid v0.11.5 runtime -> /opt/tinydroid/tinydroid"
 fi
 
 if [[ -f /etc/pterodactyl/config.yml || -f /etc/systemd/system/pteroq.service ]]; then

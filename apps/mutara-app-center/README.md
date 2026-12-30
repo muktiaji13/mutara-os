@@ -6,7 +6,7 @@ Native Rust + GTK 4.6 application store, package updater, and local `.deb` insta
 
 ## Core Capabilities
 
-- **Official Mutara Repository & Ubuntu APT:** Streams local `dpkg` & APT repository indices directly with `mtime+size` caching, highlights Snap-transitional packages, and includes one-click Polkit setup for the signed Mutara APT Repository (`https://muktiaji13.github.io/mutara-apt-repo`).
+- **Official Mutara Repository & Ubuntu APT:** Streams local `dpkg` & APT repository indices directly with `mtime+size` caching, highlights Snap-transitional packages, and includes one-click Polkit setup for the signed Mutara APT Repository (`https://apt.mutaras.my.id`).
 - **One-Click Local `.deb` Installer:** Open or pass any `.deb` archive to verify its Debian archive header and install it cleanly with automatic dependency resolution via `mutara-appcenter-helper`.
 - **Responsive Pure GTK 4.6 Layout:** Native window decorations, working maximize & `F11` fullscreen support, non-expanding horizontal scroll policies (`PolicyType::Never`), and strict `4px`/`8px` Slate controls.
 - **Privilege Separation:** The GTK4 UI refuses root execution; privileged package transactions run exclusively through the GTK-free PolicyKit helper `/usr/libexec/mutara-appcenter-helper`.

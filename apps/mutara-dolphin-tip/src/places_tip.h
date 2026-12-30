@@ -132,6 +132,7 @@ std::string mutara_format_mount_tooltip_with_tables(
     const char *mountinfo_path,
     const char *by_label_dir);
 
+bool mutara_try_enrich_mount_tooltip(const QString &raw_text, std::string *out_utf8);
 QString mutara_format_mount_tooltip(const QString &raw_text);
 
 #endif

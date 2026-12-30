@@ -608,6 +608,19 @@ check_node20_status() {
   fi
 }
 
+check_cpp_gtk_status() {
+  local inc_dir="${MUTARA_PROBE_INCLUDE_DIR:-/usr/include}"
+  local b
+  for b in clang cmake ninja pkg-config; do
+    has_exec "${b}" || { printf "[available]"; return 0; }
+  done
+  if [[ -f "${inc_dir}/gtk-3.0/gtk/gtk.h" && -f "${inc_dir}/lzma.h" ]]; then
+    printf "[installed]"
+  else
+    printf "[available]"
+  fi
+}
+
 check_tinydroid_status() {
   local td_dir="${MUTARA_TINYDROID_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/tinydroid}"
   if [[ -x "${td_dir}/tinydroid" || -x /opt/tinydroid/tinydroid ]]; then
@@ -633,7 +646,7 @@ print_status() {
   printf "  %-19s %-13s %s\n" "dev-rust"          "$(check_all_exec rustc cargo rustup cargo-clippy rustfmt)" "Rustup toolchain (rustc, cargo, clippy, rustfmt)"
   printf "  %-19s %-13s %s\n" "dev-node"          "$(check_node20_status)"                                    "Node.js 20 LTS & npm via NodeSource APT"
   printf "  %-19s %-13s %s\n" "dev-python"        "$(check_all_exec pip3 pipx python3-config)"               "Python 3 Dev, venv & pipx"
-  printf "  %-19s %-13s %s\n" "dev-cpp-gtk"       "$(check_all_exec clang cmake ninja pkg-config)"           "C/C++ & GTK/CMake Native Desktop Build Tools"
+  printf "  %-19s %-13s %s\n" "dev-cpp-gtk"       "$(check_cpp_gtk_status)"                                   "C/C++ & GTK/CMake Native Desktop Build Tools"
   printf "  %-19s %-13s %s\n" "dev-flutter"       "$(check_all_exec flutter dart)"                           "Flutter SDK & Dart Toolchain"
   printf "  %-19s %-13s %s\n" "dev-agy"           "$(check_all_exec agy)"                                    "Google Antigravity CLI (agy)"
   printf "  %-19s %-13s %s\n" "sec-recon"         "$(check_all_exec nmap tcpdump socat whois traceroute arp-scan)" "Kali-Sec: Network & Recon Core"

@@ -568,3 +568,11 @@ bool mutara_switcher_window_eligible(
 bool mutara_should_lock_on_sleep(bool going_to_sleep, bool preview_mode) {
     return going_to_sleep && !preview_mode;
 }
+
+bool mutara_lock_shield_allow_key_dismiss(bool session_unlocked) {
+    return session_unlocked;
+}
+
+bool mutara_lock_shield_should_dismiss_on_wake(bool going_to_sleep, bool shield_active) {
+    return !going_to_sleep && shield_active;
+}

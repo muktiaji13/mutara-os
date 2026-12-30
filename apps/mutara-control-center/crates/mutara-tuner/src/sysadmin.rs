@@ -1063,7 +1063,6 @@ pub fn execute_sysadmin_command(
                     ],
                     &apt_env,
                 )?;
-                let _ = runner.run("apt-get", &["autoremove", "-y"], &apt_env);
                 let _ = runner.run(
                     "rm",
                     &[
@@ -1094,7 +1093,6 @@ pub fn execute_sysadmin_command(
                     ],
                     &apt_env,
                 )?;
-                let _ = runner.run("apt-get", &["autoremove", "-y"], &apt_env);
                 Ok(out)
             }
             PackId::DevNode
@@ -1113,7 +1111,6 @@ pub fn execute_sysadmin_command(
                 argv.push("-o");
                 argv.push("Dpkg::Options::=--force-confold");
                 let out = run_checked(runner, "apt-get", &argv, &apt_env)?;
-                let _ = runner.run("apt-get", &["autoremove", "-y"], &apt_env);
                 Ok(out)
             }
             PackId::DevRust | PackId::DevFlutter | PackId::DevAgy | PackId::AndroidTinydroid => {

@@ -270,10 +270,14 @@ static void test_desktop_ui_config_and_ram_saver(void) {
         mutara_desktop_ui_is_macos_pack_ready_at(stamp_file, "/nonexistent/plank") == true
     );
 
-    /* OS-03: PrepareForSleep(true) triggers lock shield outside preview mode */
+    /* OS-03: PrepareForSleep(true) triggers lock shield outside preview mode; raw keystrokes never bypass lock */
     assert(mutara_should_lock_on_sleep(true, false) == true);
     assert(mutara_should_lock_on_sleep(false, false) == false);
     assert(mutara_should_lock_on_sleep(true, true) == false);
+    assert(mutara_lock_shield_allow_key_dismiss(false) == false);
+    assert(mutara_lock_shield_allow_key_dismiss(true) == true);
+    assert(mutara_lock_shield_should_dismiss_on_wake(false, true) == true);
+    assert(mutara_lock_shield_should_dismiss_on_wake(true, true) == false);
 
     char cmd[640];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);

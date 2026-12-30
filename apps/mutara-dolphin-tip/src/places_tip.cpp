@@ -361,11 +361,25 @@ std::string mutara_format_mount_tooltip_with_tables(
            std::to_string(pct_used) + "% used)";
 }
 
-QString mutara_format_mount_tooltip(const QString &raw_text) {
+bool mutara_try_enrich_mount_tooltip(const QString &raw_text, std::string *out_utf8) {
     std::string raw_utf8 = raw_text.toStdString();
+    if (raw_utf8.empty() || raw_utf8[0] != '/' || raw_utf8.find('\n') != std::string::npos) {
+        return false;
+    }
     std::string formatted = mutara_format_mount_tooltip_with_tables(
         raw_utf8, "/proc/self/mountinfo", "/dev/disk/by-label");
     if (formatted == raw_utf8) {
+        return false;
+    }
+    if (out_utf8) {
+        *out_utf8 = std::move(formatted);
+    }
+    return true;
+}
+
+QString mutara_format_mount_tooltip(const QString &raw_text) {
+    std::string formatted;
+    if (!mutara_try_enrich_mount_tooltip(raw_text, &formatted)) {
         return raw_text;
     }
     return QString::fromUtf8(formatted.c_str(), static_cast<int>(formatted.size()));
@@ -383,8 +397,13 @@ void QToolTip::showText(const QPoint &pos, const QString &text, QWidget *w) {
         return;
     }
     g_in_tooltip_hook = true;
-    QString enriched = mutara_format_mount_tooltip(text);
-    real_fn(pos, enriched, w);
+    std::string formatted;
+    if (mutara_try_enrich_mount_tooltip(text, &formatted)) {
+        QString enriched = QString::fromUtf8(formatted.c_str(), static_cast<int>(formatted.size()));
+        real_fn(pos, enriched, w);
+    } else {
+        real_fn(pos, text, w);
+    }
     g_in_tooltip_hook = false;
 }
 
@@ -400,8 +419,13 @@ void QToolTip::showText(const QPoint &pos, const QString &text, QWidget *w, cons
         return;
     }
     g_in_tooltip_hook = true;
-    QString enriched = mutara_format_mount_tooltip(text);
-    real_fn(pos, enriched, w, rect);
+    std::string formatted;
+    if (mutara_try_enrich_mount_tooltip(text, &formatted)) {
+        QString enriched = QString::fromUtf8(formatted.c_str(), static_cast<int>(formatted.size()));
+        real_fn(pos, enriched, w, rect);
+    } else {
+        real_fn(pos, text, w, rect);
+    }
     g_in_tooltip_hook = false;
 }
 
@@ -417,7 +441,12 @@ void QToolTip::showText(const QPoint &pos, const QString &text, QWidget *w, cons
         return;
     }
     g_in_tooltip_hook = true;
-    QString enriched = mutara_format_mount_tooltip(text);
-    real_fn(pos, enriched, w, rect, msecShowTime);
+    std::string formatted;
+    if (mutara_try_enrich_mount_tooltip(text, &formatted)) {
+        QString enriched = QString::fromUtf8(formatted.c_str(), static_cast<int>(formatted.size()));
+        real_fn(pos, enriched, w, rect, msecShowTime);
+    } else {
+        real_fn(pos, text, w, rect, msecShowTime);
+    }
     g_in_tooltip_hook = false;
 }

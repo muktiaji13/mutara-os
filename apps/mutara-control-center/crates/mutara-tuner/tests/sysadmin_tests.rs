@@ -520,5 +520,9 @@ fn install_theme_macos_glass_activates_native_stamp_without_plank_and_uninstall_
             .is_some(),
         "must purge waydroid package"
     );
+    assert!(
+        !un_runner.has_call("apt-get", &["autoremove", "-y"]),
+        "UninstallPack must never run unattended apt-get autoremove -y"
+    );
     assert!(un_runner.has_call("rm", &["-rf", "/var/lib/waydroid"]));
 }

@@ -20,6 +20,7 @@ size_t td_ws_build_masked_frame(
 int td_ws_connect_localhost(uint16_t port);
 int td_ws_send_text(int fd, const char *text);
 int td_ws_send_binary(int fd, const uint8_t *data, size_t len);
+int td_ws_send_pong(int fd, const uint8_t *data, size_t len);
 int td_ws_read_frame(int fd, uint8_t *out_opcode, uint8_t **out_payload, size_t *out_len);
 
 #endif

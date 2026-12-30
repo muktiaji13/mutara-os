@@ -36,9 +36,21 @@ EOF
 chmod 0755 "${SANDBOX}/pkg/tinydroid-linux-x86_64/tinydroid"
 printf 'PolyForm Noncommercial 1.0.0\n' > "${SANDBOX}/pkg/tinydroid-linux-x86_64/LICENSE"
 tar -cJf "${SANDBOX}/archive/tinydroid-v0.11.5-linux-x86_64.tar.xz" -C "${SANDBOX}/pkg" tinydroid-linux-x86_64
+SYNTH_SHA="$(sha256sum "${SANDBOX}/archive/tinydroid-v0.11.5-linux-x86_64.tar.xz" | awk '{print $1}')"
+
+# 2a. Wrong SHA-256 must be rejected before extraction
+if MUTARA_TINYDROID_DIR="${XDG_DATA_HOME}/tinydroid" \
+   MUTARA_TINYDROID_LOCAL_ARCHIVE="${SANDBOX}/archive/tinydroid-v0.11.5-linux-x86_64.tar.xz" \
+   MUTARA_TINYDROID_SHA256="0000000000000000000000000000000000000000000000000000000000000000" \
+   "${WRAPPER}" install >/dev/null 2>&1; then
+  echo "FAIL: mutara-tinydroid install must reject archive failing SHA-256 check" >&2
+  exit 1
+fi
+[[ ! -e "${XDG_DATA_HOME}/tinydroid/tinydroid" ]] || { echo "FAIL: tampered archive must not be installed" >&2; exit 1; }
 
 MUTARA_TINYDROID_DIR="${XDG_DATA_HOME}/tinydroid" \
 MUTARA_TINYDROID_LOCAL_ARCHIVE="${SANDBOX}/archive/tinydroid-v0.11.5-linux-x86_64.tar.xz" \
+MUTARA_TINYDROID_SHA256="${SYNTH_SHA}" \
   "${WRAPPER}" install
 
 [[ -x "${XDG_DATA_HOME}/tinydroid/tinydroid" ]] || { echo "FAIL: tinydroid binary not installed" >&2; exit 1; }
@@ -49,6 +61,10 @@ st1="$(MUTARA_TINYDROID_DIR="${XDG_DATA_HOME}/tinydroid" "${WRAPPER}" status)"
 cat > "${SANDBOX}/bin/mutara-tinydroid-view" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" > "${SANDBOX}/viewer-args.log"
+for _ in \$(seq 1 50); do
+  [[ -s "${SANDBOX}/tinydroid-args.log" ]] && break
+  sleep 0.01
+done
 exit 0
 EOF
 chmod 0755 "${SANDBOX}/bin/mutara-tinydroid-view"

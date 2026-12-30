@@ -653,6 +653,7 @@ int main(int argc, char **argv) {
         GdkKeymap *km = gdk_keymap_get_for_display(disp);
         if (km) {
             app.caps_lock_on = gdk_keymap_get_caps_lock_state(km) != FALSE;
+            sync_error_ui(&app);
             g_signal_connect(km, "state-changed", G_CALLBACK(on_keymap_state_changed), &app);
         }
     }

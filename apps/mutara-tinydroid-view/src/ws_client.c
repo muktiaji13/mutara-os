@@ -179,6 +179,10 @@ int td_ws_send_binary(int fd, const uint8_t *data, size_t len) {
     return send_frame(fd, 0x02, data, len);
 }
 
+int td_ws_send_pong(int fd, const uint8_t *data, size_t len) {
+    return send_frame(fd, 0x0A, data, len);
+}
+
 int td_ws_read_frame(int fd, uint8_t *out_opcode, uint8_t **out_payload, size_t *out_len) {
     if (fd < 0 || !out_opcode || !out_payload || !out_len) return -1;
     *out_payload = NULL;
@@ -224,11 +228,6 @@ int td_ws_read_frame(int fd, uint8_t *out_opcode, uint8_t **out_payload, size_t 
         if (opcode == 0x08) { // Close
             free(buf);
             return -1;
-        }
-        if (opcode == 0x09) { // Ping -> Pong
-            (void)send_frame(fd, 0x0A, buf, (size_t)plen);
-            free(buf);
-            continue;
         }
         if (opcode == 0x0A) { // Pong
             free(buf);

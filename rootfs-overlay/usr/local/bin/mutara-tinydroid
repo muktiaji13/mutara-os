@@ -6,6 +6,7 @@ set -euo pipefail
 
 TD_VERSION="${MUTARA_TINYDROID_VERSION:-v0.11.5}"
 TD_URL="${MUTARA_TINYDROID_URL:-https://github.com/zhinea/tinydroid/releases/download/${TD_VERSION}/tinydroid-${TD_VERSION}-linux-x86_64.tar.xz}"
+DEFAULT_TD_V0115_SHA256="ea4dda0ab312f455ba64d6c276074c3736fa8a7643086c8d2b88c5ec30207730"
 
 resolve_td_dir() {
   if [[ -n "${MUTARA_TINYDROID_DIR:-}" ]]; then
@@ -84,6 +85,19 @@ install_tinydroid() {
     archive_path="${workdir}/tinydroid-linux-x86_64.tar.xz"
     echo "[mutara-tinydroid] Downloading official personal release from ${TD_URL}..."
     curl -4fL --retry 3 --connect-timeout 20 -o "${archive_path}" "${TD_URL}"
+  fi
+
+  local expected_sha="${MUTARA_TINYDROID_SHA256:-}"
+  if [[ -z "${expected_sha}" && "${TD_VERSION}" == "v0.11.5" ]]; then
+    expected_sha="${DEFAULT_TD_V0115_SHA256}"
+  fi
+  if [[ -n "${expected_sha}" && "${expected_sha}" != "skip" ]]; then
+    local actual_sha
+    actual_sha="$(sha256sum "${archive_path}" | awk '{print tolower($1)}')"
+    if [[ "${actual_sha}" != "${expected_sha,,}" ]]; then
+      echo "[mutara-tinydroid] Error: SHA-256 checksum mismatch for ${archive_path} (expected ${expected_sha,,}, got ${actual_sha})." >&2
+      return 1
+    fi
   fi
 
   tar -xJf "${archive_path}" -C "${workdir}"
@@ -187,12 +201,12 @@ run_tinydroid_window() {
     --serve "${port}"
   )
   local title="Mutara Android Runner (TinyDroid)"
+  local staged_apk=""
   if [[ -n "${apk_arg}" ]]; then
     if [[ ! -f "${apk_arg}" ]]; then
       echo "[mutara-tinydroid] APK file not found: ${apk_arg}" >&2
       return 1
     fi
-    local staged_apk
     staged_apk="$(stage_user_apk_if_needed "${apk_arg}")"
     td_args+=("${staged_apk}")
     title="TinyDroid - $(basename "${apk_arg}")"
@@ -202,10 +216,15 @@ run_tinydroid_window() {
   local td_pid=$!
   trap "kill ${td_pid} 2>/dev/null || true" EXIT
 
-  "${viewer_bin}" --port "${port}" --child-pid "${td_pid}" --title "${title}"
+  local view_rc=0
+  "${viewer_bin}" --port "${port}" --child-pid "${td_pid}" --title "${title}" || view_rc=$?
   kill "${td_pid}" 2>/dev/null || true
   wait "${td_pid}" 2>/dev/null || true
+  if [[ -n "${staged_apk}" && "${staged_apk}" != "${apk_arg}" ]]; then
+    rm -f "${staged_apk}" 2>/dev/null || true
+  fi
   trap - EXIT
+  return "${view_rc}"
 }
 
 cmd="${1:-status}"

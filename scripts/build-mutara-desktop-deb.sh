@@ -76,6 +76,7 @@ python3 "${REPO_ROOT}/design-system/build-tokens.py" --out-dir "${DESIGN_STAGE}"
 
 mkdir -p \
   "${STAGE}/usr/share/mutara/design-system" \
+  "${STAGE}/usr/share/mutara/branding" \
   "${STAGE}/usr/share/icons/Mutara-Icons" \
   "${STAGE}/usr/share/themes/Mutara-Dark" \
   "${STAGE}/usr/share/themes/Mutara-Glass" \
@@ -85,6 +86,9 @@ mkdir -p \
   "${STAGE}/etc/skel"
 
 cp -a "${DESIGN_STAGE}/usr/share/mutara/design-system/." "${STAGE}/usr/share/mutara/design-system/"
+if [[ -d "${DESIGN_STAGE}/usr/share/mutara/branding" ]]; then
+  cp -a "${DESIGN_STAGE}/usr/share/mutara/branding/." "${STAGE}/usr/share/mutara/branding/"
+fi
 cp -a "${DESIGN_STAGE}/usr/share/icons/Mutara-Icons/." "${STAGE}/usr/share/icons/Mutara-Icons/"
 cp -a "${DESIGN_STAGE}/usr/share/themes/Mutara-Dark/." "${STAGE}/usr/share/themes/Mutara-Dark/"
 cp -a "${DESIGN_STAGE}/usr/share/themes/Mutara-Glass/." "${STAGE}/usr/share/themes/Mutara-Glass/"
@@ -131,7 +135,7 @@ done
 install -D -m 0644 "${REPO_ROOT}/LICENSE" "${STAGE}/usr/share/doc/mutara-desktop/copyright"
 
 # Strict license guard: verify proprietary tinydroid binary is NEVER bundled inside mutara-desktop
-if [[ -e "${STAGE}/usr/bin/tinydroid" || -e "${STAGE}/usr/local/bin/tinydroid" || -d "${STAGE}/opt/mutara-tinydroid" ]]; then
+if [[ -e "${STAGE}/usr/bin/tinydroid" || -e "${STAGE}/usr/local/bin/tinydroid" || -d "${STAGE}/opt/tinydroid" || -d "${STAGE}/opt/mutara-tinydroid" ]]; then
   log_err "License violation: proprietary tinydroid runtime must NEVER be bundled inside mutara-desktop .deb!"
   exit 1
 fi
@@ -170,6 +174,7 @@ Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
 Depends: libc6 (>= 2.34), libgtk-3-0, libx11-6, libxi6, libxcomposite1, libxrender1, python3, xdg-desktop-portal, xdg-desktop-portal-gtk, libnotify-bin, kitty, picom, kde-style-breeze
 Recommends: ffmpegthumbs, zsh-autosuggestions, zsh-syntax-highlighting
+Replaces: mutara-control-center (<< 0.5.0)
 Conflicts: xdg-desktop-portal-gnome
 Maintainer: Mukti <theyogapratama87@gmail.com>
 Homepage: https://github.com/muktiaji13/mutara-os
@@ -255,7 +260,7 @@ if (( BUILD_ALL_APPS == 1 )); then
   for b in mutara-control-center mutara-tuner mutara-tuner-helper mutara-sysadmin-helper; do
     verify_clean_jammy_elf "${CC_TARGET}/release/${b}"
   done
-  CARGO_TARGET_DIR="${CC_TARGET}" bash "${CC_ROOT}/scripts/build-deb.sh" \
+  MUTARA_SKIP_OTA_DESKTOP_BUNDLE=1 CARGO_TARGET_DIR="${CC_TARGET}" bash "${CC_ROOT}/scripts/build-deb.sh" \
     --out-dir "${OUT_DIR}" \
     --binary "${CC_TARGET}/release/mutara-control-center" \
     --version "${VERSION}"

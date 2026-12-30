@@ -237,8 +237,14 @@ fn probe_tinydroid_running() -> bool {
 }
 
 fn stage_user_fuse_file_if_needed(input: &Path, sub_dir: &str) -> Result<PathBuf, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+
     let raw = input.to_string_lossy();
-    let is_fuse = raw.starts_with("/run/user/") || raw.contains("/gvfs/");
+    let is_xdg_doc = std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .is_some_and(|r| raw.starts_with(&format!("{}/doc/", r.trim_end_matches('/'))));
+    let is_fuse = raw.starts_with("/run/user/") || raw.contains("/gvfs/") || is_xdg_doc;
     if !is_fuse {
         return Ok(input.to_path_buf());
     }
@@ -254,6 +260,15 @@ fn stage_user_fuse_file_if_needed(input: &Path, sub_dir: &str) -> Result<PathBuf
     let stage_dir = cache_base.join("mutara-control-center").join(sub_dir);
     fs::create_dir_all(&stage_dir)
         .map_err(|e| format!("Failed creating staging dir {}: {e}", stage_dir.display()))?;
+    if fs::symlink_metadata(&stage_dir)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(true)
+    {
+        return Err(format!(
+            "Refusing symlinked staging dir {}",
+            stage_dir.display()
+        ));
+    }
     let fname = input
         .file_name()
         .and_then(|n| n.to_str())
@@ -268,13 +283,53 @@ fn stage_user_fuse_file_if_needed(input: &Path, sub_dir: &str) -> Result<PathBuf
             }
         })
         .collect();
-    let dst = stage_dir.join(if safe_name.is_empty() {
+    let leaf = if safe_name.is_empty() {
         "staged.bin"
     } else {
-        &safe_name
-    });
-    fs::copy(input, &dst).map_err(|e| format!("Failed staging portal file: {e}"))?;
+        safe_name.as_str()
+    };
+    let dst = stage_dir.join(leaf);
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dst = stage_dir.join(format!(".{leaf}.{pid}.{nanos}.tmp"));
+
+    let mut src_f =
+        fs::File::open(input).map_err(|e| format!("Failed opening portal file: {e}"))?;
+    let mut tmp_f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&tmp_dst)
+        .map_err(|e| format!("Failed creating staging file: {e}"))?;
+    if let Err(e) = std::io::copy(&mut src_f, &mut tmp_f) {
+        let _ = fs::remove_file(&tmp_dst);
+        return Err(format!("Failed copying portal file: {e}"));
+    }
+    drop(tmp_f);
+    let _ = fs::remove_file(&dst);
+    if let Err(e) = fs::rename(&tmp_dst, &dst) {
+        let _ = fs::remove_file(&tmp_dst);
+        return Err(format!("Failed finalizing staged portal file: {e}"));
+    }
     Ok(dst)
+}
+
+fn cpp_gtk_headers_exist() -> bool {
+    if let Ok(raw) = std::env::var("MUTARA_PROBE_INCLUDE_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let inc = Path::new(trimmed);
+            return inc.join("gtk-3.0/gtk/gtk.h").is_file() && inc.join("lzma.h").is_file();
+        }
+    }
+    if std::env::var_os("MUTARA_PROBE_PATH_DIR").is_some() {
+        return true;
+    }
+    let inc = Path::new("/usr/include");
+    inc.join("gtk-3.0/gtk/gtk.h").is_file() && inc.join("lzma.h").is_file()
 }
 
 fn waydroid_cfg_exists() -> bool {
@@ -343,6 +398,8 @@ pub fn probe_all_packs() -> Vec<PackProbeState> {
             base_installed && waydroid_cfg_exists()
         } else if id == PackId::DevNode {
             base_installed && node_is_at_least_v20(&dirs)
+        } else if id == PackId::DevCppGtk {
+            base_installed && cpp_gtk_headers_exist()
         } else {
             base_installed
         };
@@ -952,24 +1009,40 @@ fn execute_request_blocking(
         }
         SoftwareActionRequest::InstallApk(apk_path) => {
             let android_bin = resolve_bin_override("MUTARA_ANDROID_BIN", DEFAULT_ANDROID_BIN);
-            let staged_apk = stage_user_fuse_file_if_needed(&apk_path, "apk-stage")
-                .unwrap_or_else(|_| apk_path.clone());
-            let apk_str = staged_apk.to_string_lossy().into_owned();
-            let (code, out) = if Path::new(&android_bin).is_file() {
-                run_external_command_streaming(&android_bin, &["install-apk", &apk_str], tx)
-            } else {
-                let msg = format!(
-                    "mutara-android unavailable at {} - install Android Subsystem first.",
-                    sanitize_display_text(&android_bin)
-                );
-                emit_log_lines(tx, &msg);
-                (127, msg)
-            };
-            let snap = collect_fast_software_snapshot();
             let fname = apk_path
                 .file_name()
                 .map(|n| sanitize_display_text(&n.to_string_lossy()))
                 .unwrap_or_else(|| "package.apk".to_string());
+            let (code, out) = match stage_user_fuse_file_if_needed(&apk_path, "apk-stage") {
+                Err(e) => {
+                    emit_log_lines(tx, &e);
+                    (1, e)
+                }
+                Ok(staged_apk) if !staged_apk.is_file() => {
+                    let msg = format!("APK file not found: {fname}");
+                    emit_log_lines(tx, &msg);
+                    (1, msg)
+                }
+                Ok(staged_apk) => {
+                    let is_temp_staged = staged_apk != apk_path;
+                    let apk_str = staged_apk.to_string_lossy().into_owned();
+                    let res = if Path::new(&android_bin).is_file() {
+                        run_external_command_streaming(&android_bin, &["install-apk", &apk_str], tx)
+                    } else {
+                        let msg = format!(
+                            "mutara-android unavailable at {} - install Android Subsystem first.",
+                            sanitize_display_text(&android_bin)
+                        );
+                        emit_log_lines(tx, &msg);
+                        (127, msg)
+                    };
+                    if is_temp_staged {
+                        let _ = fs::remove_file(&staged_apk);
+                    }
+                    res
+                }
+            };
+            let snap = collect_fast_software_snapshot();
             let headline = if code == 0 {
                 format!("Installed '{fname}' into Waydroid and registered Whisker Menu launcher.")
             } else {
@@ -987,38 +1060,45 @@ fn execute_request_blocking(
         SoftwareActionRequest::RunExe(exe_path) => {
             let wine_bin =
                 resolve_bin_override("MUTARA_WINE_WRAPPER_BIN", DEFAULT_WINE_WRAPPER_BIN);
-            let staged_exe = stage_user_fuse_file_if_needed(&exe_path, "exe-stage")
-                .unwrap_or_else(|_| exe_path.clone());
-            let exe_str = staged_exe.to_string_lossy().into_owned();
             let fname = exe_path
                 .file_name()
                 .map(|n| sanitize_display_text(&n.to_string_lossy()))
                 .unwrap_or_else(|| "application.exe".to_string());
-            let (code, out) = if !staged_exe.is_file() {
-                let msg = format!("Executable file not found: {fname}");
-                emit_log_lines(tx, &msg);
-                (1, msg)
-            } else if Path::new(&wine_bin).is_file() {
-                match spawn_detached_reaped(&wine_bin, &["run", &exe_str]) {
-                    Ok(()) => {
-                        let msg =
-                            format!("Launching '{fname}' via WineHQ Stable (WINEDEBUG=-all)…");
-                        emit_log_lines(tx, &msg);
-                        (0, msg)
-                    }
-                    Err(e) => {
-                        let msg = format!("Failed launching mutara-wine: {e}");
-                        emit_log_lines(tx, &msg);
-                        (1, msg)
+            let (code, out) = match stage_user_fuse_file_if_needed(&exe_path, "exe-stage") {
+                Err(e) => {
+                    emit_log_lines(tx, &e);
+                    (1, e)
+                }
+                Ok(staged_exe) if !staged_exe.is_file() => {
+                    let msg = format!("Executable file not found: {fname}");
+                    emit_log_lines(tx, &msg);
+                    (1, msg)
+                }
+                Ok(staged_exe) if Path::new(&wine_bin).is_file() => {
+                    let exe_str = staged_exe.to_string_lossy().into_owned();
+                    match spawn_detached_reaped(&wine_bin, &["run", &exe_str]) {
+                        Ok(()) => {
+                            let msg = format!(
+                                "Launching '{fname}' via WineHQ Stable (WINEDEBUG=-all)..."
+                            );
+                            emit_log_lines(tx, &msg);
+                            (0, msg)
+                        }
+                        Err(e) => {
+                            let msg = format!("Failed launching mutara-wine: {e}");
+                            emit_log_lines(tx, &msg);
+                            (1, msg)
+                        }
                     }
                 }
-            } else {
-                let msg = format!(
-                    "mutara-wine unavailable at {} - install WineHQ Stable first.",
-                    sanitize_display_text(&wine_bin)
-                );
-                emit_log_lines(tx, &msg);
-                (127, msg)
+                Ok(_) => {
+                    let msg = format!(
+                        "mutara-wine unavailable at {} - install WineHQ Stable first.",
+                        sanitize_display_text(&wine_bin)
+                    );
+                    emit_log_lines(tx, &msg);
+                    (127, msg)
+                }
             };
             let snap = collect_fast_software_snapshot();
             let headline = if code == 0 {
@@ -1274,5 +1354,75 @@ impl SoftwareUpdatesWorker {
 impl Default for SoftwareUpdatesWorker {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn dev_cpp_gtk_probe_requires_gtk3_and_lzma_headers_and_fuse_staging_propagates_errors() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("mutara_cc_probe_test_{nanos}"));
+        let bin_dir = root.join("bin");
+        let inc_dir = root.join("include");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&inc_dir).unwrap();
+
+        for b in ["clang", "cmake", "ninja", "pkg-config"] {
+            let p = bin_dir.join(b);
+            fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        std::env::set_var("MUTARA_PROBE_PATH_DIR", &bin_dir);
+        std::env::set_var("MUTARA_PROBE_INCLUDE_DIR", &inc_dir);
+
+        let states_no_hdr = probe_all_packs();
+        let cpp_no_hdr = states_no_hdr
+            .iter()
+            .find(|p| p.id == PackId::DevCppGtk)
+            .expect("DevCppGtk state");
+        let flutter_no_hdr = states_no_hdr
+            .iter()
+            .find(|p| p.id == PackId::DevFlutter)
+            .expect("DevFlutter state");
+        assert!(
+            !flutter_no_hdr.fully_installed,
+            "DevFlutter must be Available when flutter/dart binaries are absent"
+        );
+        assert!(
+            !cpp_no_hdr.fully_installed,
+            "DevCppGtk must NOT report Installed when gtk.h and lzma.h headers are missing"
+        );
+
+        fs::create_dir_all(inc_dir.join("gtk-3.0/gtk")).unwrap();
+        fs::write(inc_dir.join("gtk-3.0/gtk/gtk.h"), "/* gtk */\n").unwrap();
+        fs::write(inc_dir.join("lzma.h"), "/* lzma */\n").unwrap();
+
+        let states_with_hdr = probe_all_packs();
+        let cpp_with_hdr = states_with_hdr
+            .iter()
+            .find(|p| p.id == PackId::DevCppGtk)
+            .expect("DevCppGtk state");
+        assert!(
+            cpp_with_hdr.fully_installed,
+            "DevCppGtk must report Installed once binaries + gtk.h + lzma.h exist"
+        );
+
+        std::env::remove_var("MUTARA_PROBE_PATH_DIR");
+        std::env::remove_var("MUTARA_PROBE_INCLUDE_DIR");
+
+        // Missing FUSE portal file must return Err (never silently fall back)
+        let missing_fuse = Path::new("/run/user/1000/doc/nonexistent/sample.apk");
+        assert!(stage_user_fuse_file_if_needed(missing_fuse, "test-stage").is_err());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 static void write_u16_le(uint8_t *dst, uint16_t v) {
     dst[0] = (uint8_t)(v & 0xFFu);
@@ -143,6 +146,32 @@ static void test_gdk_key_mapping_and_coordinate_mapping(void) {
     assert(frame[1] == (0x80 | 2));
     assert((frame[6] ^ mask[0]) == 'o');
     assert((frame[7] ^ mask[1]) == 'k');
+
+    // Ping (0x09) must be returned to caller without unlocked write inside td_ws_read_frame,
+    // so caller can reply under ws_write_lock via td_ws_send_pong()
+    int sv[2] = {-1, -1};
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 200000 };
+    assert(setsockopt(sv[0], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+    assert(setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+    uint8_t srv_ping[6] = {0x89, 0x04, 'p', 'i', 'n', 'g'};
+    assert(send(sv[0], srv_ping, sizeof(srv_ping), 0) == (ssize_t)sizeof(srv_ping));
+    uint8_t op = 0;
+    uint8_t *pl = NULL;
+    size_t plen = 0;
+    assert(td_ws_read_frame(sv[1], &op, &pl, &plen) == 0);
+    assert(op == 0x09);
+    assert(plen == 4 && memcmp(pl, "ping", 4) == 0);
+    uint8_t probe = 0;
+    assert(recv(sv[0], &probe, 1, MSG_DONTWAIT) < 0);
+    assert(td_ws_send_pong(sv[1], pl, plen) == 0);
+    uint8_t pong_wire[10] = {0};
+    assert(recv(sv[0], pong_wire, sizeof(pong_wire), 0) == (ssize_t)sizeof(pong_wire));
+    assert(pong_wire[0] == 0x8A);
+    assert(pong_wire[1] == (0x80 | 4));
+    free(pl);
+    close(sv[0]);
+    close(sv[1]);
 }
 
 int main(void) {

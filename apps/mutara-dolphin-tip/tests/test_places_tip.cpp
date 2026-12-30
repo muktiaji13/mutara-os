@@ -120,6 +120,21 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // 6. Unsharable Qt5 QString (ref == 0) on non-mountpoint must return false without copying or freeing d
+    struct UnsharableBuf {
+        QArrayData hdr;
+        char16_t chars[6];
+    } unsh = {{0, 5, 0, static_cast<std::ptrdiff_t>(sizeof(QArrayData))}, {u'S', u'p', u'l', u'i', u't', 0}};
+    QString unsh_q;
+    unsh_q.d = &unsh.hdr;
+    std::string out_enriched;
+    bool changed = mutara_try_enrich_mount_tooltip(unsh_q, &out_enriched);
+    unsh_q.d = QArrayData::sharedNull(); // detach stack buffer before destructor runs
+    if (changed || unsh.hdr.ref != 0) {
+        std::cerr << "FAIL: unsharable non-mountpoint QString must not be marked changed or mutated\n";
+        return 1;
+    }
+
     std::cout << "ALL MUTARA DOLPHIN PLACES TIP TESTS PASSED.\n";
     return 0;
 }

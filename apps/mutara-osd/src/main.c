@@ -18,6 +18,7 @@
 #include <gdk/gdkkeysyms.h>
 #include <gdk/gdkx.h>
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <math.h>
@@ -164,9 +165,11 @@ typedef struct {
     MutaraDock *dock;
     guint dock_wm_debounce_id;
 
-    /* OS-03: systemd-logind PrepareForSleep subscriber & pre-suspend X11 lock shield */
+    /* OS-03: systemd-logind PrepareForSleep subscriber, delay inhibitor & pre-suspend X11 lock shield */
     GDBusConnection *sys_bus;
     guint logind_sleep_sub_id;
+    guint logind_unlock_sub_id;
+    int sleep_inhibit_fd;
     GtkWidget *lock_shield_win;
     bool lock_shield_active;
 
@@ -1369,7 +1372,7 @@ static gboolean on_lock_shield_draw(GtkWidget *widget, cairo_t *cr, gpointer use
     mutara_draw_pango_text(
         cr,
         "Inter 10",
-        "Screen blanked before sleep - press Enter or Esc to resume",
+        "Session locked - authenticate on login screen to resume",
         cx + 18.0,
         cy + 64.0,
         cw - 36.0,
@@ -1384,13 +1387,77 @@ static gboolean on_lock_shield_draw(GtkWidget *widget, cairo_t *cr, gpointer use
 
 static gboolean on_lock_shield_key_press(GtkWidget *w, GdkEventKey *ev, gpointer user_data) {
     (void)w;
+    (void)ev;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
-    if (ev->keyval == GDK_KEY_Return || ev->keyval == GDK_KEY_KP_Enter ||
-        ev->keyval == GDK_KEY_Escape || ev->keyval == GDK_KEY_space) {
+    if (mutara_lock_shield_allow_key_dismiss(false)) {
         dismiss_lock_shield(app);
-        return TRUE;
     }
     return TRUE;
+}
+
+static void release_sleep_inhibitor(MutaraOsdApp *app) {
+    if (app && app->sleep_inhibit_fd >= 0) {
+        close(app->sleep_inhibit_fd);
+        app->sleep_inhibit_fd = -1;
+    }
+}
+
+static void on_sleep_inhibit_ready(GObject *src, GAsyncResult *res, gpointer user_data) {
+    GDBusConnection *bus = G_DBUS_CONNECTION(src);
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    GUnixFDList *fd_list = NULL;
+    GError *err = NULL;
+    GVariant *ret = g_dbus_connection_call_with_unix_fd_list_finish(bus, &fd_list, res, &err);
+    if (!ret) {
+        if (err) {
+            g_error_free(err);
+        }
+        return;
+    }
+    gint32 fd_idx = -1;
+    g_variant_get(ret, "(h)", &fd_idx);
+    g_variant_unref(ret);
+    if (fd_list && fd_idx >= 0) {
+        int fd = g_unix_fd_list_get(fd_list, fd_idx, NULL);
+        if (fd >= 0) {
+            if (app && app->sys_bus) {
+                release_sleep_inhibitor(app);
+                app->sleep_inhibit_fd = fd;
+            } else {
+                close(fd);
+            }
+        }
+    }
+    if (fd_list) {
+        g_object_unref(fd_list);
+    }
+}
+
+static void acquire_sleep_inhibitor(MutaraOsdApp *app) {
+    if (!app || app->preview_mode || !app->sys_bus || app->sleep_inhibit_fd >= 0) {
+        return;
+    }
+    g_dbus_connection_call_with_unix_fd_list(
+        app->sys_bus,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+        "Inhibit",
+        g_variant_new(
+            "(ssss)",
+            "sleep",
+            "MutaraOS OSD",
+            "Blank X11 desktop and trigger LightDM lock before suspend",
+            "delay"
+        ),
+        G_VARIANT_TYPE("(h)"),
+        G_DBUS_CALL_FLAGS_NONE,
+        2000,
+        NULL,
+        NULL,
+        on_sleep_inhibit_ready,
+        app
+    );
 }
 
 static void lock_desktop_session(MutaraOsdApp *app) {
@@ -1427,23 +1494,40 @@ static void lock_desktop_session(MutaraOsdApp *app) {
         app->lock_shield_win = win;
     }
 
-    GdkRectangle mon;
-    mutara_get_active_monitor_geometry(&mon);
-    gtk_widget_set_size_request(app->lock_shield_win, mon.width, mon.height);
-    gtk_window_resize(GTK_WINDOW(app->lock_shield_win), mon.width, mon.height);
-    gtk_window_move(GTK_WINDOW(app->lock_shield_win), mon.x, mon.y);
+    int shield_x = 0, shield_y = 0, shield_w = 0, shield_h = 0;
+    GdkScreen *scr = gtk_widget_get_screen(app->lock_shield_win);
+    if (scr) {
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+        shield_w = gdk_screen_get_width(scr);
+        shield_h = gdk_screen_get_height(scr);
+        G_GNUC_END_IGNORE_DEPRECATIONS
+    }
+    if (shield_w <= 0 || shield_h <= 0) {
+        GdkRectangle mon;
+        mutara_get_active_monitor_geometry(&mon);
+        shield_x = mon.x;
+        shield_y = mon.y;
+        shield_w = mon.width;
+        shield_h = mon.height;
+    }
+    gtk_widget_set_size_request(app->lock_shield_win, shield_w, shield_h);
+    gtk_window_resize(GTK_WINDOW(app->lock_shield_win), shield_w, shield_h);
+    gtk_window_move(GTK_WINDOW(app->lock_shield_win), shield_x, shield_y);
     app->lock_shield_active = true;
     gtk_widget_show_all(app->lock_shield_win);
+    GdkDisplay *disp = gtk_widget_get_display(app->lock_shield_win);
     GdkWindow *gw = gtk_widget_get_window(app->lock_shield_win);
     if (gw) {
         gdk_window_raise(gw);
-        GdkDisplay *disp = gtk_widget_get_display(app->lock_shield_win);
         GdkSeat *seat = disp ? gdk_display_get_default_seat(disp) : NULL;
         if (seat) {
             (void)gdk_seat_grab(
                 seat, gw, GDK_SEAT_CAPABILITY_KEYBOARD, TRUE, NULL, NULL, NULL, NULL
             );
         }
+    }
+    if (disp) {
+        gdk_display_sync(disp);
     }
     if (app->dock) {
         Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
@@ -1457,6 +1541,27 @@ static void lock_desktop_session(MutaraOsdApp *app) {
     } else if (access("/bin/loginctl", X_OK) == 0 || access("/usr/bin/loginctl", X_OK) == 0) {
         const char *lg_argv[] = {"loginctl", "lock-session", NULL};
         run_detached_cmd(lg_argv);
+    }
+}
+
+static void on_logind_session_unlock(
+    GDBusConnection *connection,
+    const gchar *sender_name,
+    const gchar *object_path,
+    const gchar *interface_name,
+    const gchar *signal_name,
+    GVariant *parameters,
+    gpointer user_data
+) {
+    (void)connection;
+    (void)sender_name;
+    (void)object_path;
+    (void)interface_name;
+    (void)signal_name;
+    (void)parameters;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (app && mutara_lock_shield_allow_key_dismiss(true)) {
+        dismiss_lock_shield(app);
     }
 }
 
@@ -1482,6 +1587,12 @@ static void on_logind_prepare_for_sleep(
     g_variant_get(parameters, "(b)", &going_to_sleep);
     if (mutara_should_lock_on_sleep(going_to_sleep != FALSE, app->preview_mode)) {
         lock_desktop_session(app);
+        release_sleep_inhibitor(app);
+    } else {
+        if (mutara_lock_shield_should_dismiss_on_wake(going_to_sleep != FALSE, app->lock_shield_active)) {
+            dismiss_lock_shield(app);
+        }
+        acquire_sleep_inhibitor(app);
     }
 }
 
@@ -1509,6 +1620,19 @@ static void on_system_bus_ready(GObject *src, GAsyncResult *res, gpointer user_d
         app,
         NULL
     );
+    app->logind_unlock_sub_id = g_dbus_connection_signal_subscribe(
+        bus,
+        "org.freedesktop.login1",
+        "org.freedesktop.login1.Session",
+        "Unlock",
+        NULL,
+        NULL,
+        G_DBUS_SIGNAL_FLAGS_NONE,
+        on_logind_session_unlock,
+        app,
+        NULL
+    );
+    acquire_sleep_inhibitor(app);
 }
 
 static void start_logind_sleep_watch(MutaraOsdApp *app) {
@@ -2785,6 +2909,7 @@ int main(int argc, char **argv) {
     memset(&app, 0, sizeof(app));
     app.lock_dpy = lock_dpy;
     app.lock_win = lock_win;
+    app.sleep_inhibit_fd = -1;
 
     start_backlight_watch(&app);
     start_pulse_watch(&app);
@@ -2823,10 +2948,15 @@ int main(int argc, char **argv) {
         g_source_remove(app.dock_wm_debounce_id);
         app.dock_wm_debounce_id = 0;
     }
+    release_sleep_inhibitor(&app);
     if (app.sys_bus) {
         if (app.logind_sleep_sub_id != 0) {
             g_dbus_connection_signal_unsubscribe(app.sys_bus, app.logind_sleep_sub_id);
             app.logind_sleep_sub_id = 0;
+        }
+        if (app.logind_unlock_sub_id != 0) {
+            g_dbus_connection_signal_unsubscribe(app.sys_bus, app.logind_unlock_sub_id);
+            app.logind_unlock_sub_id = 0;
         }
         g_object_unref(app.sys_bus);
         app.sys_bus = NULL;

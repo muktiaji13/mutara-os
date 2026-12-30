@@ -849,6 +849,12 @@ assert_contains "${REPO_ROOT}/tests/test_iso_verify.sh" 'mutara-os-0.5.0-amd64.i
 assert_contains "${REPO_ROOT}/tests/test_iso_verify.sh" '2136997888'
 assert_exec "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh"
 assert_exec "${REPO_ROOT}/scripts/apply-live-v050.sh"
+assert_contains "${REPO_ROOT}/scripts/apply-live-v050.sh" '/opt/tinydroid'
+! grep -Fq "/opt/mutara-tinydroid" "${REPO_ROOT}/scripts/apply-live-v050.sh" \
+  || fail "apply-live-v050.sh must install TinyDroid to /opt/tinydroid (no /opt/mutara-tinydroid split-brain)"
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" 'usr/share/mutara/branding'
+assert_contains "${REPO_ROOT}/rootfs-overlay/usr/local/bin/mutara-profile" 'gtk-3.0/gtk/gtk.h'
+assert_contains "${REPO_ROOT}/rootfs-overlay/usr/local/bin/mutara-profile" 'lzma.h'
 
 PANEL_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 POWER_XML="${OVERLAY}/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml"

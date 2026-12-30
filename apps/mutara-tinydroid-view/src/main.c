@@ -9,6 +9,7 @@
 
 #include <cairo.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <signal.h>
@@ -18,6 +19,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 // Minimal PulseAudio pa_simple dynamic ABI (zero libpulse-dev build dependency)
@@ -96,6 +98,7 @@ typedef struct {
     GMutex upload_lock;
     GCond upload_cond;
     int upload_more_ack;
+    int upload_active;
 
     td_framebuffer_t fb;
     td_audio_out_t audio;
@@ -107,6 +110,7 @@ typedef struct {
     GtkWidget *fs_btn;
     GtkFileChooserNative *apk_chooser;
     GThread *ws_thread;
+    GThread *upload_thread;
 } td_app_t;
 
 static void td_send_cmd(td_app_t *app, const char *cmd) {
@@ -175,11 +179,18 @@ typedef struct {
     char *filepath;
 } td_upload_job_t;
 
+static void finish_upload_flag(td_app_t *app) {
+    g_mutex_lock(&app->upload_lock);
+    app->upload_active = 0;
+    g_mutex_unlock(&app->upload_lock);
+}
+
 static gpointer upload_file_worker(gpointer data) {
     td_upload_job_t *job = (td_upload_job_t *)data;
     td_app_t *app = job->app;
     FILE *fp = fopen(job->filepath, "rb");
     if (!fp) {
+        finish_upload_flag(app);
         g_free(job->filepath);
         g_free(job);
         return NULL;
@@ -187,6 +198,7 @@ static gpointer upload_file_worker(gpointer data) {
 
     if (fseek(fp, 0, SEEK_END) != 0) {
         fclose(fp);
+        finish_upload_flag(app);
         g_free(job->filepath);
         g_free(job);
         return NULL;
@@ -195,6 +207,7 @@ static gpointer upload_file_worker(gpointer data) {
     rewind(fp);
     if (fsize <= 0) {
         fclose(fp);
+        finish_upload_flag(app);
         g_free(job->filepath);
         g_free(job);
         return NULL;
@@ -218,12 +231,17 @@ static gpointer upload_file_worker(gpointer data) {
 
     uint8_t chunk[32768];
     size_t nread = 0;
+    int all_chunks_ok = 1;
     while (app->running && (nread = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
         g_mutex_lock(&app->ws_write_lock);
         int rc = app->ws_fd >= 0 ? td_ws_send_binary(app->ws_fd, chunk, nread) : -1;
         g_mutex_unlock(&app->ws_write_lock);
-        if (rc < 0) break;
+        if (rc < 0) {
+            all_chunks_ok = 0;
+            break;
+        }
 
+        int got_ack = 0;
         g_mutex_lock(&app->upload_lock);
         gint64 deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
         while (app->running && !app->upload_more_ack) {
@@ -231,35 +249,91 @@ static gpointer upload_file_worker(gpointer data) {
                 break;
             }
         }
+        got_ack = app->upload_more_ack;
         app->upload_more_ack = 0;
         g_mutex_unlock(&app->upload_lock);
+        if (!got_ack || !app->running) {
+            all_chunks_ok = 0;
+            break;
+        }
+    }
+    if (ferror(fp) || !app->running) {
+        all_chunks_ok = 0;
     }
 
-    td_send_cmd(app, "done");
     fclose(fp);
 
-    g_mutex_lock(&app->fb_lock);
-    snprintf(app->status_text, sizeof(app->status_text), "Loaded %s", base);
-    g_mutex_unlock(&app->fb_lock);
-    queue_ui_sync(app);
+    if (all_chunks_ok && app->running) {
+        td_send_cmd(app, "done");
+        g_mutex_lock(&app->fb_lock);
+        snprintf(app->status_text, sizeof(app->status_text), "Loaded %s", base);
+        g_mutex_unlock(&app->fb_lock);
+        queue_ui_sync(app);
+    } else if (app->running) {
+        g_mutex_lock(&app->fb_lock);
+        snprintf(app->status_text, sizeof(app->status_text), "Transfer interrupted");
+        g_mutex_unlock(&app->fb_lock);
+        queue_ui_sync(app);
+    }
 
+    finish_upload_flag(app);
     g_free(job->filepath);
     g_free(job);
     return NULL;
 }
 
 static void start_async_file_drop(td_app_t *app, const char *filepath) {
-    if (!filepath || !*filepath) return;
+    if (!filepath || !*filepath || !app->running) return;
+    GThread *stale_thread = NULL;
+    g_mutex_lock(&app->upload_lock);
+    if (app->upload_active) {
+        g_mutex_unlock(&app->upload_lock);
+        g_mutex_lock(&app->fb_lock);
+        snprintf(app->status_text, sizeof(app->status_text), "Install already in progress...");
+        g_mutex_unlock(&app->fb_lock);
+        queue_ui_sync(app);
+        return;
+    }
+    stale_thread = app->upload_thread;
+    app->upload_thread = NULL;
+    app->upload_active = 1;
+    g_mutex_unlock(&app->upload_lock);
+
+    if (stale_thread) {
+        g_thread_join(stale_thread);
+    }
+
     td_upload_job_t *job = g_new0(td_upload_job_t, 1);
     job->app = app;
     job->filepath = g_strdup(filepath);
     GThread *th = g_thread_new("td-upload", upload_file_worker, job);
-    g_thread_unref(th);
+    g_mutex_lock(&app->upload_lock);
+    app->upload_thread = th;
+    g_mutex_unlock(&app->upload_lock);
+}
+
+static gboolean on_child_exited_idle(gpointer data) {
+    td_app_t *app = (td_app_t *)data;
+    if (app->window && GTK_IS_WIDGET(app->window)) {
+        gtk_widget_destroy(app->window);
+    } else {
+        gtk_main_quit();
+    }
+    return G_SOURCE_REMOVE;
 }
 
 static gpointer ws_reader_thread(gpointer data) {
     td_app_t *app = (td_app_t *)data;
     while (app->running) {
+        if (app->child_pid > 1) {
+            pid_t wrc = waitpid(app->child_pid, NULL, WNOHANG);
+            if (wrc == app->child_pid || (wrc < 0 && errno == ECHILD)) {
+                app->child_pid = 0;
+                app->running = 0;
+                g_idle_add(on_child_exited_idle, app);
+                break;
+            }
+        }
         int fd = td_ws_connect_localhost(app->port);
         if (fd < 0) {
             g_usleep(120000);
@@ -287,7 +361,13 @@ static gpointer ws_reader_thread(gpointer data) {
                 break;
             }
 
-            if (opcode == 0x01 && payload) {
+            if (opcode == 0x09) {
+                g_mutex_lock(&app->ws_write_lock);
+                if (app->ws_fd >= 0) {
+                    (void)td_ws_send_pong(app->ws_fd, payload, plen);
+                }
+                g_mutex_unlock(&app->ws_write_lock);
+            } else if (opcode == 0x01 && payload) {
                 const char *txt = (const char *)payload;
                 if (strncmp(txt, "mem ", 4) == 0) {
                     g_mutex_lock(&app->fb_lock);
@@ -678,7 +758,15 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
-            port = (uint16_t)atoi(argv[++i]);
+            const char *raw_p = argv[++i];
+            char *endp = NULL;
+            errno = 0;
+            long parsed = strtol(raw_p, &endp, 10);
+            if (errno != 0 || !endp || *endp != '\0' || parsed < 1 || parsed > 65535) {
+                fprintf(stderr, "mutara-tinydroid-view: invalid --port '%s' (expected 1..65535)\n", raw_p);
+                return 2;
+            }
+            port = (uint16_t)parsed;
         } else if (strcmp(argv[i], "--child-pid") == 0 && i + 1 < argc) {
             child_pid = (pid_t)atol(argv[++i]);
         } else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) {
@@ -781,6 +869,14 @@ int main(int argc, char **argv) {
 
     if (app.ws_thread) {
         g_thread_join(app.ws_thread);
+    }
+    GThread *final_upload = NULL;
+    g_mutex_lock(&app.upload_lock);
+    final_upload = app.upload_thread;
+    app.upload_thread = NULL;
+    g_mutex_unlock(&app.upload_lock);
+    if (final_upload) {
+        g_thread_join(final_upload);
     }
     td_audio_close(&app.audio);
     td_framebuffer_free(&app.fb);

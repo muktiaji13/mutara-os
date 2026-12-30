@@ -367,7 +367,7 @@ impl SoftwareUpdatesPage {
         android_ctrl_card.append(&actrl_top);
 
         let actrl_desc = gtk4::Label::new(Some(
-            "Separate full LXC Android 11 container inside Cage X11 kiosk (~2.3 GB disk). Waydroid never auto-starts at boot and stops automatically on RAM Saver.",
+            "Separate full LXC Android 13 / LineageOS container inside Cage X11 kiosk (~2.3 GB disk). Waydroid never auto-starts at boot and stops automatically on RAM Saver.",
         ));
         actrl_desc.add_css_class("label-sm-muted");
         actrl_desc.set_halign(gtk4::Align::Start);
@@ -743,6 +743,84 @@ fn build_pack_card(
     )
 }
 
+fn show_uninstall_confirm_dialog(rc: &Rc<SoftwareUpdatesInner>, btn: &gtk4::Button, pack: PackId) {
+    let parent_win = btn.root().and_then(|r| r.downcast::<gtk4::Window>().ok());
+    let win = gtk4::Window::builder()
+        .title(format!("Uninstall {}", pack.title()))
+        .modal(true)
+        .resizable(false)
+        .default_width(440)
+        .build();
+    if let Some(ref p) = parent_win {
+        win.set_transient_for(Some(p));
+    }
+
+    let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    outer.add_css_class("surface-card");
+    outer.set_margin_top(16);
+    outer.set_margin_bottom(16);
+    outer.set_margin_start(16);
+    outer.set_margin_end(16);
+
+    let heading = gtk4::Label::new(Some(&format!("Uninstall '{}'?", pack.title())));
+    heading.add_css_class("title-sm");
+    heading.set_halign(gtk4::Align::Start);
+    heading.set_wrap(true);
+    outer.append(&heading);
+
+    let detail_text = match pack {
+        PackId::AndroidWaydroid => format!(
+            "This removes Waydroid packages ({}) and permanently deletes container data under /var/lib/waydroid.",
+            pack.included_tools().join(", ")
+        ),
+        PackId::AndroidTinydroid => {
+            "This removes the TinyDroid runtime binary. Your personal Android storage under ~/.local/share/mutara-tinydroid-data is preserved.".to_string()
+        }
+        _ => format!(
+            "This removes the selected modular pack ({}). You can reinstall it on demand at any time.",
+            pack.included_tools().join(", ")
+        ),
+    };
+    let body = gtk4::Label::new(Some(&detail_text));
+    body.add_css_class("label-sm-muted");
+    body.set_halign(gtk4::Align::Start);
+    body.set_xalign(0.0);
+    body.set_wrap(true);
+    outer.append(&body);
+
+    let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    actions.set_halign(gtk4::Align::End);
+    let cancel_btn = gtk4::Button::with_label("Cancel");
+    cancel_btn.add_css_class("btn-secondary");
+    let confirm_btn = gtk4::Button::with_label("Uninstall");
+    confirm_btn.add_css_class("btn-primary");
+    actions.append(&cancel_btn);
+    actions.append(&confirm_btn);
+    outer.append(&actions);
+
+    win.set_child(Some(&outer));
+
+    let win_cancel = win.clone();
+    cancel_btn.connect_clicked(move |_| {
+        win_cancel.close();
+    });
+
+    let win_confirm = win.clone();
+    let wk = Rc::downgrade(rc);
+    confirm_btn.connect_clicked(move |_| {
+        win_confirm.close();
+        if let Some(inner_rc) = wk.upgrade() {
+            dispatch_action(
+                &inner_rc,
+                SoftwareActionRequest::UninstallPack(pack),
+                &format!("Uninstalling '{}'...", pack.title()),
+            );
+        }
+    });
+
+    win.present();
+}
+
 fn wire_controls(inner: &Rc<SoftwareUpdatesInner>) {
     for (mode, btn) in &inner.mode_buttons {
         let m = *mode;
@@ -835,13 +913,9 @@ fn wire_controls(inner: &Rc<SoftwareUpdatesInner>) {
         });
 
         let wk_un = Rc::downgrade(inner);
-        card.uninstall_btn.connect_clicked(move |_| {
+        card.uninstall_btn.connect_clicked(move |btn| {
             if let Some(rc) = wk_un.upgrade() {
-                dispatch_action(
-                    &rc,
-                    SoftwareActionRequest::UninstallPack(pack),
-                    &format!("Uninstalling '{}'...", pack.title()),
-                );
+                show_uninstall_confirm_dialog(&rc, btn, pack);
             }
         });
     }
@@ -897,6 +971,7 @@ fn wire_controls(inner: &Rc<SoftwareUpdatesInner>) {
 
             let wk_resp = Rc::downgrade(&rc);
             chooser.connect_response(move |dlg, resp| {
+                dlg.destroy();
                 if let Some(rc_inner) = wk_resp.upgrade() {
                     if resp == gtk4::ResponseType::Accept {
                         if let Some(gfile) = dlg.file() {
@@ -968,6 +1043,7 @@ fn wire_controls(inner: &Rc<SoftwareUpdatesInner>) {
 
             let wk_resp = Rc::downgrade(&rc);
             chooser.connect_response(move |dlg, resp| {
+                dlg.destroy();
                 if let Some(rc_inner) = wk_resp.upgrade() {
                     if resp == gtk4::ResponseType::Accept {
                         if let Some(gfile) = dlg.file() {
@@ -1018,6 +1094,7 @@ fn wire_controls(inner: &Rc<SoftwareUpdatesInner>) {
 
             let wk_resp = Rc::downgrade(&rc);
             chooser.connect_response(move |dlg, resp| {
+                dlg.destroy();
                 if let Some(rc_inner) = wk_resp.upgrade() {
                     if resp == gtk4::ResponseType::Accept {
                         if let Some(gfile) = dlg.file() {

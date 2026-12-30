@@ -137,6 +137,8 @@ void mutara_compute_popup_position(
 );
 
 bool mutara_should_lock_on_sleep(bool going_to_sleep, bool preview_mode);
+bool mutara_lock_shield_allow_key_dismiss(bool session_unlocked);
+bool mutara_lock_shield_should_dismiss_on_wake(bool going_to_sleep, bool shield_active);
 
 #ifdef __cplusplus
 }
