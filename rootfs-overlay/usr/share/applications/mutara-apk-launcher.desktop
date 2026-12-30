@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=TinyDroid Android Runner
+Comment=Run Android (.apk) applications natively in a lightweight Mutara window
+Exec=/usr/local/bin/mutara-tinydroid run-apk %f
+Icon=android-package-archive
+Terminal=false
+NoDisplay=true
+Categories=System;Utility;
+MimeType=application/vnd.android.package-archive;
+Actions=Waydroid;
+
+[Desktop Action Waydroid]
+Name=Install & Run in Waydroid (Full Container)
+Exec=/usr/local/bin/mutara-android install-apk %f

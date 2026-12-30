@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MutaraOS TinyDroid Lightweight Android (.apk) Runner Wrapper
+# Usage: mutara-tinydroid [status | install | uninstall | launch | run-apk <path.apk> | stop]
+set -euo pipefail
+
+TD_VERSION="${MUTARA_TINYDROID_VERSION:-v0.11.5}"
+TD_URL="${MUTARA_TINYDROID_URL:-https://github.com/zhinea/tinydroid/releases/download/${TD_VERSION}/tinydroid-${TD_VERSION}-linux-x86_64.tar.xz}"
+
+resolve_td_dir() {
+  if [[ -n "${MUTARA_TINYDROID_DIR:-}" ]]; then
+    printf '%s' "${MUTARA_TINYDROID_DIR}"
+  elif [[ -x /opt/tinydroid/tinydroid && "${EUID:-$(id -u)}" -ne 0 ]]; then
+    printf '/opt/tinydroid'
+  else
+    printf '%s' "${XDG_DATA_HOME:-${HOME}/.local/share}/tinydroid"
+  fi
+}
+
+resolve_viewer_bin() {
+  if [[ -n "${MUTARA_TINYDROID_VIEW_BIN:-}" ]]; then
+    printf '%s' "${MUTARA_TINYDROID_VIEW_BIN}"
+  elif [[ -x /usr/bin/mutara-tinydroid-view ]]; then
+    printf '/usr/bin/mutara-tinydroid-view'
+  elif [[ -x "${HOME}/.local/bin/mutara-tinydroid-view" ]]; then
+    printf '%s' "${HOME}/.local/bin/mutara-tinydroid-view"
+  else
+    command -v mutara-tinydroid-view 2>/dev/null || printf '/usr/bin/mutara-tinydroid-view'
+  fi
+}
+
+pick_free_loopback_port() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+  else
+    printf '%d' $(( 28100 + (RANDOM % 900) ))
+  fi
+}
+
+is_td_running() {
+  pgrep -u "$(id -u)" -x tinydroid >/dev/null 2>&1
+}
+
+find_local_archive() {
+  if [[ -n "${MUTARA_TINYDROID_LOCAL_ARCHIVE:-}" && -f "${MUTARA_TINYDROID_LOCAL_ARCHIVE}" ]]; then
+    printf '%s' "${MUTARA_TINYDROID_LOCAL_ARCHIVE}"
+    return 0
+  fi
+  local cand
+  for cand in \
+    "${HOME}/Projects/TinyDroid/tinydroid-${TD_VERSION}-linux-x86_64.tar.xz" \
+    "${HOME}/Projects/TinyDroid"/tinydroid-*-linux-x86_64.tar.xz \
+    "${HOME}/Downloads"/tinydroid-*-linux-x86_64.tar.xz; do
+    if [[ -f "${cand}" ]]; then
+      printf '%s' "${cand}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+install_tinydroid() {
+  local target_dir
+  if [[ -n "${MUTARA_TINYDROID_DIR:-}" ]]; then
+    target_dir="${MUTARA_TINYDROID_DIR}"
+  elif [[ "${EUID:-$(id -u)}" -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+    target_dir="/opt/tinydroid"
+  elif [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    target_dir="/opt/tinydroid"
+  else
+    target_dir="${XDG_DATA_HOME:-${HOME}/.local/share}/tinydroid"
+  fi
+
+  local tmp_base="${XDG_CACHE_HOME:-${HOME}/.cache}/mutara"
+  mkdir -p "${tmp_base}"
+  local workdir
+  workdir="$(mktemp -d "${tmp_base}/td-install.XXXXXX")"
+  trap 'rm -rf "${workdir:-}"' RETURN
+
+  local archive_path=""
+  if archive_path="$(find_local_archive)"; then
+    echo "[mutara-tinydroid] Extracting local personal archive: ${archive_path}"
+  else
+    archive_path="${workdir}/tinydroid-linux-x86_64.tar.xz"
+    echo "[mutara-tinydroid] Downloading official personal release from ${TD_URL}..."
+    curl -4fL --retry 3 --connect-timeout 20 -o "${archive_path}" "${TD_URL}"
+  fi
+
+  tar -xJf "${archive_path}" -C "${workdir}"
+  local unpacked="${workdir}/tinydroid-linux-x86_64"
+  if [[ ! -x "${unpacked}/tinydroid" ]]; then
+    echo "[mutara-tinydroid] Error: unpacked archive did not contain tinydroid executable." >&2
+    return 1
+  fi
+
+  mkdir -p "$(dirname "${target_dir}")"
+  rm -rf "${target_dir}"
+  mv "${unpacked}" "${target_dir}"
+  chmod 0755 "${target_dir}/tinydroid"
+  echo "[mutara-tinydroid] Installed TinyDroid (${TD_VERSION}) to ${target_dir} (PolyForm Noncommercial personal runtime; telemetry disabled by wrapper)."
+}
+
+uninstall_tinydroid() {
+  stop_tinydroid
+  local td_dir
+  td_dir="$(resolve_td_dir)"
+  if [[ -d "${td_dir}" ]]; then
+    rm -rf "${td_dir}"
+    echo "[mutara-tinydroid] Removed ${td_dir}."
+  fi
+  if [[ "${EUID:-$(id -u)}" -eq 0 && -d /opt/tinydroid ]]; then
+    rm -rf /opt/tinydroid
+    echo "[mutara-tinydroid] Removed /opt/tinydroid."
+  fi
+}
+
+stop_tinydroid() {
+  pkill -u "$(id -u)" -x mutara-tinydroid-view 2>/dev/null || true
+  pkill -u "$(id -u)" -x tinydroid 2>/dev/null || true
+}
+
+stage_user_apk_if_needed() {
+  local raw="$1"
+  if [[ "${raw}" == /run/user/*/doc/* || "${raw}" == /run/user/*/gvfs/* ]]; then
+    local rdir="${XDG_RUNTIME_DIR:-/tmp}"
+    mkdir -p "${rdir}"
+    local staged="${rdir}/mutara-td-$(basename "${raw}")"
+    cp -f "${raw}" "${staged}"
+    chmod 0644 "${staged}"
+    printf '%s' "${staged}"
+    return 0
+  fi
+  printf '%s' "${raw}"
+}
+
+run_tinydroid_window() {
+  local apk_arg="${1:-}"
+  local td_dir
+  td_dir="$(resolve_td_dir)"
+  local td_bin="${td_dir}/tinydroid"
+  if [[ ! -x "${td_bin}" && -x /opt/tinydroid/tinydroid ]]; then
+    td_dir="/opt/tinydroid"
+    td_bin="/opt/tinydroid/tinydroid"
+  fi
+  if [[ ! -x "${td_bin}" ]]; then
+    echo "TinyDroid (.apk Runner) is not installed yet. Open Mutara Control Center -> Software & Updates -> Android (.apk) to install it."
+    if [[ -n "${DISPLAY:-}" ]]; then
+      command -v notify-send >/dev/null 2>&1 && \
+        notify-send "Mutara Android Runner" "Install TinyDroid or Waydroid from Software & Updates -> Android (.apk)." 2>/dev/null || true
+      command -v mutara-control-center >/dev/null 2>&1 && \
+        nohup mutara-control-center --page software-updates >/dev/null 2>&1 &
+    fi
+    return 1
+  fi
+
+  local viewer_bin
+  viewer_bin="$(resolve_viewer_bin)"
+  if [[ ! -x "${viewer_bin}" ]]; then
+    echo "[mutara-tinydroid] Error: native viewer '${viewer_bin}' not found." >&2
+    return 1
+  fi
+
+  local user_data="${XDG_DATA_HOME:-${HOME}/.local/share}/mutara-tinydroid-data"
+  if [[ ! -d "${user_data}" ]]; then
+    mkdir -p "${user_data}"
+    if [[ -d "${td_dir}/storage" ]]; then
+      cp -a "${td_dir}/storage/." "${user_data}/" 2>/dev/null || true
+    fi
+  fi
+  mkdir -p "${HOME}/Downloads"
+
+  # Ensure single clean active session per user desktop
+  stop_tinydroid
+
+  local port
+  port="$(pick_free_loopback_port)"
+  local log_file="${XDG_RUNTIME_DIR:-/tmp}/mutara-tinydroid.log"
+
+  local -a td_args=(
+    --no-telemetry
+    --net
+    --fps dynamic
+    --locale id-ID
+    --sys "${td_dir}/image"
+    --data "${user_data}"
+    --share "${HOME}/Downloads"
+    --serve "${port}"
+  )
+  local title="Mutara Android Runner (TinyDroid)"
+  if [[ -n "${apk_arg}" ]]; then
+    if [[ ! -f "${apk_arg}" ]]; then
+      echo "[mutara-tinydroid] APK file not found: ${apk_arg}" >&2
+      return 1
+    fi
+    local staged_apk
+    staged_apk="$(stage_user_apk_if_needed "${apk_arg}")"
+    td_args+=("${staged_apk}")
+    title="TinyDroid - $(basename "${apk_arg}")"
+  fi
+
+  "${td_bin}" "${td_args[@]}" >"${log_file}" 2>&1 &
+  local td_pid=$!
+  trap "kill ${td_pid} 2>/dev/null || true" EXIT
+
+  "${viewer_bin}" --port "${port}" --child-pid "${td_pid}" --title "${title}"
+  kill "${td_pid}" 2>/dev/null || true
+  wait "${td_pid}" 2>/dev/null || true
+  trap - EXIT
+}
+
+cmd="${1:-status}"
+case "${cmd}" in
+  status)
+    td_dir="$(resolve_td_dir)"
+    if [[ ! -x "${td_dir}/tinydroid" && ! -x /opt/tinydroid/tinydroid ]]; then
+      echo "not-installed"
+    elif is_td_running; then
+      echo "running"
+    else
+      echo "stopped"
+    fi
+    ;;
+  install)
+    install_tinydroid
+    ;;
+  uninstall)
+    uninstall_tinydroid
+    ;;
+  launch)
+    run_tinydroid_window ""
+    ;;
+  run-apk)
+    apk="${2:-}"
+    if [[ -z "${apk}" ]]; then
+      echo "Usage: mutara-tinydroid run-apk <path.apk>" >&2
+      exit 2
+    fi
+    # Automatic fallback to Waydroid if user has Waydroid installed without TinyDroid
+    td_dir="$(resolve_td_dir)"
+    if [[ ! -x "${td_dir}/tinydroid" && ! -x /opt/tinydroid/tinydroid ]] && command -v waydroid >/dev/null 2>&1 && [[ -f /var/lib/waydroid/waydroid.cfg ]]; then
+      exec /usr/local/bin/mutara-android install-apk "${apk}"
+    fi
+    run_tinydroid_window "${apk}"
+    ;;
+  stop)
+    stop_tinydroid
+    ;;
+  *)
+    echo "Usage: mutara-tinydroid [status | install | uninstall | launch | run-apk <path.apk> | stop]" >&2
+    exit 2
+    ;;
+esac
