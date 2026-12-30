@@ -18,7 +18,8 @@
 
 #define WIFI_CARD_W 340
 #define WIFI_CARD_RADIUS 14.0
-#define WIFI_POLL_INTERVAL_MS 10000
+#define WIFI_MONITOR_DEBOUNCE_MS 350
+#define WIFI_MONITOR_RETRY_SECONDS 15
 
 struct MutaraWifiPopup {
     MutaraVisualStyle style;
@@ -74,7 +75,10 @@ struct MutaraWifiPopup {
     GtkStatusIcon *tray_icon;
     G_GNUC_END_IGNORE_DEPRECATIONS
 
-    guint poll_timer_id;
+    GSubprocess *monitor_proc;
+    GDataInputStream *monitor_stream;
+    guint monitor_debounce_id;
+    guint monitor_retry_id;
     GCancellable *cancellable;
 };
 
@@ -1128,12 +1132,92 @@ static void on_wifi_tray_activate(GtkStatusIcon *icon, gpointer user_data) {
 }
 G_GNUC_END_IGNORE_DEPRECATIONS
 
-static gboolean on_wifi_poll_timer(gpointer user_data) {
+static void start_nmcli_monitor_stream(MutaraWifiPopup *wp);
+
+static gboolean on_nmcli_monitor_debounce(gpointer user_data) {
     MutaraWifiPopup *wp = (MutaraWifiPopup *)user_data;
+    wp->monitor_debounce_id = 0;
     if (!wp->busy) {
         refresh_wifi_state_async(wp, false);
     }
-    return G_SOURCE_CONTINUE;
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_nmcli_monitor_retry(gpointer user_data) {
+    MutaraWifiPopup *wp = (MutaraWifiPopup *)user_data;
+    wp->monitor_retry_id = 0;
+    start_nmcli_monitor_stream(wp);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_nmcli_monitor_line(GObject *src, GAsyncResult *res, gpointer user_data) {
+    GError *err = NULL;
+    gsize len = 0;
+    char *line = g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(src), res, &len, &err);
+    if (err && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_error_free(err);
+        g_free(line);
+        return;
+    }
+    MutaraWifiPopup *wp = (MutaraWifiPopup *)user_data;
+    if (!line) {
+        if (err) {
+            g_error_free(err);
+        }
+        if (wp->monitor_stream) {
+            g_object_unref(wp->monitor_stream);
+            wp->monitor_stream = NULL;
+        }
+        if (wp->monitor_proc) {
+            g_object_unref(wp->monitor_proc);
+            wp->monitor_proc = NULL;
+        }
+        if (!wp->preview_mode && wp->monitor_retry_id == 0) {
+            wp->monitor_retry_id =
+                g_timeout_add_seconds(WIFI_MONITOR_RETRY_SECONDS, on_nmcli_monitor_retry, wp);
+        }
+        return;
+    }
+
+    if (line[0] != '\0' && wp->monitor_debounce_id == 0) {
+        wp->monitor_debounce_id =
+            g_timeout_add(WIFI_MONITOR_DEBOUNCE_MS, on_nmcli_monitor_debounce, wp);
+    }
+    g_free(line);
+
+    if (wp->monitor_stream) {
+        g_data_input_stream_read_line_async(
+            wp->monitor_stream, G_PRIORITY_DEFAULT, wp->cancellable, on_nmcli_monitor_line, wp
+        );
+    }
+}
+
+static void start_nmcli_monitor_stream(MutaraWifiPopup *wp) {
+    if (!wp || wp->preview_mode || wp->monitor_proc) {
+        return;
+    }
+    const char *argv[] = {"nmcli", "monitor", NULL};
+    GSubprocess *proc = g_subprocess_newv(
+        argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL
+    );
+    if (!proc) {
+        if (wp->monitor_retry_id == 0) {
+            wp->monitor_retry_id =
+                g_timeout_add_seconds(WIFI_MONITOR_RETRY_SECONDS, on_nmcli_monitor_retry, wp);
+        }
+        return;
+    }
+    GInputStream *pipe = g_subprocess_get_stdout_pipe(proc);
+    if (!pipe) {
+        g_subprocess_force_exit(proc);
+        g_object_unref(proc);
+        return;
+    }
+    wp->monitor_proc = proc;
+    wp->monitor_stream = g_data_input_stream_new(pipe);
+    g_data_input_stream_read_line_async(
+        wp->monitor_stream, G_PRIORITY_DEFAULT, wp->cancellable, on_nmcli_monitor_line, wp
+    );
 }
 
 MutaraWifiPopup *mutara_wifi_popup_create(void) {
@@ -1357,7 +1441,7 @@ void mutara_wifi_popup_start_tray(MutaraWifiPopup *wp, MutaraVisualStyle initial
     g_object_unref(pb);
 
     refresh_wifi_state_async(wp, false);
-    wp->poll_timer_id = g_timeout_add(WIFI_POLL_INTERVAL_MS, on_wifi_poll_timer, wp);
+    start_nmcli_monitor_stream(wp);
 }
 
 void mutara_wifi_popup_set_style(MutaraWifiPopup *wp, MutaraVisualStyle style) {
@@ -1416,14 +1500,27 @@ void mutara_wifi_popup_destroy(MutaraWifiPopup *wp) {
     if (!wp) {
         return;
     }
-    if (wp->poll_timer_id != 0) {
-        g_source_remove(wp->poll_timer_id);
-        wp->poll_timer_id = 0;
+    if (wp->monitor_debounce_id != 0) {
+        g_source_remove(wp->monitor_debounce_id);
+        wp->monitor_debounce_id = 0;
+    }
+    if (wp->monitor_retry_id != 0) {
+        g_source_remove(wp->monitor_retry_id);
+        wp->monitor_retry_id = 0;
     }
     if (wp->cancellable) {
         g_cancellable_cancel(wp->cancellable);
         g_object_unref(wp->cancellable);
         wp->cancellable = NULL;
+    }
+    if (wp->monitor_stream) {
+        g_object_unref(wp->monitor_stream);
+        wp->monitor_stream = NULL;
+    }
+    if (wp->monitor_proc) {
+        g_subprocess_force_exit(wp->monitor_proc);
+        g_object_unref(wp->monitor_proc);
+        wp->monitor_proc = NULL;
     }
     if (wp->raw_bg) {
         cairo_surface_destroy(wp->raw_bg);

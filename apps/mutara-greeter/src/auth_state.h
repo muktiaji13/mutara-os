@@ -33,5 +33,6 @@ GreeterAction greeter_auth_select_user(GreeterAuthModel *m, const char *username
 void greeter_auth_on_prompt(GreeterAuthModel *m, bool is_secret);
 GreeterAction greeter_auth_submit(GreeterAuthModel *m, const char *password);
 GreeterAction greeter_auth_on_complete(GreeterAuthModel *m, bool is_authenticated);
+const char *greeter_caps_lock_warning_text(bool caps_lock_on);
 
 #endif

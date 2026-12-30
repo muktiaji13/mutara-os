@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,6 +40,13 @@ void mutara_launchpad_paginate(
     int *out_total_pages,
     int *out_start_idx,
     int *out_count
+);
+
+int mutara_launchpad_accumulate_scroll(
+    double *accum,
+    double delta,
+    int64_t *last_step_us,
+    int64_t now_us
 );
 
 #ifdef __cplusplus

@@ -68,6 +68,8 @@ struct MutaraLaunchpad {
     int selected_slot; /* 0..page_count-1 on current page */
     int hovered_slot;
     bool clear_hovered;
+    double scroll_accum;
+    int64_t last_scroll_step_us;
 
     int card_w;
     int card_h;
@@ -855,11 +857,10 @@ static gboolean on_lp_scroll(GtkWidget *w, GdkEventScroll *ev, gpointer user_dat
     } else if (ev->direction == GDK_SCROLL_UP || ev->direction == GDK_SCROLL_LEFT) {
         step = -1;
     } else if (ev->direction == GDK_SCROLL_SMOOTH) {
-        if (ev->delta_y > 0.3 || ev->delta_x > 0.3) {
-            step = +1;
-        } else if (ev->delta_y < -0.3 || ev->delta_x < -0.3) {
-            step = -1;
-        }
+        double dominant = (fabs(ev->delta_y) >= fabs(ev->delta_x)) ? ev->delta_y : ev->delta_x;
+        step = mutara_launchpad_accumulate_scroll(
+            &lp->scroll_accum, dominant, &lp->last_scroll_step_us, (int64_t)g_get_monotonic_time()
+        );
     }
     if (step != 0) {
         int next_page = lp->current_page + step;
@@ -1131,6 +1132,8 @@ static void show_launchpad_window(MutaraLaunchpad *lp, MutaraVisualStyle style, 
     lp->hovered_slot = -1;
     lp->hovered_cat = -1;
     lp->clear_hovered = false;
+    lp->scroll_accum = 0.0;
+    lp->last_scroll_step_us = 0;
     rebuild_filtered_list(lp);
 
     GdkRectangle mon;
@@ -1251,13 +1254,13 @@ void mutara_launchpad_populate_preview_mock(MutaraLaunchpad *lp, MutaraVisualSty
     }
     free_launchpad_apps(lp);
     GtkIconTheme *theme = gtk_icon_theme_get_default();
-    if (theme) {
-        gtk_icon_theme_append_search_path(
-            theme, "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src"
-        );
-        gtk_icon_theme_append_search_path(
-            theme, "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src/places"
-        );
+    const char *icons_src = getenv("MUTARA_ICONS_SRC_DIR");
+    if (theme && icons_src && icons_src[0] != '\0') {
+        gtk_icon_theme_append_search_path(theme, icons_src);
+        char places_dir[512];
+        if (snprintf(places_dir, sizeof(places_dir), "%s/places", icons_src) > 0) {
+            gtk_icon_theme_append_search_path(theme, places_dir);
+        }
     }
 
     static const struct {
@@ -1291,38 +1294,25 @@ void mutara_launchpad_populate_preview_mock(MutaraLaunchpad *lp, MutaraVisualSty
         snprintf(dst->id, sizeof(dst->id), "%s", mocks[i].id);
         snprintf(dst->name, sizeof(dst->name), "%s", mocks[i].name);
         dst->category = mocks[i].cat;
-        char svg_guess[512];
-        snprintf(
-            svg_guess,
-            sizeof(svg_guess),
-            "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src/%s.svg",
-            mocks[i].icon
-        );
-        if (access(svg_guess, R_OK) != 0) {
-            snprintf(
-                svg_guess,
-                sizeof(svg_guess),
-                "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src/places/%s.svg",
-                mocks[i].icon
-            );
+        char svg_guess[512] = {0};
+        if (icons_src && icons_src[0] != '\0') {
+            static const char *const subdirs[4] = {"", "/places", "/mimetypes", "/devices"};
+            for (int sd = 0; sd < 4; sd++) {
+                snprintf(
+                    svg_guess,
+                    sizeof(svg_guess),
+                    "%s%s/%s.svg",
+                    icons_src,
+                    subdirs[sd],
+                    mocks[i].icon
+                );
+                if (access(svg_guess, R_OK) == 0) {
+                    break;
+                }
+                svg_guess[0] = '\0';
+            }
         }
-        if (access(svg_guess, R_OK) != 0) {
-            snprintf(
-                svg_guess,
-                sizeof(svg_guess),
-                "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src/mimetypes/%s.svg",
-                mocks[i].icon
-            );
-        }
-        if (access(svg_guess, R_OK) != 0) {
-            snprintf(
-                svg_guess,
-                sizeof(svg_guess),
-                "/mnt/hdd/home/mukti/Projects/MutaraOS/design-system/icons-src/devices/%s.svg",
-                mocks[i].icon
-            );
-        }
-        const char *icon_ref = (access(svg_guess, R_OK) == 0) ? svg_guess : mocks[i].icon;
+        const char *icon_ref = (svg_guess[0] != '\0') ? svg_guess : mocks[i].icon;
         dst->icon_surf = load_app_icon_surface(theme, NULL, icon_ref, dst->name, i);
         lp->app_count++;
     }

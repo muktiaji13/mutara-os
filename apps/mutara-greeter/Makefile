@@ -1,6 +1,7 @@
 CC ?= gcc
-BUILD_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-greeter-build
-QA_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots
+MUTARA_BUILD_TMP ?= /tmp
+BUILD_DIR ?= $(MUTARA_BUILD_TMP)/mutara-greeter-build
+QA_DIR ?= $(MUTARA_BUILD_TMP)/qa-screenshots
 
 CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror
 GTK_CFLAGS := $(shell pkg-config --cflags gtk+-3.0)

@@ -564,3 +564,7 @@ bool mutara_switcher_window_eligible(
     }
     return win_desktop == current_ws || win_desktop == 0xFFFFFFFFU;
 }
+
+bool mutara_should_lock_on_sleep(bool going_to_sleep, bool preview_mode) {
+    return going_to_sleep && !preview_mode;
+}

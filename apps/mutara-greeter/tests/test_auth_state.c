@@ -57,6 +57,10 @@ static void test_live_nopasswdlogin_waits_for_explicit_signin(void) {
     /* Single Enter / Sign In click launches XFCE session */
     assert(greeter_auth_submit(&m, "") == GREETER_ACTION_START_SESSION);
     assert(m.state == GREETER_STATE_AUTHENTICATED);
+
+    /* OS-03: Caps Lock warning helper */
+    assert(strcmp(greeter_caps_lock_warning_text(true), "Caps Lock is ON") == 0);
+    assert(strcmp(greeter_caps_lock_warning_text(false), "") == 0);
 }
 
 int main(void) {

@@ -91,3 +91,7 @@ GreeterAction greeter_auth_on_complete(GreeterAuthModel *m, bool is_authenticate
     m->state = GREETER_STATE_IDLE;
     return GREETER_ACTION_NONE;
 }
+
+const char *greeter_caps_lock_warning_text(bool caps_lock_on) {
+    return caps_lock_on ? "Caps Lock is ON" : "";
+}

@@ -258,6 +258,19 @@ bool mutara_desktop_ui_save_file_atomic(const char *path, const MutaraDesktopUiC
     return true;
 }
 
+bool mutara_desktop_ui_is_macos_pack_ready_at(
+    const char *stamp_path,
+    const char *plank_path
+) {
+    if (stamp_path && stamp_path[0] != '\0' && access(stamp_path, F_OK) == 0) {
+        return true;
+    }
+    if (plank_path && plank_path[0] != '\0' && access(plank_path, X_OK) == 0) {
+        return true;
+    }
+    return false;
+}
+
 bool mutara_desktop_ui_is_plank_installed(void) {
     const char *ov = getenv("MUTARA_MACOS_PACK_INSTALLED");
     if (ov && ov[0] != '\0') {
@@ -268,11 +281,13 @@ bool mutara_desktop_ui_is_plank_installed(void) {
             return false;
         }
     }
+    const char *stamp_ov = getenv("MUTARA_MACOS_STAMP_PATH");
+    const char *stamp_p = (stamp_ov && stamp_ov[0] != '\0')
+                              ? stamp_ov
+                              : "/var/lib/mutara/themes/macos-glass.stamp";
     const char *plank_ov = getenv("MUTARA_PLANK_BIN");
-    if (plank_ov && plank_ov[0] != '\0') {
-        return access(plank_ov, X_OK) == 0;
-    }
-    return access("/usr/bin/plank", X_OK) == 0;
+    const char *plank_p = (plank_ov && plank_ov[0] != '\0') ? plank_ov : "/usr/bin/plank";
+    return mutara_desktop_ui_is_macos_pack_ready_at(stamp_p, plank_p);
 }
 
 MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective_with_plank(

@@ -136,6 +136,8 @@ void mutara_compute_popup_position(
     int *out_y
 );
 
+bool mutara_should_lock_on_sleep(bool going_to_sleep, bool preview_mode);
+
 #ifdef __cplusplus
 }
 #endif

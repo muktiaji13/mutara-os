@@ -29,6 +29,7 @@ typedef struct {
     GtkWidget *session_combo;
     GdkPixbuf *wallpaper_pb;
     bool suppress_user_signal;
+    bool caps_lock_on;
     bool preview_mode;
     bool preview_error_mode;
     const char *screenshot_path;
@@ -38,27 +39,34 @@ typedef struct {
 #endif
 } MutaraGreeterApp;
 
-static const char *resolve_asset_path(const char *sys_path, const char *build_path) {
-    if (access(sys_path, R_OK) == 0) {
-        return sys_path;
+static bool resolve_design_asset_path(const char *rel_sys_path, char *out, size_t cap) {
+    if (!rel_sys_path || !out || cap == 0) {
+        return false;
     }
-    if (access(build_path, R_OK) == 0) {
-        return build_path;
+    int n = snprintf(out, cap, "/%s", rel_sys_path);
+    if (n > 0 && (size_t)n < cap && access(out, R_OK) == 0) {
+        return true;
     }
-    return NULL;
+    const char *design_out = getenv("MUTARA_DESIGN_OUT");
+    if (design_out && design_out[0] != '\0') {
+        n = snprintf(out, cap, "%s/%s", design_out, rel_sys_path);
+        if (n > 0 && (size_t)n < cap && access(out, R_OK) == 0) {
+            return true;
+        }
+    }
+    out[0] = '\0';
+    return false;
 }
 
 static GtkWidget *load_symbolic_svg(const char *name, int px) {
-    char sys_buf[512];
-    char bld_buf[512];
-    snprintf(sys_buf, sizeof(sys_buf), "/usr/share/icons/Mutara-Icons/scalable/actions/%s.svg", name);
-    snprintf(bld_buf, sizeof(bld_buf),
-             "/mnt/hdd/home/mukti/.cache/mutara-build/design-out/usr/share/icons/Mutara-Icons/scalable/actions/%s.svg",
-             name);
-    const char *p = resolve_asset_path(sys_buf, bld_buf);
-    if (p) {
+    char rel_buf[256];
+    char resolved[512];
+    snprintf(
+        rel_buf, sizeof(rel_buf), "usr/share/icons/Mutara-Icons/scalable/actions/%s.svg", name
+    );
+    if (resolve_design_asset_path(rel_buf, resolved, sizeof(resolved))) {
         GError *err = NULL;
-        GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(p, px, px, TRUE, &err);
+        GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(resolved, px, px, TRUE, &err);
         if (pb) {
             GtkWidget *img = gtk_image_new_from_pixbuf(pb);
             g_object_unref(pb);
@@ -121,18 +129,35 @@ static gboolean on_draw_wallpaper(GtkWidget *widget, cairo_t *cr, gpointer data)
 
 static void sync_error_ui(MutaraGreeterApp *app) {
     GtkStyleContext *ctx = gtk_widget_get_style_context(app->pass_entry);
+    GtkStyleContext *ectx = gtk_widget_get_style_context(app->error_lbl);
     if (app->auth.has_error) {
         gtk_style_context_add_class(ctx, "error");
+        gtk_style_context_remove_class(ectx, "mutara-caps-warning");
         gtk_label_set_text(GTK_LABEL(app->error_lbl), app->auth.error_message);
     } else {
         gtk_style_context_remove_class(ctx, "error");
-        gtk_label_set_text(GTK_LABEL(app->error_lbl), "");
+        const char *caps_msg = greeter_caps_lock_warning_text(app->caps_lock_on);
+        if (caps_msg[0] != '\0') {
+            gtk_style_context_add_class(ectx, "mutara-caps-warning");
+        } else {
+            gtk_style_context_remove_class(ectx, "mutara-caps-warning");
+        }
+        gtk_label_set_text(GTK_LABEL(app->error_lbl), caps_msg);
     }
     if (app->auth.state == GREETER_STATE_READY_NOPASSWD) {
         gtk_entry_set_placeholder_text(GTK_ENTRY(app->pass_entry),
                                        "Live session ready - press Enter");
     } else {
         gtk_entry_set_placeholder_text(GTK_ENTRY(app->pass_entry), "Password");
+    }
+}
+
+static void on_keymap_state_changed(GdkKeymap *km, gpointer data) {
+    MutaraGreeterApp *app = (MutaraGreeterApp *)data;
+    bool next_caps = km ? (gdk_keymap_get_caps_lock_state(km) != FALSE) : false;
+    if (next_caps != app->caps_lock_on) {
+        app->caps_lock_on = next_caps;
+        sync_error_ui(app);
     }
 }
 
@@ -370,11 +395,12 @@ static void load_mutara_greeter_styles(void) {
                      "gtk-application-prefer-dark-theme", TRUE,
                      NULL);
     }
-    const char *css_path = resolve_asset_path(
-        "/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css",
-        "/mnt/hdd/home/mukti/.cache/mutara-build/design-out/usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css");
+    char css_path[512];
     GdkScreen *screen = gdk_screen_get_default();
-    if (css_path && screen) {
+    if (resolve_design_asset_path(
+            "usr/share/themes/Mutara-Dark/gtk-3.0/gtk.css", css_path, sizeof(css_path)
+        ) &&
+        screen) {
         GtkCssProvider *base_p = gtk_css_provider_new();
         gtk_css_provider_load_from_path(base_p, css_path, NULL);
         gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(base_p),
@@ -387,7 +413,8 @@ static void load_mutara_greeter_styles(void) {
             ".mutara-greeter-date { font-size: 14px; font-weight: 400; color: @fg_secondary; }\n"
             ".mutara-greeter-avatar { background-color: @bg_elevated; border: 1px solid @border_control; "
             "border-radius: 99px; min-width: 56px; min-height: 56px; }\n"
-            ".mutara-session-combo button.combo { min-height: 30px; padding: 0 10px; }\n";
+            ".mutara-session-combo button.combo { min-height: 30px; padding: 0 10px; }\n"
+            ".mutara-caps-warning { color: #F59E0B; font-size: 12px; font-weight: 600; }\n";
         GtkCssProvider *ext_p = gtk_css_provider_new();
         gtk_css_provider_load_from_data(ext_p, extra_css, -1, NULL);
         gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(ext_p),
@@ -419,11 +446,11 @@ int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     load_mutara_greeter_styles();
 
-    const char *wp = resolve_asset_path(
-        "/usr/share/backgrounds/mutara/mutara-slate-1080p.png",
-        "/mnt/hdd/home/mukti/.cache/mutara-build/design-out/usr/share/backgrounds/mutara/mutara-slate-1080p.png");
-    if (wp) {
-        app.wallpaper_pb = gdk_pixbuf_new_from_file(wp, NULL);
+    char wp_path[512];
+    if (resolve_design_asset_path(
+            "usr/share/backgrounds/mutara/mutara-slate-1080p.png", wp_path, sizeof(wp_path)
+        )) {
+        app.wallpaper_pb = gdk_pixbuf_new_from_file(wp_path, NULL);
     }
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -620,6 +647,14 @@ int main(int argc, char **argv) {
             greeter_auth_on_complete(&app.auth, false);
         }
         sync_error_ui(&app);
+    }
+
+    if (disp && !app.preview_mode) {
+        GdkKeymap *km = gdk_keymap_get_for_display(disp);
+        if (km) {
+            app.caps_lock_on = gdk_keymap_get_caps_lock_state(km) != FALSE;
+            g_signal_connect(km, "state-changed", G_CALLBACK(on_keymap_state_changed), &app);
+        }
     }
 
     update_clock_labels(&app);

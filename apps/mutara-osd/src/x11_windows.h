@@ -66,6 +66,12 @@ int mutara_x11_query_windows(
     int max_items,
     bool load_icons
 );
+cairo_surface_t *mutara_x11_load_single_window_icon(
+    Display *dpy,
+    Window win,
+    const char *wm_class,
+    int target_size
+);
 void mutara_x11_free_window_items(MutaraWindowItem *items, int count);
 
 bool mutara_x11_has_composite(Display *dpy);

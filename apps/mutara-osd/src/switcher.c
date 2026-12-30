@@ -670,9 +670,20 @@ void mutara_switcher_open_or_step(
     int wx = mon.x + (mon.width - total_w) / 2;
     int wy = mon.y + (mon.height - total_h) / 2;
 
-    mutara_capture_frosted_backdrop(
-        gdk_display_get_default(), wx, wy, total_w, total_h, &sw->raw_bg, &sw->blur_bg
-    );
+    if (sw->style == MUTARA_STYLE_GLASS) {
+        mutara_capture_frosted_backdrop(
+            gdk_display_get_default(), wx, wy, total_w, total_h, &sw->raw_bg, &sw->blur_bg
+        );
+    } else {
+        if (sw->raw_bg) {
+            cairo_surface_destroy(sw->raw_bg);
+            sw->raw_bg = NULL;
+        }
+        if (sw->blur_bg) {
+            cairo_surface_destroy(sw->blur_bg);
+            sw->blur_bg = NULL;
+        }
+    }
 
     gtk_widget_set_size_request(sw->win, total_w, total_h);
     gtk_window_resize(GTK_WINDOW(sw->win), total_w, total_h);
@@ -906,9 +917,20 @@ void mutara_switcher_populate_preview_mock(
     int wx = mon.x + (mon.width - total_w) / 2;
     int wy = mon.y + (mon.height - total_h) / 2;
 
-    mutara_capture_frosted_backdrop(
-        gdk_display_get_default(), wx, wy, total_w, total_h, &sw->raw_bg, &sw->blur_bg
-    );
+    if (sw->style == MUTARA_STYLE_GLASS) {
+        mutara_capture_frosted_backdrop(
+            gdk_display_get_default(), wx, wy, total_w, total_h, &sw->raw_bg, &sw->blur_bg
+        );
+    } else {
+        if (sw->raw_bg) {
+            cairo_surface_destroy(sw->raw_bg);
+            sw->raw_bg = NULL;
+        }
+        if (sw->blur_bg) {
+            cairo_surface_destroy(sw->blur_bg);
+            sw->blur_bg = NULL;
+        }
+    }
     gtk_widget_set_size_request(sw->win, total_w, total_h);
     gtk_window_resize(GTK_WINDOW(sw->win), total_w, total_h);
     gtk_window_move(GTK_WINDOW(sw->win), wx, wy);

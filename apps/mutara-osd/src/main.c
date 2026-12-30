@@ -17,6 +17,7 @@
 #include <gdk/gdk.h>
 #include <gdk/gdkkeysyms.h>
 #include <gdk/gdkx.h>
+#include <gio/gio.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <math.h>
@@ -57,6 +58,7 @@
 #define MUTARA_IPC_CMD_RELOAD_CFG 2L
 #define MUTARA_IPC_CMD_LAUNCHPAD 3L
 #define MUTARA_IPC_CMD_APP_MENU 4L
+#define MUTARA_IPC_CMD_LOCK_SCREEN 5L
 
 #define OSD_TRACK_X 46.0
 #define OSD_TRACK_W 148.0
@@ -160,6 +162,13 @@ typedef struct {
     MutaraWifiPopup *wifi_popup;
     MutaraLaunchpad *launchpad;
     MutaraDock *dock;
+    guint dock_wm_debounce_id;
+
+    /* OS-03: systemd-logind PrepareForSleep subscriber & pre-suspend X11 lock shield */
+    GDBusConnection *sys_bus;
+    guint logind_sleep_sub_id;
+    GtkWidget *lock_shield_win;
+    bool lock_shield_active;
 
     /* Preview helper flags */
     bool preview_mode;
@@ -1303,7 +1312,210 @@ static bool on_dock_is_obscured_cb(void *user_data) {
     if (!app) {
         return false;
     }
-    return mutara_launchpad_is_open(app->launchpad) || mutara_overview_is_open(app->overview);
+    return app->lock_shield_active || mutara_launchpad_is_open(app->launchpad) ||
+           mutara_overview_is_open(app->overview);
+}
+
+static void dismiss_lock_shield(MutaraOsdApp *app) {
+    if (!app || !app->lock_shield_active) {
+        return;
+    }
+    app->lock_shield_active = false;
+    if (app->lock_shield_win) {
+        GdkDisplay *disp = gtk_widget_get_display(app->lock_shield_win);
+        GdkSeat *seat = disp ? gdk_display_get_default_seat(disp) : NULL;
+        if (seat) {
+            gdk_seat_ungrab(seat);
+        }
+        gtk_widget_hide(app->lock_shield_win);
+    }
+    if (app->dock) {
+        Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+        mutara_dock_notify_wm_event(app->dock, dpy);
+    }
+}
+
+static gboolean on_lock_shield_draw(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
+    (void)user_data;
+    int w = gtk_widget_get_allocated_width(widget);
+    int h = gtk_widget_get_allocated_height(widget);
+    cairo_set_source_rgb(cr, 11.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0);
+    cairo_paint(cr);
+
+    double cw = 360.0;
+    double ch = 96.0;
+    double cx = ((double)w - cw) * 0.5;
+    double cy = ((double)h - ch) * 0.5;
+    mutara_add_rounded_rect_path(cr, cx, cy, cw, ch, 14.0);
+    cairo_set_source_rgba(cr, 24.0 / 255.0, 34.0 / 255.0, 53.0 / 255.0, 0.96);
+    cairo_fill_preserve(cr);
+    cairo_set_line_width(cr, 1.2);
+    cairo_set_source_rgba(cr, 59.0 / 255.0, 130.0 / 255.0, 246.0 / 255.0, 0.68);
+    cairo_stroke(cr);
+
+    mutara_draw_pango_text(
+        cr,
+        "Inter SemiBold 13",
+        "MutaraOS Session Shield",
+        cx + 18.0,
+        cy + 34.0,
+        cw - 36.0,
+        PANGO_ALIGN_CENTER,
+        true,
+        241.0 / 255.0,
+        245.0 / 255.0,
+        249.0 / 255.0
+    );
+    mutara_draw_pango_text(
+        cr,
+        "Inter 10",
+        "Screen blanked before sleep - press Enter or Esc to resume",
+        cx + 18.0,
+        cy + 64.0,
+        cw - 36.0,
+        PANGO_ALIGN_CENTER,
+        true,
+        148.0 / 255.0,
+        163.0 / 255.0,
+        184.0 / 255.0
+    );
+    return TRUE;
+}
+
+static gboolean on_lock_shield_key_press(GtkWidget *w, GdkEventKey *ev, gpointer user_data) {
+    (void)w;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (ev->keyval == GDK_KEY_Return || ev->keyval == GDK_KEY_KP_Enter ||
+        ev->keyval == GDK_KEY_Escape || ev->keyval == GDK_KEY_space) {
+        dismiss_lock_shield(app);
+        return TRUE;
+    }
+    return TRUE;
+}
+
+static void lock_desktop_session(MutaraOsdApp *app) {
+    if (!app || app->preview_mode) {
+        return;
+    }
+    if (mutara_launchpad_is_open(app->launchpad)) {
+        mutara_launchpad_close(app->launchpad);
+    }
+    if (mutara_overview_is_open(app->overview)) {
+        mutara_overview_close(app->overview, false);
+    }
+    if (mutara_switcher_is_open(app->switcher)) {
+        mutara_switcher_close(app->switcher, false);
+    }
+    if (app->wifi_popup) {
+        mutara_wifi_popup_hide(app->wifi_popup);
+    }
+    if (app->popup_win && gtk_widget_get_visible(app->popup_win)) {
+        gtk_widget_hide(app->popup_win);
+    }
+
+    if (!app->lock_shield_win) {
+        GtkWidget *win = gtk_window_new(GTK_WINDOW_POPUP);
+        gtk_window_set_decorated(GTK_WINDOW(win), FALSE);
+        gtk_window_set_keep_above(GTK_WINDOW(win), TRUE);
+        gtk_window_set_skip_taskbar_hint(GTK_WINDOW(win), TRUE);
+        gtk_window_set_skip_pager_hint(GTK_WINDOW(win), TRUE);
+        gtk_widget_set_app_paintable(win, TRUE);
+        gtk_widget_set_can_focus(win, TRUE);
+        gtk_widget_add_events(win, GDK_KEY_PRESS_MASK | GDK_BUTTON_PRESS_MASK);
+        g_signal_connect(win, "draw", G_CALLBACK(on_lock_shield_draw), app);
+        g_signal_connect(win, "key-press-event", G_CALLBACK(on_lock_shield_key_press), app);
+        app->lock_shield_win = win;
+    }
+
+    GdkRectangle mon;
+    mutara_get_active_monitor_geometry(&mon);
+    gtk_widget_set_size_request(app->lock_shield_win, mon.width, mon.height);
+    gtk_window_resize(GTK_WINDOW(app->lock_shield_win), mon.width, mon.height);
+    gtk_window_move(GTK_WINDOW(app->lock_shield_win), mon.x, mon.y);
+    app->lock_shield_active = true;
+    gtk_widget_show_all(app->lock_shield_win);
+    GdkWindow *gw = gtk_widget_get_window(app->lock_shield_win);
+    if (gw) {
+        gdk_window_raise(gw);
+        GdkDisplay *disp = gtk_widget_get_display(app->lock_shield_win);
+        GdkSeat *seat = disp ? gdk_display_get_default_seat(disp) : NULL;
+        if (seat) {
+            (void)gdk_seat_grab(
+                seat, gw, GDK_SEAT_CAPABILITY_KEYBOARD, TRUE, NULL, NULL, NULL, NULL
+            );
+        }
+    }
+    if (app->dock) {
+        Display *dpy = app->wm_dpy ? app->wm_dpy : GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+        mutara_dock_notify_wm_event(app->dock, dpy);
+    }
+
+    const char *seat_path = getenv("XDG_SEAT_PATH");
+    if (seat_path && seat_path[0] != '\0' && access("/usr/bin/dm-tool", X_OK) == 0) {
+        const char *dm_argv[] = {"/usr/bin/dm-tool", "lock", NULL};
+        run_detached_cmd(dm_argv);
+    } else if (access("/bin/loginctl", X_OK) == 0 || access("/usr/bin/loginctl", X_OK) == 0) {
+        const char *lg_argv[] = {"loginctl", "lock-session", NULL};
+        run_detached_cmd(lg_argv);
+    }
+}
+
+static void on_logind_prepare_for_sleep(
+    GDBusConnection *connection,
+    const gchar *sender_name,
+    const gchar *object_path,
+    const gchar *interface_name,
+    const gchar *signal_name,
+    GVariant *parameters,
+    gpointer user_data
+) {
+    (void)connection;
+    (void)sender_name;
+    (void)object_path;
+    (void)interface_name;
+    (void)signal_name;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    if (!app || !parameters || !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(b)"))) {
+        return;
+    }
+    gboolean going_to_sleep = FALSE;
+    g_variant_get(parameters, "(b)", &going_to_sleep);
+    if (mutara_should_lock_on_sleep(going_to_sleep != FALSE, app->preview_mode)) {
+        lock_desktop_session(app);
+    }
+}
+
+static void on_system_bus_ready(GObject *src, GAsyncResult *res, gpointer user_data) {
+    (void)src;
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    GError *err = NULL;
+    GDBusConnection *bus = g_bus_get_finish(res, &err);
+    if (!bus) {
+        if (err) {
+            g_error_free(err);
+        }
+        return;
+    }
+    app->sys_bus = bus;
+    app->logind_sleep_sub_id = g_dbus_connection_signal_subscribe(
+        bus,
+        "org.freedesktop.login1",
+        "org.freedesktop.login1.Manager",
+        "PrepareForSleep",
+        "/org/freedesktop/login1",
+        NULL,
+        G_DBUS_SIGNAL_FLAGS_NONE,
+        on_logind_prepare_for_sleep,
+        app,
+        NULL
+    );
+}
+
+static void start_logind_sleep_watch(MutaraOsdApp *app) {
+    if (!app || app->preview_mode) {
+        return;
+    }
+    g_bus_get(G_BUS_TYPE_SYSTEM, NULL, on_system_bus_ready, app);
 }
 
 static void toggle_launchpad_overlay(MutaraOsdApp *app) {
@@ -1707,6 +1919,24 @@ static void grab_key_variants(Display *dpy, Window root, KeyCode kc, unsigned in
     }
 }
 
+static gboolean on_dock_wm_debounce(gpointer user_data) {
+    MutaraOsdApp *app = (MutaraOsdApp *)user_data;
+    app->dock_wm_debounce_id = 0;
+    if (app->dock && app->wm_dpy) {
+        mutara_dock_notify_wm_event(app->dock, app->wm_dpy);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void schedule_dock_wm_refresh(MutaraOsdApp *app) {
+    if (!app || !app->dock || app->preview_mode) {
+        return;
+    }
+    if (app->dock_wm_debounce_id == 0) {
+        app->dock_wm_debounce_id = g_timeout_add(35, on_dock_wm_debounce, app);
+    }
+}
+
 static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
     (void)fd;
     MutaraOsdApp *app = (MutaraOsdApp *)user_data;
@@ -1745,6 +1975,10 @@ static gboolean on_wm_io_ready(gint fd, GIOCondition cond, gpointer user_data) {
                         ev.xproperty.atom == app->atom_showing_desk)) {
                 mutara_dock_notify_wm_event(app->dock, app->wm_dpy);
             }
+        } else if (app->dock &&
+                   (ev.type == ConfigureNotify || ev.type == MapNotify ||
+                    ev.type == UnmapNotify || ev.type == DestroyNotify)) {
+            schedule_dock_wm_refresh(app);
         } else if (ev.type == KeyPress && app->tab_kc != 0 && ev.xkey.keycode == app->tab_kc) {
             XUngrabKeyboard(app->wm_dpy, CurrentTime);
             XSync(app->wm_dpy, False);
@@ -1820,7 +2054,7 @@ static void start_wm_watch_and_grabs(MutaraOsdApp *app) {
 
     g_wm_grab_error = false;
     int (*prev_err)(Display *, XErrorEvent *) = XSetErrorHandler(on_wm_x11_error);
-    XSelectInput(xdpy, root, PropertyChangeMask);
+    XSelectInput(xdpy, root, PropertyChangeMask | SubstructureNotifyMask);
     grab_key_variants(xdpy, root, tab_kc, Mod1Mask);
     grab_key_variants(xdpy, root, tab_kc, Mod1Mask | ShiftMask);
     grab_key_variants(xdpy, root, tab_kc, Mod4Mask);
@@ -1905,6 +2139,8 @@ static gboolean on_ipc_io_ready(gint fd, GIOCondition cond, gpointer user_data) 
                 toggle_launchpad_overlay(app);
             } else if (cmd == MUTARA_IPC_CMD_APP_MENU) {
                 trigger_primary_app_menu(app);
+            } else if (cmd == MUTARA_IPC_CMD_LOCK_SCREEN) {
+                lock_desktop_session(app);
             }
         }
     }
@@ -2469,6 +2705,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[1], "--launchpad") == 0) {
             return send_daemon_ipc_cmd(MUTARA_IPC_CMD_LAUNCHPAD) ? 0 : 1;
         }
+        if (strcmp(argv[1], "--lock-screen") == 0) {
+            return send_daemon_ipc_cmd(MUTARA_IPC_CMD_LOCK_SCREEN) ? 0 : 1;
+        }
         if (strcmp(argv[1], "--reload-config") == 0) {
             return send_daemon_ipc_cmd(MUTARA_IPC_CMD_RELOAD_CFG) ? 0 : 0;
         }
@@ -2555,6 +2794,7 @@ int main(int argc, char **argv) {
     start_super_tap_watch(&app);
     sync_xi_swipe_grab(&app, app.eff_ui.touchpad_gestures);
     start_ipc_listener(&app);
+    start_logind_sleep_watch(&app);
     /* Always run direct libinput touchpad watcher alongside XInput 2.4 because
      * xserver-xorg-input-libinput 1.2.x accepts XIGrabSwipeGestureBegin without emitting XI_GestureSwipe*. */
     app.gesture_watcher = mutara_gesture_watcher_start(
@@ -2579,6 +2819,22 @@ int main(int argc, char **argv) {
 
     gtk_main();
 
+    if (app.dock_wm_debounce_id != 0) {
+        g_source_remove(app.dock_wm_debounce_id);
+        app.dock_wm_debounce_id = 0;
+    }
+    if (app.sys_bus) {
+        if (app.logind_sleep_sub_id != 0) {
+            g_dbus_connection_signal_unsubscribe(app.sys_bus, app.logind_sleep_sub_id);
+            app.logind_sleep_sub_id = 0;
+        }
+        g_object_unref(app.sys_bus);
+        app.sys_bus = NULL;
+    }
+    if (app.lock_shield_win) {
+        gtk_widget_destroy(app.lock_shield_win);
+        app.lock_shield_win = NULL;
+    }
     mutara_gesture_watcher_stop(app.gesture_watcher);
     mutara_dock_destroy(app.dock);
     mutara_launchpad_destroy(app.launchpad);

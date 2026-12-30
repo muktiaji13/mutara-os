@@ -1,6 +1,7 @@
 CC ?= gcc
-BUILD_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-osd-build
-QA_DIR ?= /mnt/hdd/home/mukti/.cache/mutara-build/qa-screenshots
+MUTARA_BUILD_TMP ?= /tmp
+BUILD_DIR ?= $(MUTARA_BUILD_TMP)/mutara-osd-build
+QA_DIR ?= $(MUTARA_BUILD_TMP)/qa-screenshots
 
 CFLAGS_BASE := -std=c11 -O2 -Wall -Wextra -Werror
 PKG_MODULES := gtk+-3.0 gdk-x11-3.0 gio-unix-2.0 x11 xi xcomposite xrender cairo

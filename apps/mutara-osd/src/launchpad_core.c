@@ -241,3 +241,34 @@ void mutara_launchpad_paginate(
         *out_count = count;
     }
 }
+
+int mutara_launchpad_accumulate_scroll(
+    double *accum,
+    double delta,
+    int64_t *last_step_us,
+    int64_t now_us
+) {
+    if (!accum || !last_step_us) {
+        return 0;
+    }
+    const int64_t cooldown_us = 180000;
+    if (*last_step_us > 0 && now_us >= *last_step_us && (now_us - *last_step_us) < cooldown_us) {
+        *accum = 0.0;
+        return 0;
+    }
+    if ((delta > 0.0 && *accum < 0.0) || (delta < 0.0 && *accum > 0.0)) {
+        *accum = 0.0;
+    }
+    *accum += delta;
+    if (*accum >= 0.55) {
+        *accum = 0.0;
+        *last_step_us = now_us;
+        return +1;
+    }
+    if (*accum <= -0.55) {
+        *accum = 0.0;
+        *last_step_us = now_us;
+        return -1;
+    }
+    return 0;
+}

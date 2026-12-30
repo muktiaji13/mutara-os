@@ -26,9 +26,15 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define DOCK_POLL_MS 220
+#define DOCK_EDGE_POLL_MS 250
 #define DOCK_TIP_H 28
 #define DOCK_TIP_RADIUS 8.0
+
+typedef struct {
+    Window xid;
+    cairo_surface_t *surf;
+    bool alive;
+} DockIconCacheEntry;
 
 typedef struct {
     bool is_pinned;
@@ -60,6 +66,7 @@ struct MutaraDock {
     bool edge_revealed;
     bool menu_open;
     bool pinned_loaded;
+    bool wm_dirty;
     time_t launchers_mtime;
 
     MutaraVisualStyle style;
@@ -71,6 +78,14 @@ struct MutaraDock {
     DockItem slots[MUTARA_DOCK_MAX_ITEMS];
     int unpinned_count;
     MutaraDockGeometry geom;
+
+    /* Event-driven X11 window & _NET_WM_ICON cache (0 X11 icon queries on idle ticks) */
+    MutaraWindowItem cached_wins[MUTARA_MAX_SWITCHER_WINDOWS];
+    int cached_win_count;
+    uint32_t cached_cur_ws;
+    Window cached_active_xid;
+    bool cached_showing_desktop;
+    DockIconCacheEntry icon_cache[MUTARA_DOCK_MAX_ITEMS];
 
     int hovered_slot;
     int menu_slot;
@@ -553,6 +568,72 @@ static void show_tooltip_for_slot(MutaraDock *dock, int slot) {
     gtk_widget_queue_draw(dock->tip_win);
 }
 
+static void clear_icon_cache(MutaraDock *dock) {
+    for (int i = 0; i < MUTARA_DOCK_MAX_ITEMS; i++) {
+        if (dock->icon_cache[i].surf) {
+            cairo_surface_destroy(dock->icon_cache[i].surf);
+            dock->icon_cache[i].surf = NULL;
+        }
+        dock->icon_cache[i].xid = None;
+        dock->icon_cache[i].alive = false;
+    }
+}
+
+static cairo_surface_t *lookup_or_load_cached_unpinned_icon(
+    MutaraDock *dock,
+    Display *dpy,
+    Window xid,
+    const char *wm_class,
+    const char *fallback_name,
+    int seed
+) {
+    int free_idx = -1;
+    for (int i = 0; i < MUTARA_DOCK_MAX_ITEMS; i++) {
+        if (dock->icon_cache[i].xid == xid && dock->icon_cache[i].surf) {
+            dock->icon_cache[i].alive = true;
+            return cairo_surface_reference(dock->icon_cache[i].surf);
+        }
+        if (dock->icon_cache[i].xid == None && free_idx < 0) {
+            free_idx = i;
+        }
+    }
+
+    cairo_surface_t *loaded =
+        mutara_x11_load_single_window_icon(dpy, xid, wm_class, MUTARA_DOCK_ICON_PX);
+    cairo_surface_t *scaled = NULL;
+    if (loaded) {
+        if (cairo_image_surface_get_width(loaded) == MUTARA_DOCK_ICON_PX &&
+            cairo_image_surface_get_height(loaded) == MUTARA_DOCK_ICON_PX) {
+            scaled = loaded;
+        } else {
+            scaled = scale_existing_surface(loaded, MUTARA_DOCK_ICON_PX);
+            cairo_surface_destroy(loaded);
+        }
+    }
+    if (!scaled) {
+        scaled = render_dock_fallback_badge(fallback_name, MUTARA_DOCK_ICON_PX, seed);
+    }
+
+    if (free_idx >= 0 && scaled) {
+        dock->icon_cache[free_idx].xid = xid;
+        dock->icon_cache[free_idx].surf = cairo_surface_reference(scaled);
+        dock->icon_cache[free_idx].alive = true;
+    }
+    return scaled;
+}
+
+static void prune_dead_cached_icons(MutaraDock *dock) {
+    for (int i = 0; i < MUTARA_DOCK_MAX_ITEMS; i++) {
+        if (dock->icon_cache[i].xid != None && !dock->icon_cache[i].alive) {
+            if (dock->icon_cache[i].surf) {
+                cairo_surface_destroy(dock->icon_cache[i].surf);
+                dock->icon_cache[i].surf = NULL;
+            }
+            dock->icon_cache[i].xid = None;
+        }
+    }
+}
+
 static void on_dock_realize(GtkWidget *win, gpointer user_data);
 
 static void refresh_dock_model_and_visibility(MutaraDock *dock, Display *dpy_in) {
@@ -574,116 +655,141 @@ static void refresh_dock_model_and_visibility(MutaraDock *dock, Display *dpy_in)
         return;
     }
 
-    ensure_pinned_items_loaded(dock);
-    clear_unpinned_slots(dock);
-
-    for (int i = 0; i < dock->pinned_count; i++) {
-        dock->slots[i] = dock->pinned[i];
-        dock->slots[i].is_running = false;
-        dock->slots[i].is_focused = false;
-        dock->slots[i].is_minimized = false;
-        dock->slots[i].primary_xid = None;
-        dock->slots[i].primary_ws = 0;
-    }
-
-    MutaraWorkspaceInfo ws_info;
-    memset(&ws_info, 0, sizeof(ws_info));
-    (void)mutara_x11_query_workspaces(dpy, &ws_info);
-    uint32_t cur_ws = (uint32_t)(ws_info.current >= 0 ? ws_info.current : 0);
-    Window active_xid = query_active_xid(dpy);
-    bool showing_desktop = query_showing_desktop(dpy);
-
-    MutaraWindowItem wins[MUTARA_MAX_SWITCHER_WINDOWS];
-    int win_count = mutara_x11_query_windows(dpy, -1, wins, MUTARA_MAX_SWITCHER_WINDOWS, true);
-
-    int unpinned = 0;
-    for (int w = 0; w < win_count; w++) {
-        const MutaraWindowItem *wi = &wins[w];
-        bool is_act = (active_xid != None && wi->xid == active_xid && !wi->is_minimized);
-        int matched_pin = -1;
-        for (int p = 0; p < dock->pinned_count; p++) {
-            if (dock->slots[p].is_launchpad) {
-                continue;
-            }
-            if (mutara_dock_matches_wm_class(
-                    dock->slots[p].desktop_id,
-                    dock->slots[p].exec_cmd,
-                    dock->slots[p].startup_wm_class,
-                    wi->wm_class
-                )) {
-                matched_pin = p;
-                break;
-            }
-        }
-
-        if (matched_pin >= 0) {
-            DockItem *pi = &dock->slots[matched_pin];
-            bool on_cur = (wi->desktop == cur_ws || wi->desktop == 0xFFFFFFFFU);
-            bool prev_on_cur = (pi->primary_ws == cur_ws || pi->primary_ws == 0xFFFFFFFFU);
-            if (!pi->is_running || is_act || (on_cur && !prev_on_cur)) {
-                pi->primary_xid = wi->xid;
-                pi->primary_ws = wi->desktop;
-                pi->is_minimized = wi->is_minimized;
-            }
-            pi->is_running = true;
-            if (is_act) {
-                pi->is_focused = true;
-            }
-        } else if (dock->pinned_count + unpinned < MUTARA_DOCK_MAX_ITEMS) {
-            /* Group unpinned windows by WM_CLASS so multi-window apps take 1 clean slot */
-            int existing_unpin = -1;
-            for (int u = 0; u < unpinned; u++) {
-                const DockItem *ui = &dock->slots[dock->pinned_count + u];
-                if (wi->wm_class[0] != '\0' && strcasecmp(ui->startup_wm_class, wi->wm_class) == 0) {
-                    existing_unpin = dock->pinned_count + u;
-                    break;
-                }
-            }
-            if (existing_unpin >= 0) {
-                DockItem *ui = &dock->slots[existing_unpin];
-                if (is_act) {
-                    ui->is_focused = true;
-                    ui->primary_xid = wi->xid;
-                    ui->primary_ws = wi->desktop;
-                    ui->is_minimized = wi->is_minimized;
-                }
-            } else {
-                DockItem *ui = &dock->slots[dock->pinned_count + unpinned];
-                memset(ui, 0, sizeof(*ui));
-                ui->is_pinned = false;
-                snprintf(
-                    ui->name,
-                    sizeof(ui->name),
-                    "%s",
-                    wi->wm_class[0] ? wi->wm_class : wi->title
-                );
-                snprintf(ui->startup_wm_class, sizeof(ui->startup_wm_class), "%s", wi->wm_class);
-                ui->is_running = true;
-                ui->is_focused = is_act;
-                ui->is_minimized = wi->is_minimized;
-                ui->primary_xid = wi->xid;
-                ui->primary_ws = wi->desktop;
-                if (wi->icon) {
-                    ui->icon_surf = scale_existing_surface(wi->icon, MUTARA_DOCK_ICON_PX);
-                } else {
-                    ui->icon_surf = render_dock_fallback_badge(
-                        ui->name, MUTARA_DOCK_ICON_PX, dock->pinned_count + unpinned
-                    );
-                }
-                unpinned++;
-            }
-        }
-    }
-
-    dock->unpinned_count = unpinned;
     GdkRectangle mon;
     mutara_get_active_monitor_geometry(&mon);
     MutaraDockGeometry prev_geom = dock->geom;
-    mutara_dock_compute_geometry(
-        mon.x, mon.y, mon.width, mon.height, dock->pinned_count, dock->unpinned_count, &dock->geom
-    );
 
-    /* Intelligent auto-hide evaluation against active-workspace windows */
+    if (dock->wm_dirty || !dock->pinned_loaded) {
+        dock->wm_dirty = false;
+        ensure_pinned_items_loaded(dock);
+        clear_unpinned_slots(dock);
+
+        for (int i = 0; i < MUTARA_DOCK_MAX_ITEMS; i++) {
+            dock->icon_cache[i].alive = false;
+        }
+
+        for (int i = 0; i < dock->pinned_count; i++) {
+            dock->slots[i] = dock->pinned[i];
+            dock->slots[i].is_running = false;
+            dock->slots[i].is_focused = false;
+            dock->slots[i].is_minimized = false;
+            dock->slots[i].primary_xid = None;
+            dock->slots[i].primary_ws = 0;
+        }
+
+        MutaraWorkspaceInfo ws_info;
+        memset(&ws_info, 0, sizeof(ws_info));
+        (void)mutara_x11_query_workspaces(dpy, &ws_info);
+        dock->cached_cur_ws = (uint32_t)(ws_info.current >= 0 ? ws_info.current : 0);
+        dock->cached_active_xid = query_active_xid(dpy);
+        dock->cached_showing_desktop = query_showing_desktop(dpy);
+
+        dock->cached_win_count = mutara_x11_query_windows(
+            dpy, -1, dock->cached_wins, MUTARA_MAX_SWITCHER_WINDOWS, false
+        );
+
+        int unpinned = 0;
+        for (int w = 0; w < dock->cached_win_count; w++) {
+            const MutaraWindowItem *wi = &dock->cached_wins[w];
+            bool is_act =
+                (dock->cached_active_xid != None && wi->xid == dock->cached_active_xid &&
+                 !wi->is_minimized);
+            int matched_pin = -1;
+            for (int p = 0; p < dock->pinned_count; p++) {
+                if (dock->slots[p].is_launchpad) {
+                    continue;
+                }
+                if (mutara_dock_matches_wm_class(
+                        dock->slots[p].desktop_id,
+                        dock->slots[p].exec_cmd,
+                        dock->slots[p].startup_wm_class,
+                        wi->wm_class
+                    )) {
+                    matched_pin = p;
+                    break;
+                }
+            }
+
+            if (matched_pin >= 0) {
+                DockItem *pi = &dock->slots[matched_pin];
+                bool on_cur =
+                    (wi->desktop == dock->cached_cur_ws || wi->desktop == 0xFFFFFFFFU);
+                bool prev_on_cur =
+                    (pi->primary_ws == dock->cached_cur_ws || pi->primary_ws == 0xFFFFFFFFU);
+                if (!pi->is_running || is_act || (on_cur && !prev_on_cur)) {
+                    pi->primary_xid = wi->xid;
+                    pi->primary_ws = wi->desktop;
+                    pi->is_minimized = wi->is_minimized;
+                }
+                pi->is_running = true;
+                if (is_act) {
+                    pi->is_focused = true;
+                }
+            } else if (dock->pinned_count + unpinned < MUTARA_DOCK_MAX_ITEMS) {
+                int existing_unpin = -1;
+                for (int u = 0; u < unpinned; u++) {
+                    const DockItem *ui = &dock->slots[dock->pinned_count + u];
+                    if (wi->wm_class[0] != '\0' &&
+                        strcasecmp(ui->startup_wm_class, wi->wm_class) == 0) {
+                        existing_unpin = dock->pinned_count + u;
+                        break;
+                    }
+                }
+                if (existing_unpin >= 0) {
+                    DockItem *ui = &dock->slots[existing_unpin];
+                    if (ui->primary_xid != None) {
+                        for (int ci = 0; ci < MUTARA_DOCK_MAX_ITEMS; ci++) {
+                            if (dock->icon_cache[ci].xid == ui->primary_xid) {
+                                dock->icon_cache[ci].alive = true;
+                            }
+                        }
+                    }
+                    if (is_act) {
+                        ui->is_focused = true;
+                        ui->primary_xid = wi->xid;
+                        ui->primary_ws = wi->desktop;
+                        ui->is_minimized = wi->is_minimized;
+                    }
+                } else {
+                    DockItem *ui = &dock->slots[dock->pinned_count + unpinned];
+                    memset(ui, 0, sizeof(*ui));
+                    ui->is_pinned = false;
+                    snprintf(
+                        ui->name,
+                        sizeof(ui->name),
+                        "%s",
+                        wi->wm_class[0] ? wi->wm_class : wi->title
+                    );
+                    snprintf(
+                        ui->startup_wm_class, sizeof(ui->startup_wm_class), "%s", wi->wm_class
+                    );
+                    ui->is_running = true;
+                    ui->is_focused = is_act;
+                    ui->is_minimized = wi->is_minimized;
+                    ui->primary_xid = wi->xid;
+                    ui->primary_ws = wi->desktop;
+                    ui->icon_surf = lookup_or_load_cached_unpinned_icon(
+                        dock, dpy, wi->xid, wi->wm_class, ui->name, dock->pinned_count + unpinned
+                    );
+                    unpinned++;
+                }
+            }
+        }
+
+        prune_dead_cached_icons(dock);
+        dock->unpinned_count = unpinned;
+        mutara_dock_compute_geometry(
+            mon.x,
+            mon.y,
+            mon.width,
+            mon.height,
+            dock->pinned_count,
+            dock->unpinned_count,
+            &dock->geom
+        );
+    }
+
+    /* Intelligent auto-hide evaluation against cached active-workspace windows (0 X11 round-trips on edge ticks) */
     int ptr_x = -1, ptr_y = -1;
     if (gdisp) {
         GdkSeat *seat = gdk_display_get_default_seat(gdisp);
@@ -707,12 +813,12 @@ static void refresh_dock_model_and_visibility(MutaraDock *dock, Display *dpy_in)
     }
 
     bool should_hide = false;
-    if (!showing_desktop && !dock->hovered && !dock->edge_revealed && !dock->menu_open &&
-        active_xid != None) {
-        for (int w = 0; w < win_count; w++) {
-            const MutaraWindowItem *wi = &wins[w];
-            bool on_cur = (wi->desktop == cur_ws || wi->desktop == 0xFFFFFFFFU);
-            if (wi->xid == active_xid && on_cur &&
+    if (!dock->cached_showing_desktop && !dock->hovered && !dock->edge_revealed &&
+        !dock->menu_open && dock->cached_active_xid != None) {
+        for (int w = 0; w < dock->cached_win_count; w++) {
+            const MutaraWindowItem *wi = &dock->cached_wins[w];
+            bool on_cur = (wi->desktop == dock->cached_cur_ws || wi->desktop == 0xFFFFFFFFU);
+            if (wi->xid == dock->cached_active_xid && on_cur &&
                 mutara_dock_should_autohide(
                     &dock->geom, wi->x, wi->y, wi->w, wi->h, wi->is_minimized, false
                 )) {
@@ -721,8 +827,6 @@ static void refresh_dock_model_and_visibility(MutaraDock *dock, Display *dpy_in)
             }
         }
     }
-
-    mutara_x11_free_window_items(wins, win_count);
 
     if (should_hide) {
         dock->hovered_slot = -1;
@@ -1219,6 +1323,7 @@ static gboolean on_dock_button_press(GtkWidget *w, GdkEventButton *ev, gpointer 
             }
             mutara_x11_activate_window(dpy, it->primary_xid);
         }
+        dock->wm_dirty = true;
         refresh_dock_model_and_visibility(dock, dpy);
         return TRUE;
     }
@@ -1262,6 +1367,7 @@ MutaraDock *mutara_dock_create(
     }
     dock->hovered_slot = -1;
     dock->menu_slot = -1;
+    dock->wm_dirty = true;
     dock->on_launchpad_toggle = on_launchpad_toggle;
     dock->is_obscured_cb = is_obscured_cb;
     dock->user_data = user_data;
@@ -1326,6 +1432,7 @@ void mutara_dock_destroy(MutaraDock *dock) {
     }
     clear_unpinned_slots(dock);
     clear_pinned_items(dock);
+    clear_icon_cache(dock);
     if (dock->raw_bg) {
         cairo_surface_destroy(dock->raw_bg);
         dock->raw_bg = NULL;
@@ -1380,9 +1487,10 @@ void mutara_dock_apply_config(
     if (style_changed && dock->win && gtk_widget_get_visible(dock->win) && !is_x11_composited(dock)) {
         gtk_widget_hide(dock->win);
     }
+    dock->wm_dirty = true;
     refresh_dock_model_and_visibility(dock, dpy);
     if (dock->poll_timer_id == 0 && !dock->preview_mode) {
-        dock->poll_timer_id = g_timeout_add(DOCK_POLL_MS, on_dock_poll_timer, dock);
+        dock->poll_timer_id = g_timeout_add(DOCK_EDGE_POLL_MS, on_dock_poll_timer, dock);
     }
 }
 
@@ -1390,6 +1498,7 @@ void mutara_dock_notify_wm_event(MutaraDock *dock, Display *dpy) {
     if (!dock || !dock->enabled || dock->preview_mode) {
         return;
     }
+    dock->wm_dirty = true;
     refresh_dock_model_and_visibility(dock, dpy);
 }
 

@@ -5,11 +5,24 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${APP_DIR}/../.." && pwd)"
-BIN="/mnt/hdd/home/mukti/.cache/mutara-build/tmp/mutara-osd-build/mutara-osd"
-SANDBOX="$(mktemp -d "/mnt/hdd/home/mukti/.cache/mutara-build/tmp/osd-x11-e2e.XXXXXX")"
+BUILD_TMP_ROOT="${MUTARA_BUILD_TMP:-/tmp}"
+mkdir -p "${BUILD_TMP_ROOT}"
+BIN="${BUILD_TMP_ROOT}/mutara-osd-build/mutara-osd"
+GREETER_BIN="${BUILD_TMP_ROOT}/mutara-greeter-build/mutara-greeter"
+SANDBOX="$(mktemp -d "${BUILD_TMP_ROOT}/osd-x11-e2e.XXXXXX")"
 trap 'rm -rf "${SANDBOX}"' EXIT
 
-make -C "${APP_DIR}" release >/dev/null
+MUTARA_BUILD_TMP="${BUILD_TMP_ROOT}" make -C "${APP_DIR}" release >/dev/null
+MUTARA_BUILD_TMP="${BUILD_TMP_ROOT}" make -C "${REPO_ROOT}/apps/mutara-greeter" release >/dev/null
+
+# OS-04: Zero hardcoded developer /home/ or /mnt/hdd/home/mukti paths inside compiled release binaries
+for elf_bin in "${BIN}" "${GREETER_BIN}"; do
+  if strings "${elf_bin}" | grep -qE '(/mnt/hdd/home/mukti|/home/mukti)'; then
+    echo "FAIL: Hardcoded developer home path leaked in ${elf_bin}"
+    strings "${elf_bin}" | grep -E '(/mnt/hdd/home/mukti|/home/mukti)' | head -n 5
+    exit 1
+  fi
+done
 
 # 1. Verify CLI preview screenshots in Solid, Glass, Compact, and Live Preview modes
 for spec in \
@@ -292,7 +305,11 @@ if int(vis) != want:
 PY
 }
 
-export MUTARA_MACOS_PACK_INSTALLED=1
+# 3) desktop_layout=macos_dock WITH native macos-glass.stamp (NO /usr/bin/plank!) -> opens native Mutara Launchpad (NOT Whisker Menu)
+unset MUTARA_MACOS_PACK_INSTALLED
+touch "${SANDBOX}/macos-glass.stamp"
+export MUTARA_MACOS_STAMP_PATH="${SANDBOX}/macos-glass.stamp"
+export MUTARA_PLANK_BIN="${SANDBOX}/nonexistent-plank"
 kill "\${OSD_PID}" 2>/dev/null || true
 wait "\${OSD_PID}" 2>/dev/null || true
 "${BIN}" --daemon >/tmp/mutara-osd-e2e-macos.log 2>&1 &

@@ -45,10 +45,20 @@ static void test_box_blur_uniform_and_edge(void) {
     assert(left_r > 0 && left_r < mid_r && mid_r < right_r && right_r < 255);
 }
 
+static void make_temp_test_dir(char *out, size_t cap, const char *prefix) {
+    const char *base = getenv("MUTARA_BUILD_TMP");
+    if (!base || base[0] == '\0') {
+        base = "/tmp";
+    }
+    snprintf(out, cap, "%s/%s.XXXXXX", base, prefix);
+    char *res = mkdtemp(out);
+    assert(res != NULL);
+}
+
 static void test_backlight_discovery_and_floor(void) {
-    char tmpl[] = "/mnt/hdd/home/mukti/.cache/mutara-build/tmp/test_osd_bl.XXXXXX";
-    char *root = mkdtemp(tmpl);
-    assert(root != NULL);
+    char tmpl[192];
+    make_temp_test_dir(tmpl, sizeof(tmpl), "test_osd_bl");
+    char *root = tmpl;
 
     char acpi_dir[512], amd_dir[512], intel_dir[512], found[512];
     snprintf(acpi_dir, sizeof(acpi_dir), "%s/acpi_video0", root);
@@ -174,9 +184,9 @@ static void test_frosted_glass_enhance(void) {
 }
 
 static void test_desktop_ui_config_and_ram_saver(void) {
-    char tmpl[] = "/mnt/hdd/home/mukti/.cache/mutara-build/tmp/test_osd_cfg.XXXXXX";
-    char *root = mkdtemp(tmpl);
-    assert(root != NULL);
+    char tmpl[192];
+    make_temp_test_dir(tmpl, sizeof(tmpl), "test_osd_cfg");
+    char *root = tmpl;
 
     char conf_path[512];
     snprintf(conf_path, sizeof(conf_path), "%s/desktop-ui.conf", root);
@@ -248,6 +258,22 @@ static void test_desktop_ui_config_and_ram_saver(void) {
     assert(eff_saver.desktop_layout == MUTARA_LAYOUT_MACOS_DOCK);
     assert(eff_saver.needs_compositing == false);
     assert(eff_saver.ram_saver_active == true);
+
+    /* OS-02: Native macos-glass.stamp satisfies macos_dock readiness without /usr/bin/plank */
+    char stamp_file[512];
+    snprintf(stamp_file, sizeof(stamp_file), "%s/macos-glass.stamp", root);
+    assert(
+        mutara_desktop_ui_is_macos_pack_ready_at(stamp_file, "/nonexistent/plank") == false
+    );
+    write_text_file(stamp_file, "v0.5.0\n");
+    assert(
+        mutara_desktop_ui_is_macos_pack_ready_at(stamp_file, "/nonexistent/plank") == true
+    );
+
+    /* OS-03: PrepareForSleep(true) triggers lock shield outside preview mode */
+    assert(mutara_should_lock_on_sleep(true, false) == true);
+    assert(mutara_should_lock_on_sleep(false, false) == false);
+    assert(mutara_should_lock_on_sleep(true, true) == false);
 
     char cmd[640];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);

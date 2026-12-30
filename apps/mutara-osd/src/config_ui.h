@@ -44,6 +44,10 @@ MutaraDesktopUiConfig mutara_desktop_ui_default(void);
 void mutara_desktop_ui_parse_text(const char *text, MutaraDesktopUiConfig *out_cfg);
 bool mutara_desktop_ui_load_file(const char *path, MutaraDesktopUiConfig *out_cfg);
 bool mutara_desktop_ui_save_file_atomic(const char *path, const MutaraDesktopUiConfig *cfg);
+bool mutara_desktop_ui_is_macos_pack_ready_at(
+    const char *stamp_path,
+    const char *plank_path
+);
 bool mutara_desktop_ui_is_plank_installed(void);
 MutaraEffectiveDesktopUi mutara_desktop_ui_resolve_effective_with_plank(
     const MutaraDesktopUiConfig *cfg,

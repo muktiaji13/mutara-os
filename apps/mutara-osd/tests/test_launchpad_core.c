@@ -113,6 +113,18 @@ static void test_desktop_id_exclusion_and_pagination(void) {
 
     mutara_launchpad_paginate(50, 24, -4, &page, &total_pages, &start, &count);
     assert(page == 0 && total_pages == 3 && start == 0 && count == 24);
+
+    /* OS-02: Smooth 2-finger touchpad scroll accumulator with 180ms page-step cooldown */
+    double accum = 0.0;
+    int64_t last_us = 0;
+    assert(mutara_launchpad_accumulate_scroll(&accum, 0.16, &last_us, 100000) == 0);
+    assert(mutara_launchpad_accumulate_scroll(&accum, 0.16, &last_us, 120000) == 0);
+    assert(mutara_launchpad_accumulate_scroll(&accum, 0.16, &last_us, 140000) == 0);
+    assert(mutara_launchpad_accumulate_scroll(&accum, 0.16, &last_us, 160000) == +1);
+    /* Follow-up inertia inside 180ms cooldown must NOT skip a second page */
+    assert(mutara_launchpad_accumulate_scroll(&accum, 0.80, &last_us, 220000) == 0);
+    /* Reverse scroll after cooldown steps -1 */
+    assert(mutara_launchpad_accumulate_scroll(&accum, -0.60, &last_us, 400000) == -1);
 }
 
 int main(void) {
