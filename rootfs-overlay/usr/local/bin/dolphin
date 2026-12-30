@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
-# Ensure Dolphin always inherits Mutara Slate Dark Qt5 platform theme even from legacy sessions
+# Ensure Dolphin inherits Mutara Slate/Breeze Qt5 platform theme and mount capacity tooltip hook
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-qt5ct}"
-exec /usr/bin/dolphin "$@"
+for _tip_so in \
+  "${MUTARA_DOLPHIN_TIP_SO:-}" \
+  "/usr/lib/mutara/libmutara-dolphin-places-tip.so" \
+  "${HOME}/.local/lib/mutara/libmutara-dolphin-places-tip.so"; do
+  if [[ -n "${_tip_so}" && -f "${_tip_so}" ]]; then
+    export LD_PRELOAD="${_tip_so}${LD_PRELOAD:+:${LD_PRELOAD}}"
+    break
+  fi
+done
+unset _tip_so
+exec "${MUTARA_DOLPHIN_REAL_BIN:-/usr/bin/dolphin}" "$@"

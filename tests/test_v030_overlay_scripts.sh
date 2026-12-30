@@ -783,12 +783,15 @@ assert_contains "${QT5CT_SKEL}" 'style=Breeze'
 assert_contains "${QT5CT_SKEL}" 'stylesheets=/usr/share/qt5ct/qss/mutara-slate-dark.qss'
 
 DOLPHIN_SKEL="${OVERLAY}/etc/skel/.config/dolphinrc"
+DOLPHIN_WRAP="${OVERLAY}/usr/local/bin/dolphin"
 PORTALS_CONF="${OVERLAY}/usr/share/xdg-desktop-portal/xfce-portals.conf"
 MUTARA_APT_LIST="${OVERLAY}/etc/apt/sources.list.d/mutara.list"
 ZSHRC_SKEL="${OVERLAY}/etc/skel/.zshrc"
 assert_file "${DOLPHIN_SKEL}"
 assert_contains "${DOLPHIN_SKEL}" 'ShowToolTips=true'
 assert_contains "${DOLPHIN_SKEL}" 'ffmpegthumbs'
+assert_exec "${DOLPHIN_WRAP}"
+assert_contains "${DOLPHIN_WRAP}" 'libmutara-dolphin-places-tip.so'
 assert_file "${PORTALS_CONF}"
 assert_contains "${PORTALS_CONF}" 'default=gtk'
 assert_file "${MUTARA_APT_LIST}"
