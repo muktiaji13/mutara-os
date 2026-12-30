@@ -726,6 +726,8 @@ pub fn apply_theme(pref: ThemePreference) {
     let Some(display) = Display::default() else {
         return;
     };
+    gtk4::Settings::for_display(&display)
+        .set_gtk_application_prefer_dark_theme(!matches!(pref, ThemePreference::Light));
     let css = build_stylesheet(pref);
     let provider = CssProvider::new();
     provider.load_from_data(&css);

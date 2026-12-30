@@ -210,9 +210,9 @@ impl BanyuxFilesWindow {
             .and_downcast::<gdk::Monitor>()
             .map(|m| {
                 let g = m.geometry();
-                (g.width().clamp(760, 1280), g.height().clamp(480, 750))
+                (g.width().clamp(760, 1260), g.height().clamp(480, 680))
             })
-            .unwrap_or((1280, 750));
+            .unwrap_or((1260, 680));
 
         let window = ApplicationWindow::builder()
             .application(app)

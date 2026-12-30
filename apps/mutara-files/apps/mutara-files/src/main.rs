@@ -22,7 +22,7 @@ const APP_ID: &str = "org.mutara.FileManager";
 const APP_NAME: &str = "Mutara File Manager";
 const BIN_NAME: &str = "mutara-files";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct CliOptions {
     show_help: bool,
     show_version: bool,
@@ -34,23 +34,6 @@ struct CliOptions {
     quit_after_ms: Option<u64>,
     screenshot_out: Option<PathBuf>,
     locations: Vec<String>,
-}
-
-impl Default for CliOptions {
-    fn default() -> Self {
-        Self {
-            show_help: false,
-            show_version: false,
-            run_doctor: false,
-            status_json: false,
-            demo_split: false,
-            demo_icons: false,
-            maximize: true,
-            quit_after_ms: None,
-            screenshot_out: None,
-            locations: Vec::new(),
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -85,11 +68,20 @@ fn current_euid() -> u32 {
 }
 
 fn parse_cli_args() -> Result<CliOptions, String> {
-    let mut opts = CliOptions::default();
-    let mut args = std::env::args().skip(1);
+    parse_cli_args_from(std::env::args().skip(1))
+}
 
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
+fn parse_cli_args_from<I, S>(iter: I) -> Result<CliOptions, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut opts = CliOptions::default();
+    let mut args = iter.into_iter();
+
+    while let Some(arg_raw) = args.next() {
+        let arg = arg_raw.as_ref();
+        match arg {
             "-h" | "--help" => opts.show_help = true,
             "-V" | "--version" => opts.show_version = true,
             "--doctor" => opts.run_doctor = true,
@@ -99,19 +91,20 @@ fn parse_cli_args() -> Result<CliOptions, String> {
             "--maximize" => opts.maximize = true,
             "--no-maximize" => opts.maximize = false,
             "--quit-after-ms" => {
-                let raw = args
+                let raw_item = args
                     .next()
                     .ok_or_else(|| "Missing numeric value after --quit-after-ms".to_string())?;
+                let raw = raw_item.as_ref();
                 let ms = raw
                     .parse::<u64>()
                     .map_err(|_| format!("Invalid milliseconds value '{raw}'"))?;
                 opts.quit_after_ms = Some(ms.clamp(100, 60_000));
             }
             "--screenshot-out" => {
-                let raw = args
+                let raw_item = args
                     .next()
                     .ok_or_else(|| "Missing file path after --screenshot-out".to_string())?;
-                opts.screenshot_out = Some(PathBuf::from(raw));
+                opts.screenshot_out = Some(PathBuf::from(raw_item.as_ref()));
             }
             other if other.starts_with('-') => {
                 return Err(format!(
@@ -350,9 +343,9 @@ fn main() -> ExitCode {
     let non_unique = std::env::var("BANYUX_FILES_NON_UNIQUE").ok().as_deref() == Some("1")
         || opts.quit_after_ms.is_some();
     let flags = if non_unique {
-        ApplicationFlags::NON_UNIQUE
+        ApplicationFlags::NON_UNIQUE | ApplicationFlags::HANDLES_COMMAND_LINE
     } else {
-        ApplicationFlags::empty()
+        ApplicationFlags::HANDLES_COMMAND_LINE
     };
 
     // Prefer the fast Cairo GSK renderer when unset so low-end Intel GPUs avoid Vulkan/NGL probe overhead
@@ -365,26 +358,76 @@ fn main() -> ExitCode {
         .flags(flags)
         .build();
 
-    let opts_activate = opts.clone();
-    app.connect_activate(move |gtk_app| {
-        let win = BanyuxFilesWindow::build(gtk_app, core.clone(), initial_locs.clone());
-        if opts_activate.maximize {
+    let primary_window: std::rc::Rc<std::cell::RefCell<Option<BanyuxFilesWindow>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
+    let win_slot = primary_window.clone();
+    app.connect_command_line(move |gtk_app, cmdline| {
+        let raw_args: Vec<String> = cmdline
+            .arguments()
+            .into_iter()
+            .skip(1)
+            .map(|os| os.to_string_lossy().into_owned())
+            .collect();
+        let inv_opts = match parse_cli_args_from(&raw_args) {
+            Ok(o) => o,
+            Err(err) => {
+                eprintln!("Error: {err}");
+                return 2;
+            }
+        };
+
+        let inv_cwd = cmdline.cwd();
+        let mut resolved_locs: Vec<VirtualLocation> = Vec::new();
+        for raw in &inv_opts.locations {
+            match parse_location_input(raw, &core.paths.home_dir, inv_cwd.as_deref()) {
+                Ok(loc) => resolved_locs.push(loc),
+                Err(err) => {
+                    eprintln!("Warning: ignoring invalid startup location '{raw}': {err}");
+                }
+            }
+        }
+
+        let existing = win_slot
+            .borrow()
+            .as_ref()
+            .filter(|w| w.alive_probe().upgrade().is_some())
+            .cloned();
+
+        if let Some(win) = existing {
+            for loc in resolved_locs {
+                win.new_tab(Some(loc));
+            }
+            if inv_opts.maximize {
+                win.gtk_window().maximize();
+            }
+            win.present();
+            return 0;
+        }
+
+        let start_locs = if resolved_locs.is_empty() {
+            initial_locs.clone()
+        } else {
+            resolved_locs
+        };
+        let win = BanyuxFilesWindow::build(gtk_app, core.clone(), start_locs);
+        if inv_opts.maximize {
             win.gtk_window().maximize();
         }
-        if opts_activate.demo_icons {
+        if inv_opts.demo_icons {
             win.set_view_mode(ViewMode::Icons);
         }
-        if opts_activate.demo_split {
+        if inv_opts.demo_split {
             win.toggle_split_view();
         }
-        if opts_activate.demo_split || opts_activate.demo_icons {
+        if inv_opts.demo_split || inv_opts.demo_icons {
             win.select_first_item();
         }
         win.present();
+        *win_slot.borrow_mut() = Some(win.clone());
 
-        if let Some(shot_path) = opts_activate.screenshot_out.clone() {
+        if let Some(shot_path) = inv_opts.screenshot_out.clone() {
             let gtk_win = win.gtk_window().clone();
-            let delay = opts_activate
+            let delay = inv_opts
                 .quit_after_ms
                 .unwrap_or(1400)
                 .saturating_sub(300)
@@ -408,19 +451,35 @@ fn main() -> ExitCode {
             });
         }
 
-        if let Some(ms) = opts_activate.quit_after_ms {
+        if let Some(ms) = inv_opts.quit_after_ms {
             let gtk_win = win.gtk_window().clone();
             glib::timeout_add_local(Duration::from_millis(ms), move || {
                 gtk_win.close();
                 glib::ControlFlow::Break
             });
         }
+
+        0
     });
 
-    // Pass only program name to GTK so our custom CLI arguments do not confuse GApplication
-    let prog = std::env::args()
-        .next()
-        .unwrap_or_else(|| BIN_NAME.to_string());
-    let code = app.run_with_args(&[prog]);
+    let code = app.run();
     ExitCode::from(code.value() as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_options_default_unmaximized_for_1366x768_and_parse_locations() {
+        let opts = parse_cli_args_from(["~/Downloads", "/mnt/hdd"]).expect("parse locations");
+        assert_eq!(opts.locations, vec!["~/Downloads", "/mnt/hdd"]);
+        assert!(
+            !opts.maximize,
+            "Mutara Files must default to unmaximized floating geometry on 1366x768 unless --maximize is passed"
+        );
+        let max_opts = parse_cli_args_from(["--maximize", "/tmp"]).expect("parse --maximize");
+        assert!(max_opts.maximize);
+        assert_eq!(max_opts.locations, vec!["/tmp"]);
+    }
 }

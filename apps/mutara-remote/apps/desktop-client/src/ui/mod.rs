@@ -25,14 +25,12 @@ use mutara_remote_host::server::PendingPairApproval;
 use mutara_remote_host::service_ctl::{self, HostServiceState};
 use remote_backends::codec::DecodedRgbaFrame;
 use remote_core::config::{ConfigStore, HostConfig, KnownHostRecord, KnownHostsStore};
-use remote_core::fs_safe::write_regular_file_atomic;
 use remote_core::identity::IdentityStore;
 use remote_core::permissions::PermissionsMask;
 use remote_core::protocol::InputEvent;
 use shell_view::ShellView;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::rc::Rc;
@@ -321,25 +319,8 @@ impl RemoteAppWindow {
                 });
             }
         }
-        if let Ok(host_store) = ConfigStore::open(cfg_dir) {
-            for (rec, mask) in host_store.list_devices() {
-                if rec.revoked || rows.iter().any(|r| r.device_id == rec.device_id) {
-                    continue;
-                }
-                let last_ip = rec
-                    .last_addresses
-                    .first()
-                    .map(String::as_str)
-                    .unwrap_or("paired-client");
-                rows.push(DeviceRowModel {
-                    device_id: rec.device_id,
-                    name: rec.name,
-                    endpoint: last_ip.to_string(),
-                    permissions: mask,
-                    online: true,
-                });
-            }
-        }
+        // Incoming paired clients belong exclusively to HostView::set_paired_devices()
+        // so outgoing DevicesView never populates non-dialable "paired-client" rows.
         self.devices_view.set_rows(&rows);
     }
 
@@ -1099,12 +1080,9 @@ impl RemoteAppWindow {
                 rt_c.spawn(async move {
                     let res = async {
                         let p = Path::new(&path_str);
-                        let fname = p
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .ok_or_else(|| "Invalid local file path".to_string())?
-                            .to_string();
-                        let bytes = fs::read(p).map_err(|e| e.to_string())?;
+                        if !p.is_file() {
+                            return Err("Select a valid local regular file to upload".to_string());
+                        }
                         let cfg_dir = ConfigStore::default_user_dir().map_err(|e| e.to_string())?;
                         let id = IdentityStore::load_or_create_prefer_keyring(&cfg_dir, "client")
                             .map_err(|e| e.to_string())?;
@@ -1112,7 +1090,7 @@ impl RemoteAppWindow {
                             .await
                             .map_err(|e| e.to_string())?;
                         let saved = sess
-                            .upload_bytes(&fname, &bytes, policy)
+                            .upload_file_streaming(p, policy)
                             .await
                             .map_err(|e| e.to_string());
                         sess.close().await;
@@ -1163,33 +1141,25 @@ impl RemoteAppWindow {
                 let Some(rt_dl) = lazy_async_runtime() else {
                     return;
                 };
-                let (tx, mut rx) = mpsc::unbounded_channel::<Result<usize, String>>();
+                let (tx, mut rx) = mpsc::unbounded_channel::<Result<u64, String>>();
                 tv_dl.progress_bar.set_fraction(0.25);
                 tv_dl.progress_bar.set_text(Some("Downloading..."));
 
                 rt_dl.spawn(async move {
                     let res = async {
+                        let dst_path = Path::new(&dst);
                         let cfg_dir = ConfigStore::default_user_dir().map_err(|e| e.to_string())?;
                         let id = IdentityStore::load_or_create_prefer_keyring(&cfg_dir, "client")
                             .map_err(|e| e.to_string())?;
                         let sess = RemoteClientSession::connect_pinned(addr, &id, &spki)
                             .await
                             .map_err(|e| e.to_string())?;
-                        let bytes = sess.download_bytes(&rel).await.map_err(|e| e.to_string());
+                        let n_bytes = sess
+                            .download_file_streaming(&rel, dst_path)
+                            .await
+                            .map_err(|e| e.to_string());
                         sess.close().await;
-                        let data = bytes?;
-                        let dst_path = Path::new(&dst);
-                        let parent = dst_path
-                            .parent()
-                            .filter(|p| !p.as_os_str().is_empty())
-                            .unwrap_or_else(|| Path::new("."));
-                        let fname = dst_path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .ok_or_else(|| "Invalid local destination filename".to_string())?;
-                        write_regular_file_atomic(parent, fname, &data, 0o600, 0o700)
-                            .map_err(|e| e.to_string())?;
-                        Ok(data.len())
+                        n_bytes
                     }
                     .await;
                     let _ = tx.send(res);

@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "mutara-remote"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "gtk4",
  "libc",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "mutara-remote-client"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "gtk4",
  "libc",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "mutara-remote-host"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "libc",
  "remote-backends",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "remote-backends"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "cc",
  "libc",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "remote-core"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "bitflags",
  "hmac",

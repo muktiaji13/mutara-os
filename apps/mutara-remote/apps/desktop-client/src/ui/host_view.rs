@@ -185,7 +185,7 @@ impl HostView {
         policy_hdr.add_css_class("mr-section-title");
         policy_hdr.set_xalign(0.0);
 
-        let policy_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let policy_top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let bind_lbl = gtk4::Label::new(Some("Bind Mode:"));
         bind_lbl.add_css_class("mr-muted");
 
@@ -194,6 +194,7 @@ impl HostView {
             "Loopback Only (127.0.0.1)",
         ]);
         bind_mode_dropdown.set_selected(0);
+        bind_mode_dropdown.set_hexpand(true);
 
         let port_lbl = gtk4::Label::new(Some("Port:"));
         port_lbl.add_css_class("mr-muted");
@@ -203,6 +204,12 @@ impl HostView {
         port_entry.set_width_chars(6);
         port_entry.set_text("49420");
 
+        policy_top_row.append(&bind_lbl);
+        policy_top_row.append(&bind_mode_dropdown);
+        policy_top_row.append(&port_lbl);
+        policy_top_row.append(&port_entry);
+
+        let policy_bottom_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let allow_locked_check = gtk4::CheckButton::with_label("Allow Desktop When Locked");
         allow_locked_check.set_active(true);
         allow_locked_check.set_hexpand(true);
@@ -210,15 +217,12 @@ impl HostView {
         let save_restart_btn = gtk4::Button::with_label("Save & Restart Service");
         save_restart_btn.add_css_class("mr-btn-primary");
 
-        policy_row.append(&bind_lbl);
-        policy_row.append(&bind_mode_dropdown);
-        policy_row.append(&port_lbl);
-        policy_row.append(&port_entry);
-        policy_row.append(&allow_locked_check);
-        policy_row.append(&save_restart_btn);
+        policy_bottom_row.append(&allow_locked_check);
+        policy_bottom_row.append(&save_restart_btn);
 
         policy_card.append(&policy_hdr);
-        policy_card.append(&policy_row);
+        policy_card.append(&policy_top_row);
+        policy_card.append(&policy_bottom_row);
 
         content.append(&top_row);
         content.append(&paired_card);

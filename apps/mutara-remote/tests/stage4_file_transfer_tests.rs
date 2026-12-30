@@ -222,3 +222,71 @@ fn default_for_user_scopes_read_roots_to_receive_dir() {
         "default_for_user must not allow reading files outside receive_dir"
     );
 }
+
+#[tokio::test]
+async fn streaming_file_upload_and_download_roundtrip_without_full_ram_buffer() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let incoming_dir = tmp.path().join("incoming");
+    let shared_dir = tmp.path().join("shared");
+    let local_dir = tmp.path().join("local");
+    fs::create_dir_all(&incoming_dir).unwrap();
+    fs::create_dir_all(&shared_dir).unwrap();
+    fs::create_dir_all(&local_dir).unwrap();
+
+    let store = ConfigStore::open(tmp.path().join("cfg")).unwrap();
+    let mut cfg = store.host_config();
+    cfg.receive_dir = Some(incoming_dir.clone());
+    cfg.allowed_share_dirs = vec![shared_dir.clone()];
+    store.save_host_config(cfg).unwrap();
+
+    let audit = SecurityAuditLog::open(tmp.path().join("logs/security.log")).unwrap();
+    let host_id = IdentityStore::load_or_create_file_only(&tmp.path().join("hid")).unwrap();
+    let client_id = IdentityStore::load_or_create_file_only(&tmp.path().join("cid")).unwrap();
+
+    let server =
+        HostServer::bind_with_store(([127, 0, 0, 1], 0).into(), host_id.clone(), store, audit)
+            .await
+            .unwrap();
+    let addr = server.local_addr();
+    let ctrl = server.controller();
+    ctrl.set_pairing_approver(Arc::new(|_| {
+        Some(PermissionsMask::FILE_READ | PermissionsMask::FILE_WRITE)
+    }));
+    let ticket = ctrl.issue_pairing_code(Duration::from_secs(180));
+    let srv_task = tokio::spawn(async move { server.serve().await });
+
+    let _ = RemoteClientSession::pair_with_code(addr, &client_id, "StreamClient", &ticket.code)
+        .await
+        .unwrap();
+    let sess = RemoteClientSession::connect_pinned(addr, &client_id, host_id.spki_sha256_hex())
+        .await
+        .unwrap();
+
+    let payload: Vec<u8> = (0..(260 * 1024))
+        .map(|i| ((i * 29 + 11) & 0xFF) as u8)
+        .collect();
+    let src_file = local_dir.join("stream_upload.bin");
+    fs::write(&src_file, &payload).unwrap();
+
+    let saved = sess
+        .upload_file_streaming(&src_file, OverwritePolicy::RenameUnique)
+        .await
+        .expect("streaming upload");
+    assert_eq!(saved, "stream_upload.bin");
+    assert_eq!(
+        fs::read(incoming_dir.join("stream_upload.bin")).unwrap(),
+        payload
+    );
+
+    fs::write(shared_dir.join("stream_dl.bin"), &payload).unwrap();
+    let dst_file = local_dir.join("downloaded_stream.bin");
+    let dl_bytes = sess
+        .download_file_streaming("stream_dl.bin", &dst_file)
+        .await
+        .expect("streaming download");
+    assert_eq!(dl_bytes, payload.len() as u64);
+    assert_eq!(fs::read(&dst_file).unwrap(), payload);
+
+    sess.close().await;
+    srv_task.abort();
+}

@@ -16,18 +16,54 @@ pub struct UnitSpec {
 }
 
 pub const PANEL_UNITS: &[UnitSpec] = &[
-    UnitSpec { unit: "mariadb.service", label: "MariaDB Database", group: GroupKind::Panel },
-    UnitSpec { unit: "redis-server.service", label: "Redis Cache", group: GroupKind::Panel },
-    UnitSpec { unit: "php8.3-fpm.service", label: "PHP 8.3 FPM", group: GroupKind::Panel },
-    UnitSpec { unit: "pteroq.service", label: "Queue Worker (pteroq)", group: GroupKind::Panel },
-    UnitSpec { unit: "nginx.service", label: "Nginx Web (:8000)", group: GroupKind::Panel },
+    UnitSpec {
+        unit: "mariadb.service",
+        label: "MariaDB Database",
+        group: GroupKind::Panel,
+    },
+    UnitSpec {
+        unit: "redis-server.service",
+        label: "Redis Cache",
+        group: GroupKind::Panel,
+    },
+    UnitSpec {
+        unit: "php8.3-fpm.service",
+        label: "PHP 8.3 FPM",
+        group: GroupKind::Panel,
+    },
+    UnitSpec {
+        unit: "pteroq.service",
+        label: "Queue Worker (pteroq)",
+        group: GroupKind::Panel,
+    },
+    UnitSpec {
+        unit: "nginx.service",
+        label: "Nginx Web (:8000)",
+        group: GroupKind::Panel,
+    },
 ];
 
 pub const WINGS_UNITS: &[UnitSpec] = &[
-    UnitSpec { unit: "containerd.service", label: "Containerd Runtime", group: GroupKind::Wings },
-    UnitSpec { unit: "docker.socket", label: "Docker Socket", group: GroupKind::Wings },
-    UnitSpec { unit: "docker.service", label: "Docker Engine", group: GroupKind::Wings },
-    UnitSpec { unit: "wings.service", label: "Pterodactyl Wings (:8080)", group: GroupKind::Wings },
+    UnitSpec {
+        unit: "containerd.service",
+        label: "Containerd Runtime",
+        group: GroupKind::Wings,
+    },
+    UnitSpec {
+        unit: "docker.socket",
+        label: "Docker Socket",
+        group: GroupKind::Wings,
+    },
+    UnitSpec {
+        unit: "docker.service",
+        label: "Docker Engine",
+        group: GroupKind::Wings,
+    },
+    UnitSpec {
+        unit: "wings.service",
+        label: "Pterodactyl Wings (:8080)",
+        group: GroupKind::Wings,
+    },
 ];
 
 pub const HELPER_PATH: &str = "/usr/libexec/mutara-ptero-helper";
@@ -117,7 +153,11 @@ pub fn parse_stack_snapshot(active_lines: &str, cgroup_slice_dir: &Path) -> Stac
     let mut lines = active_lines.lines();
 
     let mut build_reading = |spec: &UnitSpec| -> UnitReading {
-        let raw = lines.next().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("inactive");
+        let raw = lines
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("inactive");
         let active = raw == "active";
         let mem = if active {
             read_cgroup_memory_bytes(cgroup_slice_dir, spec.unit)
@@ -188,7 +228,13 @@ pub fn collect_live_snapshot() -> StackSnapshot {
 pub fn classify_exit_status(code: Option<i32>, combined_output: String) -> ActionOutcome {
     match code {
         Some(0) => ActionOutcome::Succeeded(combined_output),
-        Some(126) | Some(127) => ActionOutcome::Cancelled,
+        Some(126) => ActionOutcome::Cancelled,
+        Some(127)
+            if combined_output.contains("Not authorized")
+                || combined_output.contains("Request dismissed") =>
+        {
+            ActionOutcome::Cancelled
+        }
         Some(c) => ActionOutcome::Failed {
             code: c,
             output: combined_output,
@@ -247,7 +293,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn make_temp_dir(name: &str) -> std::path::PathBuf {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!("mutara_ptero_test_{}_{}", name, nanos));
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -264,7 +313,10 @@ mod tests {
         fs::create_dir_all(&bad_dir).unwrap();
         fs::write(bad_dir.join("memory.current"), "not-a-number\n").unwrap();
 
-        assert_eq!(read_cgroup_memory_bytes(&dir, "mariadb.service"), 104_857_600);
+        assert_eq!(
+            read_cgroup_memory_bytes(&dir, "mariadb.service"),
+            104_857_600
+        );
         assert_eq!(read_cgroup_memory_bytes(&dir, "docker.socket"), 0);
         assert_eq!(read_cgroup_memory_bytes(&dir, "broken.service"), 0);
 
@@ -286,7 +338,8 @@ mod tests {
             fs::write(udir.join("memory.current"), format!("{}\n", bytes)).unwrap();
         }
 
-        let lines = "active\nactive\nactive\nactive\nactive\ninactive\ninactive\ninactive\ninactive\n";
+        let lines =
+            "active\nactive\nactive\nactive\nactive\ninactive\ninactive\ninactive\ninactive\n";
         let snap = parse_stack_snapshot(lines, &dir);
 
         assert!(snap.panel_online);
@@ -304,7 +357,10 @@ mod tests {
     #[test]
     fn classify_exit_status_handles_polkit_cancellation_and_failures() {
         assert_eq!(
-            classify_exit_status(Some(126), "Error executing command as another user: Request dismissed".into()),
+            classify_exit_status(
+                Some(126),
+                "Error executing command as another user: Request dismissed".into()
+            ),
             ActionOutcome::Cancelled
         );
         assert_eq!(
@@ -312,12 +368,26 @@ mod tests {
             ActionOutcome::Cancelled
         );
         assert_eq!(
+            classify_exit_status(
+                Some(127),
+                "pkexec: /usr/libexec/mutara-ptero-helper: No such file or directory".into()
+            ),
+            ActionOutcome::Failed {
+                code: 127,
+                output: "pkexec: /usr/libexec/mutara-ptero-helper: No such file or directory"
+                    .into()
+            }
+        );
+        assert_eq!(
             classify_exit_status(Some(0), "ok".into()),
             ActionOutcome::Succeeded("ok".into())
         );
         assert_eq!(
             classify_exit_status(Some(1), "boom".into()),
-            ActionOutcome::Failed { code: 1, output: "boom".into() }
+            ActionOutcome::Failed {
+                code: 1,
+                output: "boom".into()
+            }
         );
     }
 
@@ -337,9 +407,13 @@ mod tests {
     fn panel_online_requires_pteroq_active() {
         let dir = make_temp_dir("pteroq_check");
         // pteroq (4th line) is inactive while mariadb, redis, php-fpm, nginx are active
-        let lines = "active\nactive\nactive\ninactive\nactive\ninactive\ninactive\ninactive\ninactive\n";
+        let lines =
+            "active\nactive\nactive\ninactive\nactive\ninactive\ninactive\ninactive\ninactive\n";
         let snap = parse_stack_snapshot(lines, &dir);
-        assert!(!snap.panel_online, "panel_online must be false when pteroq.service is inactive");
+        assert!(
+            !snap.panel_online,
+            "panel_online must be false when pteroq.service is inactive"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

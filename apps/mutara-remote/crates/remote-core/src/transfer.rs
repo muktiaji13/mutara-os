@@ -546,3 +546,47 @@ fn resolve_target_filename(
 pub fn compute_bytes_sha256_hex(data: &[u8]) -> String {
     sha256_hex(data)
 }
+
+pub fn open_verified_local_upload_file(
+    local_path: &Path,
+) -> Result<(File, String, u64, String), RemoteError> {
+    let filename = local_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| RemoteError::SafetyViolation("Invalid local upload filename".to_string()))?
+        .to_string();
+    let _ = validate_single_filename(&filename)?;
+
+    let mut file = File::open(local_path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(RemoteError::SafetyViolation(
+            "Local upload source must be a regular file".to_string(),
+        ));
+    }
+    let total = meta.len();
+    if total > MAX_TRANSFER_FILE_BYTES {
+        return Err(RemoteError::SafetyViolation(format!(
+            "Local upload file ({total} B) exceeds 1 GiB limit"
+        )));
+    }
+
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; FILE_CHUNK_SIZE];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    file.seek(SeekFrom::Start(0))?;
+
+    let digest = hasher.finalize();
+    let mut sha_hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut sha_hex, "{b:02x}");
+    }
+    Ok((file, filename, total, sha_hex))
+}

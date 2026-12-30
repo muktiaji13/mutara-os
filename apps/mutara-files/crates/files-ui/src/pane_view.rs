@@ -375,6 +375,7 @@ impl FilePaneView {
         pane
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn wire_signals(
         &self,
         core: &FileManagerCore,

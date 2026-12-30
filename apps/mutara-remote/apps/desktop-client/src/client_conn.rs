@@ -20,9 +20,9 @@ use remote_core::protocol::{
     PtyOpenedResponse, RawFrame, MAX_CLIPBOARD_UTF8_BYTES,
 };
 use remote_core::transfer::{
-    compute_bytes_sha256_hex, xfer_msg, DownloadMetaWire, DownloadReqWire, OverwritePolicy,
-    TransferErrorWire, UploadDoneWire, UploadOfferWire, UploadReadyWire, FILE_CHUNK_SIZE,
-    MAX_TRANSFER_FILE_BYTES,
+    compute_bytes_sha256_hex, open_verified_local_upload_file, xfer_msg, DownloadMetaWire,
+    DownloadReqWire, OverwritePolicy, TransferErrorWire, TransferSandbox, UploadDoneWire,
+    UploadOfferWire, UploadReadyWire, FILE_CHUNK_SIZE, MAX_TRANSFER_FILE_BYTES,
 };
 use remote_core::transport::{build_pinned_client_config, ALPN_PAIR, ALPN_SESSION};
 use std::collections::HashMap;
@@ -1036,6 +1036,208 @@ impl RemoteClientSession {
                 ));
             }
             Ok(out)
+        }
+        .await;
+
+        if let Ok(mut g) = self.xfer_routes.lock() {
+            g.remove(&sid);
+        }
+        res
+    }
+
+    pub async fn upload_file_streaming(
+        &self,
+        local_path: &std::path::Path,
+        overwrite_policy: OverwritePolicy,
+    ) -> Result<String, RemoteError> {
+        use std::io::Read;
+
+        let (mut file, filename, total_bytes, expected_sha256) =
+            open_verified_local_upload_file(local_path)?;
+
+        let sid = self.next_stream_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, mut rx) = mpsc::channel(CLIENT_STREAM_CHANNEL_CAP);
+        if let Ok(mut g) = self.xfer_routes.lock() {
+            g.insert(sid, tx);
+        }
+
+        let res = async {
+            let offer_payload = serde_json::to_vec(&UploadOfferWire {
+                filename,
+                total_bytes,
+                expected_sha256: expected_sha256.clone(),
+                overwrite_policy,
+            })?;
+            self.writer
+                .send_p0(RawFrame {
+                    channel: Channel::FileTransfer,
+                    msg_type: xfer_msg::UPLOAD_OFFER,
+                    stream_id: sid,
+                    payload: offer_payload,
+                })
+                .await?;
+
+            let resp = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+                .await
+                .map_err(|_| {
+                    RemoteError::Io("Timed out waiting for upload offer reply".to_string())
+                })?
+                .ok_or_else(|| {
+                    RemoteError::Io("Connection closed during upload offer".to_string())
+                })?;
+
+            if resp.msg_type == xfer_msg::ERROR {
+                return Err(parse_xfer_error(&resp.payload));
+            }
+            if resp.msg_type != xfer_msg::UPLOAD_READY {
+                return Err(RemoteError::ProtocolViolation(
+                    "Unexpected upload offer response".to_string(),
+                ));
+            }
+            let _ready: UploadReadyWire = serde_json::from_slice(&resp.payload)?;
+
+            let mut buf = vec![0u8; FILE_CHUNK_SIZE];
+            loop {
+                let n = file.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                self.writer
+                    .send_bulk_p2(RawFrame {
+                        channel: Channel::FileTransfer,
+                        msg_type: xfer_msg::CHUNK,
+                        stream_id: sid,
+                        payload: buf[..n].to_vec(),
+                    })
+                    .await?;
+            }
+
+            self.writer
+                .send_bulk_p2(RawFrame {
+                    channel: Channel::FileTransfer,
+                    msg_type: xfer_msg::UPLOAD_FINISH,
+                    stream_id: sid,
+                    payload: Vec::new(),
+                })
+                .await?;
+
+            let done_frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+                .await
+                .map_err(|_| RemoteError::Io("Timed out finalizing upload".to_string()))?
+                .ok_or_else(|| {
+                    RemoteError::Io("Connection closed finalizing upload".to_string())
+                })?;
+
+            if done_frame.msg_type == xfer_msg::ERROR {
+                return Err(parse_xfer_error(&done_frame.payload));
+            }
+            if done_frame.msg_type != xfer_msg::UPLOAD_DONE {
+                return Err(RemoteError::ProtocolViolation(
+                    "Expected UPLOAD_DONE confirmation".to_string(),
+                ));
+            }
+            let done: UploadDoneWire = serde_json::from_slice(&done_frame.payload)?;
+            if !done.sha256.eq_ignore_ascii_case(&expected_sha256) {
+                return Err(RemoteError::ProtocolViolation(
+                    "Remote SHA-256 receipt mismatch".to_string(),
+                ));
+            }
+            Ok(done.saved_filename)
+        }
+        .await;
+
+        if let Ok(mut g) = self.xfer_routes.lock() {
+            g.remove(&sid);
+        }
+        res
+    }
+
+    pub async fn download_file_streaming(
+        &self,
+        relative_path: &str,
+        dest_path: &std::path::Path,
+    ) -> Result<u64, RemoteError> {
+        let parent = dest_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let fname = dest_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| {
+                RemoteError::SafetyViolation("Invalid local destination filename".to_string())
+            })?
+            .to_string();
+        let sandbox = TransferSandbox::new(parent.to_path_buf(), Vec::new())?;
+
+        let sid = self.next_stream_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, mut rx) = mpsc::channel(CLIENT_STREAM_CHANNEL_CAP);
+        if let Ok(mut g) = self.xfer_routes.lock() {
+            g.insert(sid, tx);
+        }
+
+        let res = async {
+            let req_payload = serde_json::to_vec(&DownloadReqWire {
+                relative_path: relative_path.to_string(),
+            })?;
+            self.writer
+                .send_p0(RawFrame {
+                    channel: Channel::FileTransfer,
+                    msg_type: xfer_msg::DOWNLOAD_REQ,
+                    stream_id: sid,
+                    payload: req_payload,
+                })
+                .await?;
+
+            let meta_frame = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+                .await
+                .map_err(|_| {
+                    RemoteError::Io("Timed out waiting for download metadata".to_string())
+                })?
+                .ok_or_else(|| RemoteError::Io("Connection closed during download".to_string()))?;
+
+            if meta_frame.msg_type == xfer_msg::ERROR {
+                return Err(parse_xfer_error(&meta_frame.payload));
+            }
+            if meta_frame.msg_type != xfer_msg::DOWNLOAD_META {
+                return Err(RemoteError::ProtocolViolation(
+                    "Expected DOWNLOAD_META header".to_string(),
+                ));
+            }
+            let meta: DownloadMetaWire = serde_json::from_slice(&meta_frame.payload)?;
+            if meta.total_bytes > MAX_TRANSFER_FILE_BYTES {
+                return Err(RemoteError::SafetyViolation(format!(
+                    "Remote download size ({}) exceeds 1 GiB limit",
+                    meta.total_bytes
+                )));
+            }
+
+            let mut sink = sandbox.begin_upload(
+                sid,
+                &fname,
+                meta.total_bytes,
+                &meta.sha256,
+                OverwritePolicy::OverwriteConfirmed,
+            )?;
+
+            loop {
+                let frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+                    .await
+                    .map_err(|_| RemoteError::Io("Timed out receiving download chunk".to_string()))?
+                    .ok_or_else(|| RemoteError::Io("Connection closed mid-download".to_string()))?;
+
+                match frame.msg_type {
+                    xfer_msg::CHUNK => {
+                        sink.write_chunk(&frame.payload)?;
+                    }
+                    xfer_msg::DOWNLOAD_EOF => break,
+                    xfer_msg::ERROR => return Err(parse_xfer_error(&frame.payload)),
+                    _ => {}
+                }
+            }
+
+            let (_saved_name, _verified_sha) = sink.finalize()?;
+            Ok(meta.total_bytes)
         }
         .await;
 

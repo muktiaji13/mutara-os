@@ -242,7 +242,7 @@ fn run_programmatic_api_suite(core: &FileManagerCore, workspace: &Path, sub_docs
         let clip_tmp = tempfile::TempDir::new().expect("clip temp dir");
         let png_path = clip_tmp.path().join("shot.png");
         let jpg_path = clip_tmp.path().join("photo.jpg");
-        let px_bytes = glib::Bytes::from_owned(vec![0x20, 0x90, 0xff, 0xff].repeat(16));
+        let px_bytes = glib::Bytes::from_owned([0x20, 0x90, 0xff, 0xff].repeat(16));
         let mem_tex = gtk4::gdk::MemoryTexture::new(
             4,
             4,
@@ -267,7 +267,7 @@ fn run_programmatic_api_suite(core: &FileManagerCore, workspace: &Path, sub_docs
 
         for img_path in [&png_path, &jpg_path] {
             let clip_img = files_ui::dnd_clipboard::build_clipboard_files_provider(
-                &[img_path.clone()],
+                std::slice::from_ref(img_path),
                 false,
             )
             .expect("image clipboard provider");
@@ -299,7 +299,7 @@ fn run_programmatic_api_suite(core: &FileManagerCore, workspace: &Path, sub_docs
         }
 
         let clip_cut = files_ui::dnd_clipboard::build_clipboard_files_provider(
-            &[png_path.clone()],
+            std::slice::from_ref(&png_path),
             true,
         )
         .expect("cut clipboard provider");
@@ -958,7 +958,7 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
         );
 
         // 3. Cut dimming & immediate clearing on Copy / Cancel (Review Focus #2)
-        win.select_paths_for_test(&[alpha_c.clone()]);
+        win.select_paths_for_test(std::slice::from_ref(&alpha_c));
         pump_events_for(40);
         assert_eq!(win.active_selected_paths(), vec![alpha_c.clone()]);
         win.cut_selected_for_test();
@@ -996,10 +996,10 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
         );
 
         // Cut alpha again, then Copy beta -> alpha must immediately lose .is-cut-pending
-        win.select_paths_for_test(&[alpha_c.clone()]);
+        win.select_paths_for_test(std::slice::from_ref(&alpha_c));
         win.cut_selected_for_test();
         pump_events_for(40);
-        win.select_paths_for_test(&[beta_c.clone()]);
+        win.select_paths_for_test(std::slice::from_ref(&beta_c));
         win.copy_selected_for_test();
         pump_events_for(60);
         let mut after_copy_override = Vec::new();
@@ -1047,7 +1047,7 @@ fn run_v020_dolphin_ux_suite(base: &Path) {
         );
         win.navigate_to(VirtualLocation::Filesystem(dir.clone()));
         pump_events_for(80);
-        win.select_paths_for_test(&[beta_c.clone()]);
+        win.select_paths_for_test(std::slice::from_ref(&beta_c));
         win.copy_selected_for_test();
         pump_events_for(40);
 

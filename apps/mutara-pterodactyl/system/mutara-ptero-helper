@@ -6,13 +6,22 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export LC_ALL="C.UTF-8"
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-  SYSTEMCTL="$(command -v systemctl)"
-  CURL="$(command -v curl)"
+  SYSTEMCTL="$(command -v systemctl || true)"
+  CURL="$(command -v curl || true)"
   WAIT_TRIES=20
 else
-  SYSTEMCTL="${MUTARA_SYSTEMCTL_BIN:-$(command -v systemctl)}"
-  CURL="${MUTARA_CURL_BIN:-$(command -v curl)}"
+  SYSTEMCTL="${MUTARA_SYSTEMCTL_BIN:-$(command -v systemctl || true)}"
+  CURL="${MUTARA_CURL_BIN:-$(command -v curl || true)}"
   WAIT_TRIES="${MUTARA_WAIT_TRIES:-20}"
+fi
+
+if [[ -z "${SYSTEMCTL}" || ! -x "${SYSTEMCTL}" ]]; then
+  echo "[mutara-ptero] ERROR: systemctl binary not found." >&2
+  exit 127
+fi
+if [[ -z "${CURL}" || ! -x "${CURL}" ]]; then
+  echo "[mutara-ptero] ERROR: curl binary not found." >&2
+  exit 127
 fi
 
 PANEL_START_ORDER=(

@@ -1,14 +1,14 @@
 [Unit]
 Description=Pterodactyl Laravel Queue Worker
 After=redis-server.service mariadb.service
+StartLimitIntervalSec=180
+StartLimitBurst=30
 
 [Service]
 User=www-data
 Group=www-data
 Restart=on-failure
 ExecStart=/usr/bin/php8.3 /var/www/pterodactyl/artisan queue:work --queue=high,standard,low --sleep=3 --tries=3
-StartLimitInterval=180
-StartLimitBurst=30
 RestartSec=5s
 
 [Install]

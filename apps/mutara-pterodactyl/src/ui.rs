@@ -25,9 +25,50 @@ const CENTRAL_MUTARA_CSS_PATH: &str = "/usr/share/mutara/design-system/mutara-gt
 const APP_CSS: &str = include_str!("../assets/app.css");
 const PANEL_URL: &str = "http://localhost:8000";
 
+const FALLBACK_MUTARA_TOKENS_CSS: &str = r#"
+@define-color bg_primary #0B0F19;
+@define-color bg_surface #111827;
+@define-color bg_elevated #182235;
+@define-color bg_hover #1E293B;
+@define-color bg_active #243247;
+@define-color accent_primary #2563EB;
+@define-color accent_primary_hover #3B82F6;
+@define-color accent_primary_active #1D4ED8;
+@define-color accent_subtle alpha(@accent_primary, 0.18);
+@define-color accent_secondary #06B6D4;
+@define-color fg_primary #F1F5F9;
+@define-color fg_secondary #94A3B8;
+@define-color fg_disabled #64748B;
+@define-color fg_on_accent #F8FAFC;
+@define-color border_subtle #1E293B;
+@define-color border_control #334155;
+@define-color border_focus #3B82F6;
+@define-color danger_color #DC2626;
+@define-color danger_hover #EF4444;
+@define-color success_color #10B981;
+@define-color warning_color #D97706;
+"#;
+
 pub fn load_and_validate_css(register_on_display: bool) -> Result<(), Vec<String>> {
-    let base_css = std::fs::read_to_string(CENTRAL_MUTARA_CSS_PATH).unwrap_or_default();
-    let combined = format!("{}\n\n{}", base_css, APP_CSS);
+    load_and_validate_css_from_path(Path::new(CENTRAL_MUTARA_CSS_PATH), register_on_display)
+        .map(|_| ())
+}
+
+pub fn compose_stylesheet_from_path(central_css_path: &Path) -> String {
+    let disk_css = std::fs::read_to_string(central_css_path).unwrap_or_default();
+    let base_css = if disk_css.trim().is_empty() {
+        FALLBACK_MUTARA_TOKENS_CSS
+    } else {
+        disk_css.as_str()
+    };
+    format!("{base_css}\n\n{APP_CSS}")
+}
+
+pub fn load_and_validate_css_from_path(
+    central_css_path: &Path,
+    register_on_display: bool,
+) -> Result<CssProvider, Vec<String>> {
+    let combined = compose_stylesheet_from_path(central_css_path);
 
     let errors: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let provider = CssProvider::new();
@@ -55,7 +96,7 @@ pub fn load_and_validate_css(register_on_display: bool) -> Result<(), Vec<String
             );
         }
     }
-    Ok(())
+    Ok(provider)
 }
 
 fn register_icon_paths() {
@@ -433,25 +474,25 @@ pub fn build_ui(app: &Application) {
     };
 
     let (kv_url, _) = make_kv("PANEL URL", PANEL_URL);
-    let (kv_admin, _) = make_kv("ADMIN", "mukti");
+    let (kv_access, _) = make_kv("ACCESS", "127.0.0.1:8000 (Local)");
     let (kv_node, _) = make_kv("WINGS NODE", "localhost:8080 · :2022");
     let (kv_ram, total_ram_lbl) = make_kv("STACK RAM", "0.0 MB");
 
     meta_box.append(&kv_url);
-    meta_box.append(&kv_admin);
+    meta_box.append(&kv_access);
     meta_box.append(&kv_node);
     meta_box.append(&kv_ram);
 
     let endpoint_btns = GtkBox::new(Orientation::Horizontal, 8);
     endpoint_btns.set_valign(Align::Center);
-    let copy_login_btn = Button::with_label("Copy Login");
-    copy_login_btn.add_css_class("ptero-btn");
+    let copy_url_btn = Button::with_label("Copy URL");
+    copy_url_btn.add_css_class("ptero-btn");
     let open_panel_btn = make_icon_button(
         "mutara-external-symbolic",
         "Open Panel",
         &["ptero-btn", "suggested-action"],
     );
-    endpoint_btns.append(&copy_login_btn);
+    endpoint_btns.append(&copy_url_btn);
     endpoint_btns.append(&open_panel_btn);
 
     endpoint_bar.append(&meta_box);
@@ -515,11 +556,7 @@ pub fn build_ui(app: &Application) {
         &["ptero-btn", "destructive-action"],
     );
     panel_stop_btn.set_hexpand(true);
-    let panel_restart_btn = make_icon_button(
-        "mutara-refresh-symbolic",
-        "Restart",
-        &["ptero-btn"],
-    );
+    let panel_restart_btn = make_icon_button("mutara-refresh-symbolic", "Restart", &["ptero-btn"]);
     panel_btns.append(&panel_start_btn);
     panel_btns.append(&panel_stop_btn);
     panel_btns.append(&panel_restart_btn);
@@ -582,11 +619,7 @@ pub fn build_ui(app: &Application) {
         &["ptero-btn", "destructive-action"],
     );
     wings_stop_btn.set_hexpand(true);
-    let wings_restart_btn = make_icon_button(
-        "mutara-refresh-symbolic",
-        "Restart",
-        &["ptero-btn"],
-    );
+    let wings_restart_btn = make_icon_button("mutara-refresh-symbolic", "Restart", &["ptero-btn"]);
     wings_btns.append(&wings_start_btn);
     wings_btns.append(&wings_stop_btn);
     wings_btns.append(&wings_restart_btn);
@@ -621,11 +654,8 @@ pub fn build_ui(app: &Application) {
     let tab_spacer = GtkBox::new(Orientation::Horizontal, 0);
     tab_spacer.set_hexpand(true);
 
-    let refresh_btn = make_icon_button(
-        "mutara-refresh-symbolic",
-        "Refresh",
-        &["ptero-btn-compact"],
-    );
+    let refresh_btn =
+        make_icon_button("mutara-refresh-symbolic", "Refresh", &["ptero-btn-compact"]);
 
     console_bar.append(&tab_activity);
     console_bar.append(&tab_panel_log);
@@ -727,12 +757,10 @@ pub fn build_ui(app: &Application) {
 
     {
         let st = Rc::clone(&state);
-        copy_login_btn.connect_clicked(move |_| {
+        copy_url_btn.connect_clicked(move |_| {
             if let Some(display) = gdk::Display::default() {
-                display
-                    .clipboard()
-                    .set_text("URL: http://localhost:8000 | Username: mukti | Password: mutara");
-                st.append_activity("Copied local Panel URL and admin credentials to clipboard.");
+                display.clipboard().set_text(PANEL_URL);
+                st.append_activity("Copied local Panel URL (http://localhost:8000) to clipboard.");
             }
         });
     }
@@ -772,4 +800,32 @@ pub fn build_ui(app: &Application) {
     });
 
     window.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_validation_succeeds_even_when_central_system_stylesheet_is_absent() {
+        gtk4::init().expect("gtk4 init");
+        let missing = Path::new("/nonexistent/mutara-gtk4.css");
+        let composed = compose_stylesheet_from_path(missing);
+        for token in [
+            "@define-color bg_primary",
+            "@define-color bg_surface",
+            "@define-color fg_primary",
+            "@define-color accent_primary",
+            "@define-color success_color",
+            "@define-color warning_color",
+            "@define-color danger_color",
+        ] {
+            assert!(
+                composed.contains(token),
+                "Standalone stylesheet missing embedded fallback '{token}' when central CSS is absent"
+            );
+        }
+        let res = load_and_validate_css_from_path(missing, false);
+        assert!(res.is_ok(), "CSS validation failed: {res:?}");
+    }
 }

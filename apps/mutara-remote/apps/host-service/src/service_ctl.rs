@@ -45,15 +45,57 @@ fn pid_is_alive(pid: u32) -> bool {
     std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-fn read_live_fallback_pid() -> Option<u32> {
-    let raw = fs::read_to_string(runtime_pid_file_path()).ok()?;
+pub fn verify_remote_host_identity(
+    comm: &str,
+    exe_path: Option<&Path>,
+    cmdline: Option<&[u8]>,
+) -> bool {
+    if let Some(exe) = exe_path {
+        if let Some(name) = exe.file_name().and_then(|s| s.to_str()) {
+            let clean = name.strip_suffix(" (deleted)").unwrap_or(name);
+            return clean == "mutara-remote-host";
+        }
+        return false;
+    }
+    if let Some(raw) = cmdline {
+        let first = raw.split(|&b| b == 0).next().unwrap_or(&[]);
+        if !first.is_empty() {
+            if let Ok(arg0) = std::str::from_utf8(first) {
+                if let Some(name) = Path::new(arg0).file_name().and_then(|s| s.to_str()) {
+                    return name == "mutara-remote-host";
+                }
+            }
+            return false;
+        }
+    }
+    let trimmed = comm.trim();
+    trimmed == "mutara-remote-h" || trimmed == "mutara-remote-host"
+}
+
+fn pid_is_verified_remote_host(pid: u32) -> bool {
+    if !pid_is_alive(pid) {
+        return false;
+    }
+    let proc_dir = PathBuf::from(format!("/proc/{pid}"));
+    let comm = fs::read_to_string(proc_dir.join("comm")).unwrap_or_default();
+    let exe = fs::read_link(proc_dir.join("exe")).ok();
+    let cmdline = fs::read(proc_dir.join("cmdline")).ok();
+    verify_remote_host_identity(&comm, exe.as_deref(), cmdline.as_deref())
+}
+
+fn read_live_fallback_pid_from(pid_file: &Path) -> Option<u32> {
+    let raw = fs::read_to_string(pid_file).ok()?;
     let pid = raw.trim().parse::<u32>().ok()?;
-    if pid_is_alive(pid) {
+    if pid_is_verified_remote_host(pid) {
         Some(pid)
     } else {
-        let _ = fs::remove_file(runtime_pid_file_path());
+        let _ = fs::remove_file(pid_file);
         None
     }
+}
+
+fn read_live_fallback_pid() -> Option<u32> {
+    read_live_fallback_pid_from(&runtime_pid_file_path())
 }
 
 fn run_systemctl_user(args: &[&str]) -> Result<String, String> {
@@ -257,10 +299,10 @@ pub fn stop_host_service() -> Result<String, String> {
             libc::kill(pid as libc::pid_t, libc::SIGTERM);
         }
         let deadline = Instant::now() + Duration::from_millis(1200);
-        while Instant::now() < deadline && pid_is_alive(pid) {
+        while Instant::now() < deadline && pid_is_verified_remote_host(pid) {
             thread::sleep(Duration::from_millis(80));
         }
-        if pid_is_alive(pid) {
+        if pid_is_verified_remote_host(pid) {
             unsafe {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
             }
@@ -299,4 +341,54 @@ pub fn set_host_autostart(enabled: bool) -> Result<String, String> {
     } else {
         "Disabled auto-start on login.".to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn read_live_fallback_pid_rejects_unrelated_recycled_process_pid() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let pid_file = std::env::temp_dir().join(format!("mutara_remote_pid_test_{nanos}.pid"));
+        // Current cargo test runner PID is alive, so a naive kill(pid, 0) check falsely accepts it!
+        let my_pid = std::process::id();
+        fs::write(&pid_file, format!("{my_pid}\n")).unwrap();
+
+        let detected = read_live_fallback_pid_from(&pid_file);
+        let _ = fs::remove_file(&pid_file);
+        assert_eq!(
+            detected, None,
+            "Fallback PID reader must reject alive PIDs whose /proc/<pid>/comm or exe is not mutara-remote-host"
+        );
+    }
+
+    #[test]
+    fn verify_remote_host_identity_matches_only_host_daemon_even_under_15char_comm_truncation() {
+        assert!(verify_remote_host_identity(
+            "mutara-remote-h\n",
+            Some(Path::new("/usr/bin/mutara-remote-host")),
+            None
+        ));
+        assert!(verify_remote_host_identity(
+            "mutara-remote-h\n",
+            Some(Path::new("/usr/bin/mutara-remote-host (deleted)")),
+            None
+        ));
+        assert!(verify_remote_host_identity("mutara-remote-h\n", None, None));
+        assert!(!verify_remote_host_identity(
+            "mutara-remote-g\n",
+            Some(Path::new("/usr/bin/mutara-remote-gtk")),
+            None
+        ));
+        assert!(!verify_remote_host_identity(
+            "bash\n",
+            Some(Path::new("/usr/bin/bash")),
+            None
+        ));
+    }
 }

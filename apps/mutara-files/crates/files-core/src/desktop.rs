@@ -702,7 +702,7 @@ pub fn open_path_with_default_app(path: &Path) -> FilesResult<()> {
     Ok(())
 }
 
-fn find_in_path(name: &str) -> Option<PathBuf> {
+fn find_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if name.contains('\0') {
         return None;
     }
@@ -712,8 +712,7 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
             .is_file()
             .then(|| candidate_path.to_path_buf());
     }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
+    for dir in dirs {
         let full = dir.join(name);
         if full.is_file() {
             return Some(full);
@@ -722,30 +721,39 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn resolve_terminal_executable(configured: Option<&str>) -> Option<PathBuf> {
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path_var).collect();
+    find_in_dirs(name, &dirs)
+}
+
+pub fn resolve_terminal_in_dirs(
+    configured: Option<&str>,
+    env_terminal: Option<&str>,
+    search_dirs: &[PathBuf],
+) -> Option<PathBuf> {
     if let Some(cfg_term) = configured {
         let trimmed = cfg_term.trim();
         if !trimmed.is_empty() {
-            if let Some(found) = find_in_path(trimmed) {
+            if let Some(found) = find_in_dirs(trimmed, search_dirs) {
                 return Some(found);
             }
         }
     }
-    if let Ok(env_term) = std::env::var("TERMINAL") {
+    if let Some(env_term) = env_terminal {
         let trimmed = env_term.trim();
         if !trimmed.is_empty() {
-            if let Some(found) = find_in_path(trimmed) {
+            if let Some(found) = find_in_dirs(trimmed, search_dirs) {
                 return Some(found);
             }
         }
     }
 
     const FALLBACKS: &[&str] = &[
-        "banyux-terminal",
-        "ptyxis",
         "kitty",
         "alacritty",
         "foot",
+        "ptyxis",
         "wezterm",
         "konsole",
         "gnome-terminal",
@@ -756,11 +764,19 @@ pub fn resolve_terminal_executable(configured: Option<&str>) -> Option<PathBuf> 
         "xterm",
     ];
     for candidate in FALLBACKS {
-        if let Some(found) = find_in_path(candidate) {
+        if let Some(found) = find_in_dirs(candidate, search_dirs) {
             return Some(found);
         }
     }
     None
+}
+
+pub fn resolve_terminal_executable(configured: Option<&str>) -> Option<PathBuf> {
+    let dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|v| std::env::split_paths(&v).collect())
+        .unwrap_or_default();
+    let env_term = std::env::var("TERMINAL").ok();
+    resolve_terminal_in_dirs(configured, env_term.as_deref(), &dirs)
 }
 
 pub fn open_directory_in_terminal(
@@ -825,7 +841,7 @@ pub fn open_executable_in_terminal(
         .arg("/bin/sh")
         .arg("-c")
         .arg("\"$1\"; rc=$?; printf '\\n[Exited with code %d] Press Enter to close... ' \"$rc\"; read -r _")
-        .arg("banyux-run")
+        .arg("mutara-files-run")
         .arg(executable)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -899,4 +915,26 @@ pub fn execute_custom_action(
         .stderr(Stdio::null())
         .spawn()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn resolve_terminal_prioritizes_kitty_over_legacy_terminals() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mutara_files_term_test_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["ptyxis", "banyux-terminal", "kitty", "xterm"] {
+            fs::write(dir.join(name), "#!/bin/sh\n").unwrap();
+        }
+        let resolved = resolve_terminal_in_dirs(None, None, std::slice::from_ref(&dir));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(resolved, Some(dir.join("kitty")));
+    }
 }

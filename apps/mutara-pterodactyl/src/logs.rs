@@ -1,6 +1,9 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const MAX_LOG_TAIL_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogTab {
@@ -11,17 +14,44 @@ pub enum LogTab {
 }
 
 pub fn tail_file_lines(path: &Path, max_lines: usize) -> String {
-    match fs::read_to_string(path) {
-        Ok(content) => {
-            let all: Vec<&str> = content.lines().collect();
-            if all.is_empty() {
-                return format!("(Log file is currently empty: {})", path.display());
-            }
-            let start = all.len().saturating_sub(max_lines);
-            all[start..].join("\n")
-        }
-        Err(_) => format!("No log file found or accessible yet at {}", path.display()),
+    let Ok(mut file) = File::open(path) else {
+        return format!("No log file found or accessible yet at {}", path.display());
+    };
+    let Ok(meta) = file.metadata() else {
+        return format!("No log file found or accessible yet at {}", path.display());
+    };
+    let file_len = meta.len();
+    if file_len == 0 {
+        return format!("(Log file is currently empty: {})", path.display());
     }
+
+    let start_offset = file_len.saturating_sub(MAX_LOG_TAIL_BYTES);
+    if file.seek(SeekFrom::Start(start_offset)).is_err() {
+        return format!("No log file found or accessible yet at {}", path.display());
+    }
+
+    let cap = (file_len - start_offset) as usize;
+    let mut buf = Vec::with_capacity(cap);
+    if file.take(MAX_LOG_TAIL_BYTES).read_to_end(&mut buf).is_err() {
+        return format!("No log file found or accessible yet at {}", path.display());
+    }
+
+    let slice = if start_offset > 0 {
+        match buf.iter().position(|&b| b == b'\n') {
+            Some(nl_idx) if nl_idx + 1 < buf.len() => &buf[nl_idx + 1..],
+            _ => buf.as_slice(),
+        }
+    } else {
+        buf.as_slice()
+    };
+
+    let content = String::from_utf8_lossy(slice);
+    let all: Vec<&str> = content.lines().collect();
+    if all.is_empty() {
+        return format!("(Log file is currently empty: {})", path.display());
+    }
+    let start = all.len().saturating_sub(max_lines);
+    all[start..].join("\n")
 }
 
 fn newest_laravel_log(dir: &Path) -> Option<PathBuf> {
@@ -96,7 +126,10 @@ mod tests {
 
     #[test]
     fn tail_file_lines_returns_last_n_lines_and_handles_missing_file() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let file = std::env::temp_dir().join(format!("mutara_log_test_{}.log", nanos));
         let missing = std::env::temp_dir().join(format!("mutara_log_missing_{}.log", nanos));
 
@@ -107,5 +140,29 @@ mod tests {
         assert_eq!(tailed, "l4\nl5\nl6");
 
         let _ = fs::remove_file(&file);
+    }
+
+    #[test]
+    fn tail_file_lines_reads_bounded_end_window_without_reading_full_file() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let file = std::env::temp_dir().join(format!("mutara_log_large_{}.log", nanos));
+
+        // Put non-UTF8 bytes at the head of a >128 KiB file: a full-file read_to_string
+        // fails at byte 0, whereas a bounded SeekFrom::End reader reads only the tail window.
+        let mut raw = vec![0xFFu8, 0xFEu8, b'\n'];
+        for i in 0..4000 {
+            raw.extend_from_slice(
+                format!("historical-log-line-{i:05}-padding-0123456789\n").as_bytes(),
+            );
+        }
+        raw.extend_from_slice(b"tail-alpha\ntail-beta\ntail-gamma\n");
+        fs::write(&file, &raw).unwrap();
+
+        let tailed = tail_file_lines(&file, 3);
+        let _ = fs::remove_file(&file);
+        assert_eq!(tailed, "tail-alpha\ntail-beta\ntail-gamma");
     }
 }

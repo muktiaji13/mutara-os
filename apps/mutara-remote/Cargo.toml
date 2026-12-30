@@ -1,6 +1,6 @@
 [package]
 name = "mutara-remote"
-version = "0.3.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.78"
 description = "Lightweight, secure Linux remote shell and desktop access suite for MutaraOS"
@@ -20,7 +20,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.78"
 license = "GPL-3.0-or-later"

@@ -33,6 +33,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+pub const THEME_DROPDOWN_LABELS: &[&str; 3] = &[
+    "Mutara Dark (Slate)",
+    "Light (GTK Standard)",
+    "Follow System",
+];
+
+pub fn theme_to_dropdown_index(pref: ThemePreference) -> u32 {
+    match pref {
+        ThemePreference::Dark => 0,
+        ThemePreference::Light => 1,
+        ThemePreference::System => 2,
+    }
+}
+
+pub fn dropdown_index_to_theme(idx: u32) -> ThemePreference {
+    match idx {
+        1 => ThemePreference::Light,
+        2 => ThemePreference::System,
+        _ => ThemePreference::Dark,
+    }
+}
+
 pub fn show_message_dialog(parent: &impl IsA<Window>, title: &str, message: &str) {
     let win = Window::builder()
         .transient_for(parent)
@@ -689,28 +711,115 @@ pub fn show_extract_to_dialog(
     default_target_dir: PathBuf,
     on_enqueued: Rc<dyn Fn()>,
 ) {
-    show_text_prompt_dialog(
-        parent,
-        "Extract Archive To",
+    let win = Window::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Extract Archive To")
+        .default_width(480)
+        .build();
+    win.add_css_class("bx-files-window");
+
+    let vbox = GtkBox::new(Orientation::Vertical, 10);
+    vbox.set_margin_top(16);
+    vbox.set_margin_bottom(16);
+    vbox.set_margin_start(16);
+    vbox.set_margin_end(16);
+
+    let lbl = Label::new(Some(
         "Destination Folder Path (validated against archive path traversal):",
-        &default_target_dir.display().to_string(),
-        "Extract",
-        move |dest_str| {
-            let target = PathBuf::from(dest_str.trim());
-            if !target.is_absolute() {
-                return Err("Destination path must be absolute.".into());
+    ));
+    lbl.set_xalign(0.0);
+    lbl.set_wrap(true);
+    vbox.append(&lbl);
+
+    let path_row = GtkBox::new(Orientation::Horizontal, 8);
+    let entry = Entry::new();
+    entry.set_hexpand(true);
+    entry.set_text(&default_target_dir.display().to_string());
+    entry.set_activates_default(true);
+
+    let browse_btn = Button::with_label("Browse...");
+    let chooser_holder: Rc<RefCell<Option<gtk4::FileChooserNative>>> = Rc::new(RefCell::new(None));
+    {
+        let w_browse = win.clone();
+        let ent_browse = entry.clone();
+        let holder_browse = chooser_holder.clone();
+        browse_btn.connect_clicked(move |_| {
+            let chooser = gtk4::FileChooserNative::new(
+                Some("Select Destination Folder"),
+                Some(&w_browse),
+                gtk4::FileChooserAction::SelectFolder,
+                Some("Select"),
+                Some("Cancel"),
+            );
+            chooser.set_modal(true);
+            let cur = PathBuf::from(ent_browse.text().trim());
+            if cur.is_dir() {
+                let _ = chooser.set_current_folder(Some(&gtk4::gio::File::for_path(&cur)));
             }
-            core.transfers.enqueue(TransferRequest {
-                kind: TransferOpKind::ExtractArchive,
-                sources: vec![archive_path.clone()],
-                destination_dir: Some(target),
-                collision: CollisionPolicy::AutoRename,
-                confirmed_permanent: false,
+            let ent_resp = ent_browse.clone();
+            let holder_resp = holder_browse.clone();
+            chooser.connect_response(move |dlg, resp| {
+                if resp == gtk4::ResponseType::Accept {
+                    if let Some(file) = dlg.file() {
+                        if let Some(path) = file.path() {
+                            ent_resp.set_text(&path.display().to_string());
+                        }
+                    }
+                }
+                let _ = holder_resp.borrow_mut().take();
             });
-            on_enqueued();
-            Ok(())
-        },
-    );
+            *holder_browse.borrow_mut() = Some(chooser.clone());
+            chooser.show();
+        });
+    }
+
+    path_row.append(&entry);
+    path_row.append(&browse_btn);
+    vbox.append(&path_row);
+
+    let err_lbl = Label::new(None);
+    err_lbl.set_xalign(0.0);
+    err_lbl.set_wrap(true);
+    vbox.append(&err_lbl);
+
+    let row = GtkBox::new(Orientation::Horizontal, 8);
+    row.set_halign(gtk4::Align::End);
+    let cancel_btn = Button::with_label("Cancel");
+    let w_cancel = win.clone();
+    cancel_btn.connect_clicked(move |_| w_cancel.close());
+
+    let ok_btn = Button::with_label("Extract");
+    ok_btn.add_css_class("bx-primary-btn");
+    win.set_default_widget(Some(&ok_btn));
+
+    let w_ok = win.clone();
+    let e_ok = entry.clone();
+    let err_ok = err_lbl.clone();
+    ok_btn.connect_clicked(move |_| {
+        let target = PathBuf::from(e_ok.text().trim());
+        if !target.is_absolute() {
+            err_ok.set_text("Destination path must be absolute.");
+            return;
+        }
+        core.transfers.enqueue(TransferRequest {
+            kind: TransferOpKind::ExtractArchive,
+            sources: vec![archive_path.clone()],
+            destination_dir: Some(target),
+            collision: CollisionPolicy::AutoRename,
+            confirmed_permanent: false,
+        });
+        on_enqueued();
+        w_ok.close();
+    });
+
+    row.append(&cancel_btn);
+    row.append(&ok_btn);
+    vbox.append(&row);
+
+    win.set_child(Some(&vbox));
+    win.present();
+    entry.grab_focus();
 }
 
 pub fn show_open_with_dialog(parent: &impl IsA<Window>, path: PathBuf, mime_type: String) {
@@ -864,18 +973,10 @@ pub fn show_settings_window(
     // 2. Appearance Tab
     let app_box = make_settings_page();
     let theme_dd = DropDown::new(
-        Some(StringList::new(&[
-            "Mutara Dark",
-            "Mutara Dark (System)",
-            "Follow System",
-        ])),
+        Some(StringList::new(THEME_DROPDOWN_LABELS)),
         gtk4::Expression::NONE,
     );
-    theme_dd.set_selected(match cfg.theme {
-        ThemePreference::Dark => 0,
-        ThemePreference::Light => 1,
-        ThemePreference::System => 2,
-    });
+    theme_dd.set_selected(theme_to_dropdown_index(cfg.theme));
     let icon_spin = SpinButton::with_range(24.0, 128.0, 8.0);
     icon_spin.set_value(cfg.icon_size_px as f64);
 
@@ -971,16 +1072,46 @@ pub fn show_settings_window(
             ));
         });
     }
+    let idx_cancel = Arc::new(AtomicBool::new(false));
+    {
+        let idx_cancel_close = idx_cancel.clone();
+        win.connect_close_request(move |_| {
+            idx_cancel_close.store(true, Ordering::Relaxed);
+            glib::Propagation::Proceed
+        });
+    }
     let build_idx_btn = Button::with_label("Index Home Directory");
     {
         let c_core = core.clone();
         let cs = cache_status.clone();
-        build_idx_btn.connect_clicked(move |_| {
-            let cancel = std::sync::atomic::AtomicBool::new(false);
-            let indexed =
-                rebuild_search_index_for_directory(&c_core.db, &c_core.paths.home_dir, &cancel)
-                    .unwrap_or(0);
-            cs.set_text(&format!("Indexed {indexed} entries under Home."));
+        let cancel_bg = idx_cancel.clone();
+        let w_weak = win.downgrade();
+        build_idx_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            cs.set_text("Indexing Home directory in background...");
+            let db = c_core.db.clone();
+            let home = c_core.paths.home_dir.clone();
+            let cancel_worker = cancel_bg.clone();
+            let (tx, rx) = mpsc::channel::<usize>();
+            std::thread::spawn(move || {
+                let indexed =
+                    rebuild_search_index_for_directory(&db, &home, &cancel_worker).unwrap_or(0);
+                let _ = tx.send(indexed);
+            });
+            let btn_done = btn.clone();
+            let cs_done = cs.clone();
+            let w_poll = w_weak.clone();
+            glib::timeout_add_local(Duration::from_millis(80), move || {
+                if w_poll.upgrade().is_none() {
+                    return glib::ControlFlow::Break;
+                }
+                if let Ok(indexed) = rx.try_recv() {
+                    cs_done.set_text(&format!("Indexed {indexed} entries under Home."));
+                    btn_done.set_sensitive(true);
+                    return glib::ControlFlow::Break;
+                }
+                glib::ControlFlow::Continue
+            });
         });
     }
     let clear_idx_btn = Button::with_label("Clear Search Index");
@@ -1100,11 +1231,7 @@ pub fn show_settings_window(
         };
         next.folders_first = folders_first_cb.is_active();
 
-        next.theme = match theme_dd.selected() {
-            1 => ThemePreference::Light,
-            2 => ThemePreference::System,
-            _ => ThemePreference::Dark,
-        };
+        next.theme = dropdown_index_to_theme(theme_dd.selected());
         next.icon_size_px = icon_spin.value() as u32;
         next.show_sidebar = sidebar_cb.is_active();
         next.show_toolbar = toolbar_cb.is_active();
@@ -1286,7 +1413,6 @@ pub fn show_checksum_dialog(parent: &impl IsA<Window>, path: &Path) {
             v_lbl.remove_css_class("bx-hash-mismatch");
             let expected = exp_e
                 .text()
-                .trim()
                 .split_whitespace()
                 .next()
                 .unwrap_or("")
@@ -1346,11 +1472,7 @@ pub fn show_checksum_dialog(parent: &impl IsA<Window>, path: &Path) {
     std::thread::spawn(move || {
         let mut last_pct = 101u64;
         let res = compute_file_digests(&target_path, &cancel_bg, |done, total| {
-            let pct = if total > 0 {
-                done.saturating_mul(100) / total
-            } else {
-                100
-            };
+            let pct = done.saturating_mul(100).checked_div(total).unwrap_or(100);
             if pct != last_pct {
                 last_pct = pct;
                 let _ = tx.send(HashMsg::Progress(done, total));
@@ -1415,4 +1537,27 @@ pub fn show_checksum_dialog(parent: &impl IsA<Window>, path: &Path) {
     });
 
     win.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_dropdown_labels_and_indices_roundtrip_truthfully() {
+        for pref in [
+            ThemePreference::Dark,
+            ThemePreference::Light,
+            ThemePreference::System,
+        ] {
+            let idx = theme_to_dropdown_index(pref);
+            assert_eq!(dropdown_index_to_theme(idx), pref);
+        }
+        let light_label =
+            THEME_DROPDOWN_LABELS[theme_to_dropdown_index(ThemePreference::Light) as usize];
+        assert!(
+            light_label.contains("Light") && !light_label.contains("Mutara Dark"),
+            "ThemePreference::Light dropdown label must clearly say Light instead of '{light_label}'"
+        );
+    }
 }

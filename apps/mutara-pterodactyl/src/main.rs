@@ -11,7 +11,11 @@ fn print_cli_status() {
     );
     println!(
         "\nPterodactyl Panel [{}] ({}) - http://localhost:8000",
-        if snap.panel_online { "ONLINE" } else { "STOPPED" },
+        if snap.panel_online {
+            "ONLINE"
+        } else {
+            "STOPPED"
+        },
         format_megabytes(snap.panel_ram_bytes)
     );
     for u in &snap.panel_units {
@@ -25,7 +29,11 @@ fn print_cli_status() {
 
     println!(
         "\nWings & Docker Node [{}] ({}) - localhost:8080",
-        if snap.wings_online { "ONLINE" } else { "STOPPED" },
+        if snap.wings_online {
+            "ONLINE"
+        } else {
+            "STOPPED"
+        },
         format_megabytes(snap.wings_ram_bytes)
     );
     for u in &snap.wings_units {
