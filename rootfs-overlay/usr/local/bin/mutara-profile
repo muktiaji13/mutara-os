@@ -60,6 +60,10 @@ resolve_plank_bin() {
     fi
     return 0
   fi
+  if [[ -f /var/lib/mutara/themes/macos-glass.stamp ]]; then
+    printf '/var/lib/mutara/themes/macos-glass.stamp'
+    return 0
+  fi
   command -v plank 2>/dev/null || true
 }
 
