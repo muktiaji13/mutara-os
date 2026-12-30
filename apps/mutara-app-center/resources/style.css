@@ -323,6 +323,21 @@ searchentry.mc-search:focus-within {
     padding: 28px 20px;
 }
 
+textview.mc-log-view,
+textview.mc-log-view text {
+    background-color: @bg_primary;
+    color: @fg_secondary;
+    font-family: monospace;
+    font-size: 11px;
+}
+
+.mc-log-scroller {
+    background-color: @bg_primary;
+    border: 1px solid @border_subtle;
+    border-radius: 6px;
+    padding: 4px 6px;
+}
+
 progressbar trough {
     background-color: @bg_primary;
     border-radius: 4px;

@@ -294,8 +294,26 @@ fn main() {
     );
 
     // Verify all 8 stack pages + stress search + resize/maximize/fullscreen transitions
+    assert!(
+        shell.is_quick_search_visible_for_test(),
+        "Topbar quick_search should be visible on Home page"
+    );
     shell.navigate_to(AppPage::Search);
     assert_eq!(shell.current_page_name(), "search");
+    assert!(
+        !shell.is_quick_search_visible_for_test(),
+        "Topbar quick_search must hide on Search page to avoid duplicate search bars"
+    );
+
+    // Regression lock (AC-01): Install .deb FileChooserNative must stay retained after function returns!
+    shell.open_deb_chooser_for_test();
+    pump_until(&ctx, Duration::from_millis(80), || false);
+    assert!(
+        shell.has_retained_deb_chooser_for_test(),
+        "FileChooserNative was dropped prematurely (<1s portal close bug!)"
+    );
+    shell.close_deb_chooser_for_test();
+    assert!(!shell.has_retained_deb_chooser_for_test());
     let stress_hits = shell.set_search_query_immediate("mutara-stress-pkg");
     assert!(stress_hits >= 100);
     pump_until(&ctx, Duration::from_millis(250), || false);

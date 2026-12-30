@@ -222,3 +222,136 @@ fn apt_backend_reads_sysroot_indices_and_routes_local_deb_through_pkexec() {
     assert!(!hits.is_empty());
     assert_eq!(hits[0].id, "org.kde.dolphin");
 }
+
+#[test]
+fn apt_mutaras_my_id_domain_is_canonical_and_detected_in_lists() {
+    use mutara_app_center::package::mutara::MUTARA_APT_REPO_URL;
+    assert_eq!(MUTARA_APT_REPO_URL, "https://apt.mutaras.my.id");
+
+    let td = TempGuard::new("mutara-ac-apt-custom-domain");
+    let sys = td.0.join("sys");
+    let cache = td.0.join("cache");
+    fs::create_dir_all(sys.join("etc/apt/sources.list.d")).unwrap();
+    fs::create_dir_all(sys.join("usr/bin")).unwrap();
+    fs::create_dir_all(sys.join("usr/share/applications")).unwrap();
+    fs::create_dir_all(sys.join("var/lib/dpkg")).unwrap();
+    fs::create_dir_all(sys.join("var/lib/apt/lists")).unwrap();
+    fs::create_dir_all(&cache).unwrap();
+
+    fs::write(sys.join("etc/debian_version"), "jammy\n").unwrap();
+    fs::write(sys.join("usr/bin/apt-get"), "").unwrap();
+    fs::write(sys.join("usr/bin/dpkg-query"), "").unwrap();
+    fs::write(
+        sys.join("etc/apt/sources.list.d/mutara.list"),
+        "deb [arch=amd64] https://apt.mutaras.my.id stable main\n",
+    )
+    .unwrap();
+    fs::write(sys.join("var/lib/dpkg/status"), "").unwrap();
+    fs::write(
+        sys.join("var/lib/apt/lists/apt.mutaras.my.id_dists_stable_main_binary-amd64_Packages"),
+        "Package: mutara-desktop\nVersion: 0.5.0\nArchitecture: amd64\nInstalled-Size: 4000\nDescription: MutaraOS desktop integration\n",
+    )
+    .unwrap();
+
+    let runner = Arc::new(MockRunner::new());
+    let apt = AptBackend::with_sysroot(sys, cache, runner);
+    let idx = apt.load_index().unwrap();
+    let rec = idx
+        .packages
+        .iter()
+        .find(|p| p.package_id == "mutara-desktop")
+        .expect("mutara-desktop must load from apt.mutaras.my.id list");
+    assert_eq!(rec.repository, MUTARA_APT_SOURCE_NAME);
+}
+
+#[test]
+fn prepare_local_deb_resolves_relative_symlinks_and_stages_fuse_paths() {
+    use mutara_app_center::security::validation::{
+        is_user_fuse_deb_path, prepare_local_deb_for_helper,
+    };
+    use std::os::unix::fs::symlink;
+    use std::path::Path;
+
+    assert!(is_user_fuse_deb_path(Path::new(
+        "/run/user/1000/doc/9f2a1b/mutara-app-center_0.5.0_amd64.deb"
+    )));
+    assert!(!is_user_fuse_deb_path(Path::new(
+        "/home/mukti/Downloads/mutara-app-center_0.5.0_amd64.deb"
+    )));
+
+    let td = TempGuard::new("mutara-ac-deb-stage");
+    let real_dir = td.0.join("real");
+    let stage_dir = td.0.join("stage");
+    fs::create_dir_all(&real_dir).unwrap();
+
+    let real_deb = real_dir.join("pkg_0.5.0_amd64.deb");
+    fs::write(&real_deb, b"!<arch>\nvalid_deb_archive_padding_0123456789").unwrap();
+
+    let sym_deb = td.0.join("shortcut.deb");
+    symlink(&real_deb, &sym_deb).unwrap();
+
+    // Symlink + dot-segment path resolves cleanly on user side to canonical regular .deb
+    let dot_path = td.0.join("real/../shortcut.deb");
+    let resolved = prepare_local_deb_for_helper(&dot_path, &stage_dir, false)
+        .expect("symlink and dot segments must canonicalize cleanly");
+    assert_eq!(resolved, fs::canonicalize(&real_deb).unwrap());
+    assert!(validate_local_deb_path(resolved.to_str().unwrap()).is_ok());
+
+    // Forced FUSE staging copies into stage_dir as a regular non-symlink .deb accepted by helper
+    let staged = prepare_local_deb_for_helper(&sym_deb, &stage_dir, true)
+        .expect("FUSE staging must create verified regular copy");
+    assert!(staged.starts_with(&stage_dir));
+    assert_ne!(staged, real_deb);
+    assert!(validate_local_deb_path(staged.to_str().unwrap()).is_ok());
+}
+
+#[test]
+fn mutara_user_local_bundle_writes_version_and_never_claims_system_apt_packages() {
+    use mutara_app_center::package::mutara::{
+        detect_installed_mutara_binary_in_home, install_extracted_bundle_to_prefix_versioned,
+        OFFICIAL_MUTARA_APPS,
+    };
+
+    assert!(
+        OFFICIAL_MUTARA_APPS
+            .iter()
+            .any(|s| s.package_id == "mutara-pterodactyl"),
+        "OFFICIAL_MUTARA_APPS must include mutara-pterodactyl"
+    );
+
+    let td = TempGuard::new("mutara-ac-user-bundle");
+    let empty_home = td.0.join("empty-home");
+    fs::create_dir_all(&empty_home).unwrap();
+
+    let app_center_spec = OFFICIAL_MUTARA_APPS
+        .iter()
+        .find(|s| s.package_id == "mutara-app-center")
+        .unwrap();
+    // Even if /usr/bin/mutara-app-center or dpkg is installed on the host, empty ~/.local must return None!
+    assert_eq!(
+        detect_installed_mutara_binary_in_home(app_center_spec, &empty_home),
+        None
+    );
+
+    let extract_dir = td.0.join("extracted");
+    let bin_dir = extract_dir.join("usr/bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let mut fake_elf = b"\x7fELF".to_vec();
+    fake_elf.extend_from_slice(&[0u8; 64]);
+    fs::write(bin_dir.join("mutara-files"), &fake_elf).unwrap();
+
+    let files_spec = OFFICIAL_MUTARA_APPS
+        .iter()
+        .find(|s| s.package_id == "mutara-files")
+        .unwrap();
+    let prefix = empty_home.join(".local");
+    install_extracted_bundle_to_prefix_versioned(&extract_dir, &prefix, files_spec, "0.5.0")
+        .expect("bundle install must succeed");
+
+    let ver_file = prefix.join("share/mutara-files/VERSION");
+    assert_eq!(fs::read_to_string(&ver_file).unwrap().trim(), "0.5.0");
+    assert_eq!(
+        detect_installed_mutara_binary_in_home(files_spec, &empty_home),
+        Some(("0.5.0".to_string(), true))
+    );
+}

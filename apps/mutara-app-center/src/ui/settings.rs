@@ -55,7 +55,7 @@ impl SettingsView {
         mutara_apt_banner.add_css_class("mc-banner");
         mutara_apt_banner.set_visible(false);
         let apt_desc = gtk4::Label::new(Some(
-            "Mutara Official APT Repository (https://muktiaji13.github.io/mutara-apt-repo) is not configured in /etc/apt/sources.list.d yet. Enable it to install signed .deb updates for Mutara apps.",
+            "Mutara Official APT Repository (https://apt.mutaras.my.id) is not configured in /etc/apt/sources.list.d yet. Enable it to install signed .deb updates for Mutara apps.",
         ));
         apt_desc.set_xalign(0.0);
         apt_desc.set_wrap(true);

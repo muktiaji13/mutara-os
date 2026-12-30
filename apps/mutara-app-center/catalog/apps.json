@@ -49,7 +49,7 @@
       "description": "Feature-rich desktop file manager featuring split panes, multi-tab browsing, network kiosk KIO shares (SFTP/SMB/FTP), inline terminal panel, and bulk file operations.",
       "developer": "KDE Community",
       "categories": ["File Management", "Utilities"],
-      "icon": "system-file-manager",
+      "icon": "org.kde.dolphin",
       "screenshots": [],
       "homepage": "https://apps.kde.org/dolphin/",
       "license": "GPL-2.0-or-later",
@@ -115,7 +115,8 @@
       "homepage": "https://github.com/muktiaji13/mutara-os",
       "license": "GPL-3.0-or-later",
       "sources": [
-        { "backend": "apt", "package_id": "mutara-pterodactyl" }
+        { "backend": "apt", "package_id": "mutara-pterodactyl" },
+        { "backend": "mutara", "package_id": "mutara-pterodactyl" }
       ],
       "featured": false,
       "recommended": true,

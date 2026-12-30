@@ -322,7 +322,22 @@ pub fn run_gui(opts: GuiLaunchOptions) -> i32 {
             CliAction::LaunchGui(o) => Some(o),
             _ => None,
         });
-        let eff = parsed.unwrap_or_else(|| opts.clone());
+        let mut eff = parsed.unwrap_or_else(|| opts.clone());
+        if let Some(raw_deb) = eff.deb_file.take() {
+            let resolved_deb = if raw_deb.is_absolute() {
+                raw_deb
+            } else {
+                cmdline
+                    .create_file_for_arg(&raw_deb)
+                    .path()
+                    .unwrap_or_else(|| {
+                        std::env::current_dir()
+                            .unwrap_or_else(|_| PathBuf::from("/"))
+                            .join(&raw_deb)
+                    })
+            };
+            eff.deb_file = Some(resolved_deb);
+        }
 
         if let Some(existing) = held_cmdline.borrow().as_ref() {
             if let Some(aid) = &eff.app_id {

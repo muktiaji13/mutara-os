@@ -29,7 +29,7 @@ use crate::package::model::{
 use crate::package::operation::{OperationEvent, OperationId};
 use crate::search::engine::SearchEngine;
 use crate::search::merger::{merge_catalog_and_backends, AppSourceOption, UnifiedAppEntry};
-use crate::security::validation::{validate_https_url, validate_local_deb_path};
+use crate::security::validation::{prepare_local_deb_for_helper, validate_https_url};
 use crate::ui::app_details::AppDetailsView;
 use crate::ui::categories::CategoriesView;
 use crate::ui::home::HomeView;
@@ -149,8 +149,10 @@ pub struct AppCenterController {
     toast_hide_src: RefCell<Option<glib::SourceId>>,
     stack: gtk4::Stack,
     page_title_lbl: gtk4::Label,
+    quick_search: gtk4::SearchEntry,
     topbar_queue_btn: gtk4::Button,
     fullscreen_btn: gtk4::Button,
+    deb_chooser_hold: RefCell<Option<gtk4::FileChooserNative>>,
     repo_status_badge: gtk4::Label,
     updates_pill: gtk4::Label,
     queue_pill: gtk4::Label,
@@ -506,7 +508,7 @@ impl AppCenterShell {
         let page_title_lbl = gtk4::Label::new(Some("Discover"));
         page_title_lbl.add_css_class("mc-page-title");
         page_title_lbl.set_xalign(0.0);
-        page_title_lbl.set_width_chars(1);
+        page_title_lbl.set_max_width_chars(24);
         page_title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         topbar.append(&page_title_lbl);
 
@@ -569,14 +571,21 @@ impl AppCenterShell {
         fullscreen_btn.set_tooltip_text(Some("Toggle Fullscreen (F11)"));
         {
             let win_fs = window.clone();
-            let fs_btn_ref = fullscreen_btn.clone();
             fullscreen_btn.connect_clicked(move |_| {
                 if win_fs.is_fullscreen() {
                     win_fs.unfullscreen();
-                    fs_btn_ref.set_label("Fullscreen");
                 } else {
                     win_fs.fullscreen();
-                    fs_btn_ref.set_label("Windowed");
+                }
+            });
+        }
+        {
+            let fs_btn_sync = fullscreen_btn.clone();
+            window.connect_fullscreened_notify(move |win_state| {
+                if win_state.is_fullscreen() {
+                    fs_btn_sync.set_label("Windowed");
+                } else {
+                    fs_btn_sync.set_label("Fullscreen");
                 }
             });
         }
@@ -585,16 +594,13 @@ impl AppCenterShell {
 
         {
             let win_key = window.clone();
-            let fs_btn_key = fullscreen_btn.clone();
             let key_ctrl = gtk4::EventControllerKey::new();
             key_ctrl.connect_key_pressed(move |_, key, _, _| {
                 if key == gtk4::gdk::Key::F11 {
                     if win_key.is_fullscreen() {
                         win_key.unfullscreen();
-                        fs_btn_key.set_label("Fullscreen");
                     } else {
                         win_key.fullscreen();
-                        fs_btn_key.set_label("Windowed");
                     }
                     glib::Propagation::Stop
                 } else {
@@ -656,8 +662,10 @@ impl AppCenterShell {
             toast_hide_src: RefCell::new(None),
             stack,
             page_title_lbl,
+            quick_search,
             topbar_queue_btn,
             fullscreen_btn,
+            deb_chooser_hold: RefCell::new(None),
             repo_status_badge,
             updates_pill,
             queue_pill,
@@ -726,6 +734,7 @@ impl AppCenterController {
         }
         self.stack.set_visible_child_name(page.stack_name());
         self.page_title_lbl.set_text(page.display_title());
+        self.quick_search.set_visible(page != AppPage::Search);
         let _ = &self.fullscreen_btn;
         for (p, btn) in &self.nav_buttons {
             if *p == page {
@@ -801,6 +810,25 @@ impl AppCenterController {
 
     pub fn queue_item_count(&self) -> usize {
         self.queue_view.item_count()
+    }
+
+    pub fn open_deb_chooser_for_test(self: &Rc<Self>) {
+        self.choose_and_install_local_deb();
+    }
+
+    pub fn has_retained_deb_chooser_for_test(&self) -> bool {
+        self.deb_chooser_hold.borrow().is_some()
+    }
+
+    pub fn close_deb_chooser_for_test(&self) {
+        if let Some(dlg) = self.deb_chooser_hold.borrow_mut().take() {
+            dlg.hide();
+            dlg.destroy();
+        }
+    }
+
+    pub fn is_quick_search_visible_for_test(&self) -> bool {
+        self.quick_search.is_visible()
     }
 
     pub fn shutdown(&self) {
@@ -922,6 +950,10 @@ impl AppCenterController {
     }
 
     fn choose_and_install_local_deb(self: &Rc<Self>) {
+        if let Some(prev) = self.deb_chooser_hold.borrow_mut().take() {
+            prev.hide();
+            prev.destroy();
+        }
         let dialog = gtk4::FileChooserNative::new(
             Some("Select Debian Package (.deb) to Install"),
             Some(&self.window),
@@ -929,18 +961,34 @@ impl AppCenterController {
             Some("Install"),
             Some("Cancel"),
         );
+        dialog.set_modal(true);
+
         let filter = gtk4::FileFilter::new();
         filter.set_name(Some("Debian packages (*.deb)"));
         filter.add_pattern("*.deb");
+        filter.add_pattern("*.DEB");
+        filter.add_mime_type("application/vnd.debian.binary-package");
+        filter.add_mime_type("application/x-deb");
         dialog.add_filter(&filter);
+        dialog.set_filter(&filter);
 
+        let all_filter = gtk4::FileFilter::new();
+        all_filter.set_name(Some("All files"));
+        all_filter.add_pattern("*");
+        dialog.add_filter(&all_filter);
+
+        *self.deb_chooser_hold.borrow_mut() = Some(dialog.clone());
         let weak = Rc::downgrade(self);
         dialog.connect_response(move |dlg, resp| {
-            if resp == gtk4::ResponseType::Accept {
-                if let (Some(file), Some(ctrl)) = (dlg.file(), weak.upgrade()) {
-                    if let Some(path) = file.path() {
-                        ctrl.prompt_and_install_local_deb(path);
-                    }
+            let selected = if resp == gtk4::ResponseType::Accept {
+                dlg.file().and_then(|f| f.path())
+            } else {
+                None
+            };
+            if let Some(ctrl) = weak.upgrade() {
+                let _ = ctrl.deb_chooser_hold.borrow_mut().take();
+                if let Some(path) = selected {
+                    ctrl.prompt_and_install_local_deb(path);
                 }
             }
             dlg.destroy();
@@ -949,13 +997,19 @@ impl AppCenterController {
     }
 
     pub fn prompt_and_install_local_deb(self: &Rc<Self>, path: PathBuf) {
-        let path_str = path.to_string_lossy().into_owned();
-        if let Err(e) = validate_local_deb_path(&path_str) {
-            self.show_toast(&format!("Invalid .deb package: {e}"));
-            return;
-        }
+        let stage_dir = self.cache_dir.join("deb-stage");
+        let verified_path = match prepare_local_deb_for_helper(&path, &stage_dir, false) {
+            Ok(p) => p,
+            Err(e) => {
+                self.show_toast(&format!("Invalid .deb package: {e}"));
+                return;
+            }
+        };
+        let verified_str = verified_path.to_string_lossy().into_owned();
+        let display_str = path.to_string_lossy().into_owned();
         let fname = path
             .file_name()
+            .or_else(|| verified_path.file_name())
             .and_then(|s| s.to_str())
             .unwrap_or("package.deb")
             .to_string();
@@ -964,7 +1018,7 @@ impl AppCenterController {
             &self.window,
             &format!("Install Local Package '{fname}'"),
             &format!(
-                "Install local Debian archive via APT + PolicyKit?\n\nFile: {path_str}\nDependencies will be resolved automatically from active repositories."
+                "Install local Debian archive via APT + PolicyKit?\n\nFile: {display_str}\nDependencies will be resolved automatically from active repositories."
             ),
             "Install .deb",
             false,
@@ -973,7 +1027,7 @@ impl AppCenterController {
                     format!("Install {fname} (.deb)"),
                     BackendKind::Apt,
                     BackendMutation::InstallLocalDeb {
-                        deb_path: path_str.clone(),
+                        deb_path: verified_str.clone(),
                     },
                 );
                 ctrl.navigate_to(AppPage::Queue);
@@ -1290,43 +1344,72 @@ impl AppCenterController {
     }
 
     fn prompt_and_remove(self: &Rc<Self>, entry: UnifiedAppEntry, src: AppSourceOption) {
-        let mut rev_note = String::new();
-        if let Some(bk) = self.backends.iter().find(|b| b.kind() == src.backend) {
-            if let Ok(Some(det)) = bk.get_details(&src.package_id) {
-                if !det.reverse_dependencies.is_empty() {
-                    rev_note = format!(
-                        "\n\nInstalled packages depending on this: {}",
-                        det.reverse_dependencies.join(", ")
+        let backend_opt = self
+            .backends
+            .iter()
+            .find(|b| b.kind() == src.backend)
+            .cloned();
+        let pkg_id_lookup = src.package_id.clone();
+        let (tx, rx) = mpsc::channel::<Vec<String>>();
+        thread::spawn(move || {
+            let rev = backend_opt
+                .and_then(|bk| bk.get_details(&pkg_id_lookup).ok().flatten())
+                .map(|det| det.reverse_dependencies)
+                .unwrap_or_default();
+            let _ = tx.send(rev);
+        });
+
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(12), move || {
+            let Some(ctrl) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            match rx.try_recv() {
+                Ok(rev_deps) => {
+                    let rev_note = if rev_deps.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n\nInstalled packages depending on this: {}",
+                            rev_deps.join(", ")
+                        )
+                    };
+                    let body = format!(
+                        "Remove '{}' ({}) via {}?{}\n\nPersonal files in your home folder will remain untouched.",
+                        entry.name,
+                        src.package_id,
+                        src.backend.display_label(),
+                        rev_note
                     );
+                    let ctrl_confirm = ctrl.clone();
+                    let entry_name = entry.name.clone();
+                    let src_bk = src.backend;
+                    let src_pkg = src.package_id.clone();
+                    let src_user = src.user_scope;
+                    show_confirm_modal(
+                        &ctrl.window,
+                        &format!("Remove {}", entry.name),
+                        &body,
+                        "Remove",
+                        true,
+                        move || {
+                            let _ = ctrl_confirm.enqueue_mutation(
+                                format!("Remove {entry_name} ({})", src_bk.display_label()),
+                                src_bk,
+                                BackendMutation::Remove {
+                                    package_id: src_pkg.clone(),
+                                    user_scope: src_user,
+                                },
+                            );
+                            ctrl_confirm.navigate_to(AppPage::Queue);
+                        },
+                    );
+                    glib::ControlFlow::Break
                 }
+                Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
             }
-        }
-        let body = format!(
-            "Remove '{}' ({}) via {}?{}\n\nPersonal files in your home folder will remain untouched.",
-            entry.name,
-            src.package_id,
-            src.backend.display_label(),
-            rev_note
-        );
-        let ctrl = self.clone();
-        show_confirm_modal(
-            &self.window,
-            &format!("Remove {}", entry.name),
-            &body,
-            "Remove",
-            true,
-            move || {
-                let _ = ctrl.enqueue_mutation(
-                    format!("Remove {} ({})", entry.name, src.backend.display_label()),
-                    src.backend,
-                    BackendMutation::Remove {
-                        package_id: src.package_id.clone(),
-                        user_scope: src.user_scope,
-                    },
-                );
-                ctrl.navigate_to(AppPage::Queue);
-            },
-        );
+        });
     }
 
     fn enqueue_update_one(
@@ -1422,7 +1505,7 @@ impl AppCenterController {
         show_confirm_modal(
             &self.window,
             "Enable Mutara Official APT Repository",
-            "Add the GPG-signed Mutara APT Repository (https://muktiaji13.github.io/mutara-apt-repo stable main) to /etc/apt/sources.list.d/mutara.list and refresh package lists?",
+            "Add the GPG-signed Mutara APT Repository (https://apt.mutaras.my.id stable main) to /etc/apt/sources.list.d/mutara.list and refresh package lists?",
             "Enable APT Repo",
             false,
             move || {

@@ -19,7 +19,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub const MUTARA_APT_REPO_URL: &str = "https://muktiaji13.github.io/mutara-apt-repo";
+pub const MUTARA_APT_REPO_URL: &str = "https://apt.mutaras.my.id";
 
 #[derive(Debug, Clone)]
 pub struct OfficialMutaraAppSpec {
@@ -44,7 +44,7 @@ pub const OFFICIAL_MUTARA_APPS: &[OfficialMutaraAppSpec] = &[
         github_repo: "muktiaji13/mutara-system",
         binary_names: &["mutara-control-center", "mutara-tuner"],
         categories: &["Mutara Ecosystem", "System Tools", "Utilities"],
-        fallback_version: "0.3.3",
+        fallback_version: "0.5.0",
     },
     OfficialMutaraAppSpec {
         package_id: "mutara-app-center",
@@ -55,7 +55,7 @@ pub const OFFICIAL_MUTARA_APPS: &[OfficialMutaraAppSpec] = &[
         github_repo: "muktiaji13/mutara-app-center",
         binary_names: &["mutara-app-center"],
         categories: &["Mutara Ecosystem", "System Tools", "Utilities"],
-        fallback_version: "0.3.0",
+        fallback_version: "0.5.0",
     },
     OfficialMutaraAppSpec {
         package_id: "mutara-remote",
@@ -66,7 +66,7 @@ pub const OFFICIAL_MUTARA_APPS: &[OfficialMutaraAppSpec] = &[
         github_repo: "muktiaji13/mutara-remote",
         binary_names: &["mutara-remote-gtk", "mutara-remote", "mutara-remote-host"],
         categories: &["Mutara Ecosystem", "Internet", "System Tools"],
-        fallback_version: "0.3.0",
+        fallback_version: "0.5.0",
     },
     OfficialMutaraAppSpec {
         package_id: "mutara-files",
@@ -77,7 +77,18 @@ pub const OFFICIAL_MUTARA_APPS: &[OfficialMutaraAppSpec] = &[
         github_repo: "muktiaji13/mutara-files",
         binary_names: &["mutara-files"],
         categories: &["Mutara Ecosystem", "File Management", "Utilities"],
-        fallback_version: "0.3.0",
+        fallback_version: "0.5.0",
+    },
+    OfficialMutaraAppSpec {
+        package_id: "mutara-pterodactyl",
+        app_id: "org.mutara.Pterodactyl",
+        display_name: "Mutara Pterodactyl",
+        summary: "Local Pterodactyl Panel and Wings daemon controller with native GTK4 UI",
+        description: "One-click desktop controller to start, stop, monitor, and manage local Pterodactyl Panel services and optional Wings game server daemon.",
+        github_repo: "muktiaji13/mutara-os",
+        binary_names: &["mutara-pterodactyl"],
+        categories: &["Mutara Ecosystem", "System Tools", "Development"],
+        fallback_version: "0.5.0",
     },
     OfficialMutaraAppSpec {
         package_id: "rust-gravity",
@@ -455,7 +466,12 @@ impl MutaraReleaseBackend {
 
         let home = env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
         let user_prefix = PathBuf::from(&home).join(".local");
-        let install_res = install_extracted_bundle_to_prefix(&extract_dir, &user_prefix, spec);
+        let install_res = install_extracted_bundle_to_prefix_versioned(
+            &extract_dir,
+            &user_prefix,
+            spec,
+            &entry.version,
+        );
         let _ = fs::remove_dir_all(&staging_dir);
         let logs = install_res?;
 
@@ -499,6 +515,12 @@ impl MutaraReleaseBackend {
         if app_lib.is_dir() {
             let _ = fs::remove_dir_all(&app_lib);
             removed.push(app_lib.display().to_string());
+        }
+        if removed.is_empty() {
+            return Err(AppCenterError::Io(format!(
+                "No user-local (~/.local) files found for {}; system /usr/bin installations are managed via APT.",
+                spec.display_name
+            )));
         }
         Ok(MutationOutcome {
             summary: format!("Removed user-local installation of {}.", spec.display_name),
@@ -642,63 +664,66 @@ fn which_in_path(bin: &str) -> Option<PathBuf> {
     None
 }
 
+pub fn detect_installed_mutara_binary_in_home(
+    spec: &OfficialMutaraAppSpec,
+    home_dir: &Path,
+) -> Option<(String, bool)> {
+    // Strictly inspect ~/.local/bin user-scope tarball installations only so system /usr/bin
+    // APT packages are never double-reported or fake-removed by MutaraReleaseBackend.
+    let local_bin = home_dir.join(".local/bin");
+    let has_user_bin = spec
+        .binary_names
+        .iter()
+        .any(|b| local_bin.join(b).is_file());
+    if !has_user_bin {
+        return None;
+    }
+
+    let version_file = home_dir
+        .join(".local/share")
+        .join(spec.package_id)
+        .join("VERSION");
+    if let Ok(raw) = fs::read_to_string(&version_file) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some((trimmed.to_string(), true));
+        }
+    }
+    Some((spec.fallback_version.to_string(), true))
+}
+
+pub fn install_extracted_bundle_to_prefix_versioned(
+    extract_root: &Path,
+    prefix: &Path,
+    spec: &OfficialMutaraAppSpec,
+    version: &str,
+) -> Result<Vec<String>, AppCenterError> {
+    let mut logs = install_extracted_bundle_to_prefix(extract_root, prefix, spec)?;
+    let ver_clean = version.trim().trim_start_matches('v');
+    if !ver_clean.is_empty() {
+        let app_share = prefix.join("share").join(spec.package_id);
+        fs::create_dir_all(&app_share).map_err(|e| {
+            AppCenterError::Io(format!("Cannot create {}: {e}", app_share.display()))
+        })?;
+        let ver_path = app_share.join("VERSION");
+        let tmp_path = app_share.join(format!("VERSION.tmp.{}", std::process::id()));
+        fs::write(&tmp_path, format!("{ver_clean}\n").as_bytes())
+            .map_err(|e| AppCenterError::Io(format!("Cannot write VERSION stamp: {e}")))?;
+        let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o644));
+        fs::rename(&tmp_path, &ver_path)
+            .map_err(|e| AppCenterError::Io(format!("Cannot commit VERSION stamp: {e}")))?;
+        logs.push(ver_path.display().to_string());
+    }
+    Ok(logs)
+}
+
 pub fn detect_installed_mutara_binary(spec: &OfficialMutaraAppSpec) -> Option<(String, bool)> {
-    // 1. Fast package manager lookup (never executes GUI binaries like WebKit/Tauri apps!)
-    if Path::new("/usr/bin/dpkg-query").is_file() {
-        if let Ok(out) = Command::new("/usr/bin/dpkg-query")
-            .args(["-W", "-f=${Status}\t${Version}", spec.package_id])
-            .stdin(Stdio::null())
-            .output()
-        {
-            if out.status.success() {
-                let txt = String::from_utf8_lossy(&out.stdout);
-                if let Some((status, version)) = txt.trim().split_once('\t') {
-                    if status.contains("install ok installed") && !version.trim().is_empty() {
-                        return Some((version.trim().to_string(), false));
-                    }
-                }
-            }
-        }
+    let home = env::var("HOME").ok()?;
+    let trimmed = home.trim();
+    if trimmed.is_empty() {
+        return None;
     }
-
-    // 2. Fall back to direct ELF presence check + user-local VERSION stamp if installed via tarball
-    let mut search_candidates: Vec<(PathBuf, bool)> = Vec::new();
-    let user_version_file = env::var("HOME").ok().map(|home| {
-        let home_path = PathBuf::from(home);
-        let local_bin = home_path.join(".local/bin");
-        for b in spec.binary_names {
-            search_candidates.push((local_bin.join(b), true));
-        }
-        home_path
-            .join(".local/share")
-            .join(spec.package_id)
-            .join("VERSION")
-    });
-    for b in spec.binary_names {
-        search_candidates.push((PathBuf::from("/usr/bin").join(b), false));
-        if let Some(p) = which_in_path(b) {
-            let is_user = !p.starts_with("/usr");
-            search_candidates.push((p, is_user));
-        }
-    }
-
-    for (path, is_user) in search_candidates {
-        if !path.is_file() {
-            continue;
-        }
-        if is_user {
-            if let Some(vf) = user_version_file.as_ref() {
-                if let Ok(raw) = fs::read_to_string(vf) {
-                    let trimmed = raw.trim();
-                    if !trimmed.is_empty() {
-                        return Some((trimmed.to_string(), true));
-                    }
-                }
-            }
-        }
-        return Some((spec.fallback_version.to_string(), is_user));
-    }
-    None
+    detect_installed_mutara_binary_in_home(spec, Path::new(trimmed))
 }
 
 fn parse_semver_tuple(v: &str) -> Option<(u32, u32, u32)> {

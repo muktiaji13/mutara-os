@@ -19,8 +19,9 @@ struct QueueRowWidgets {
     message_lbl: gtk4::Label,
     error_lbl: gtk4::Label,
     log_expander: gtk4::Expander,
-    log_lbl: gtk4::Label,
+    log_buffer: gtk4::TextBuffer,
     last_log_count: usize,
+    last_first_line: Option<String>,
     is_active_indeterminate: bool,
 }
 
@@ -147,14 +148,28 @@ impl QueueView {
         card.append(&error_lbl);
 
         let log_expander = gtk4::Expander::new(Some("Transaction Output Log"));
-        let log_lbl = gtk4::Label::new(None);
-        log_lbl.set_xalign(0.0);
-        log_lbl.set_width_chars(1);
-        log_lbl.set_wrap(true);
-        log_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-        log_lbl.set_selectable(true);
-        log_lbl.add_css_class("mc-muted");
-        log_expander.set_child(Some(&log_lbl));
+        let log_buffer = gtk4::TextBuffer::new(None);
+        let log_view = gtk4::TextView::with_buffer(&log_buffer);
+        log_view.set_editable(false);
+        log_view.set_cursor_visible(false);
+        log_view.set_monospace(true);
+        log_view.set_wrap_mode(gtk4::WrapMode::WordChar);
+        log_view.set_left_margin(6);
+        log_view.set_right_margin(6);
+        log_view.set_top_margin(4);
+        log_view.set_bottom_margin(4);
+        log_view.add_css_class("mc-log-view");
+
+        let log_scroll = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Never)
+            .vscrollbar_policy(gtk4::PolicyType::Automatic)
+            .min_content_height(96)
+            .max_content_height(190)
+            .hexpand(true)
+            .child(&log_view)
+            .build();
+        log_scroll.add_css_class("mc-log-scroller");
+        log_expander.set_child(Some(&log_scroll));
         log_expander.set_visible(false);
         card.append(&log_expander);
 
@@ -166,8 +181,9 @@ impl QueueView {
             message_lbl,
             error_lbl,
             log_expander,
-            log_lbl,
+            log_buffer,
             last_log_count: 0,
+            last_first_line: None,
             is_active_indeterminate: false,
         }
     }
@@ -286,12 +302,31 @@ impl QueueView {
 
             if snap.log_lines.is_empty() {
                 row.log_expander.set_visible(false);
+                if row.last_log_count > 0 {
+                    row.log_buffer.set_text("");
+                }
                 row.last_log_count = 0;
+                row.last_first_line = None;
             } else {
                 row.log_expander.set_visible(true);
-                if row.last_log_count != snap.log_lines.len() || snap.status.is_terminal() {
-                    row.log_lbl.set_text(&snap.log_lines.join("\n"));
+                let cur_first = snap.log_lines.first().cloned();
+                let ring_rotated = row.last_first_line != cur_first && row.last_log_count > 0;
+                if ring_rotated || snap.log_lines.len() < row.last_log_count {
+                    row.log_buffer.set_text(&snap.log_lines.join("\n"));
                     row.last_log_count = snap.log_lines.len();
+                    row.last_first_line = cur_first;
+                } else if snap.log_lines.len() > row.last_log_count {
+                    let mut end_iter = row.log_buffer.end_iter();
+                    let mut chunk = String::new();
+                    if row.last_log_count > 0 {
+                        chunk.push('\n');
+                    }
+                    chunk.push_str(&snap.log_lines[row.last_log_count..].join("\n"));
+                    row.log_buffer.insert(&mut end_iter, &chunk);
+                    row.last_log_count = snap.log_lines.len();
+                    if row.last_first_line.is_none() {
+                        row.last_first_line = cur_first;
+                    }
                 }
             }
         }

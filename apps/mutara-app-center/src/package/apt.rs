@@ -411,8 +411,8 @@ fn is_apt_helper_compressed_list(filename: &str) -> bool {
         || filename.ends_with("_Packages.bz2")
 }
 
-fn derive_apt_repo_label(filename: &str) -> String {
-    if filename.contains("mutara-apt-repo") {
+pub fn derive_apt_repo_label(filename: &str) -> String {
+    if filename.contains("apt.mutaras.my.id") || filename.contains("mutara-apt-repo") {
         return MUTARA_APT_SOURCE_NAME.to_string();
     }
     let stem = filename
@@ -517,15 +517,22 @@ impl PackageBackend for AptBackend {
         let mut configured_sources: Vec<String> = sources_set.into_iter().collect();
         configured_sources.sort();
         if avail
-            && self
-                .sysroot
-                .join("etc/apt/sources.list.d/mutara.list")
-                .is_file()
             && !configured_sources
                 .iter()
                 .any(|s| s == MUTARA_APT_SOURCE_NAME)
         {
-            configured_sources.push(MUTARA_APT_SOURCE_NAME.to_string());
+            let list_file = self.sysroot.join("etc/apt/sources.list.d/mutara.list");
+            let has_valid_entry = fs::read_to_string(&list_file).ok().is_some_and(|raw| {
+                raw.lines().any(|ln| {
+                    let t = ln.trim();
+                    !t.starts_with('#')
+                        && t.starts_with("deb ")
+                        && (t.contains("apt.mutaras.my.id") || t.contains("mutara-apt-repo"))
+                })
+            });
+            if has_valid_entry {
+                configured_sources.push(MUTARA_APT_SOURCE_NAME.to_string());
+            }
         }
         BackendStatus {
             backend: BackendKind::Apt,
@@ -831,6 +838,19 @@ impl PackageBackend for AptBackend {
             ));
         }
 
+        let staged_cleanup: Option<PathBuf> = match &op {
+            BackendMutation::InstallLocalDeb { deb_path } => {
+                let p = PathBuf::from(deb_path);
+                let stage_dir = self.cache_store.cache_dir().join("deb-stage");
+                if p.starts_with(&stage_dir) {
+                    Some(p)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+
         let sub = match op {
             BackendMutation::RefreshMetadata => HelperSubcommand::AptRefresh,
             BackendMutation::Install { package_id, .. } => {
@@ -912,6 +932,9 @@ impl PackageBackend for AptBackend {
                 }
             })?;
 
+        if let Some(staged_file) = staged_cleanup {
+            let _ = fs::remove_file(staged_file);
+        }
         let _ = self.cache_store.remove_entry(APT_CACHE_FILENAME);
         classify_helper_exit("APT", out, logs)
     }

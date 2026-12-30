@@ -285,3 +285,159 @@ pub fn sanitize_display_text(raw: &str) -> String {
     }
     out
 }
+
+pub fn is_user_fuse_deb_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    if s.starts_with("/run/user/") || s.contains("/gvfs/") {
+        return true;
+    }
+    if let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") {
+        let rt_trim = rt.trim().trim_end_matches('/');
+        if !rt_trim.is_empty() && s.starts_with(rt_trim) && s[rt_trim.len()..].starts_with("/doc/")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn sanitize_deb_filename(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(128));
+    for ch in raw.chars().take(120) {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '+' | '-') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    while out.starts_with('.') || out.starts_with('-') {
+        out.remove(0);
+    }
+    if out.is_empty() {
+        out.push_str("package.deb");
+    } else if !out.to_ascii_lowercase().ends_with(".deb") {
+        out.push_str(".deb");
+    }
+    out
+}
+
+pub fn prepare_local_deb_for_helper(
+    input: &Path,
+    staging_root: &Path,
+    force_stage: bool,
+) -> Result<PathBuf, AppCenterError> {
+    use std::io::{self, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let ext_ok = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("deb"));
+    if !ext_ok {
+        return Err(AppCenterError::UnsafePath(
+            "local installer file must have a .deb extension".to_string(),
+        ));
+    }
+
+    let resolved = fs::canonicalize(input).unwrap_or_else(|_| {
+        if input.is_absolute() {
+            input.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("/"))
+                .join(input)
+        }
+    });
+
+    let src_meta = fs::metadata(&resolved).map_err(|e| {
+        AppCenterError::UnsafePath(format!(
+            "cannot read {}: {e}",
+            sanitize_display_text(&input.to_string_lossy())
+        ))
+    })?;
+    if !src_meta.is_file() {
+        return Err(AppCenterError::UnsafePath(
+            "local .deb path does not point to a regular file".to_string(),
+        ));
+    }
+    if src_meta.len() < 32 {
+        return Err(AppCenterError::UnsafePath(
+            "local .deb file is truncated or empty".to_string(),
+        ));
+    }
+
+    let mut src_file = File::open(&resolved)
+        .map_err(|e| AppCenterError::UnsafePath(format!("cannot open local .deb: {e}")))?;
+    let mut magic = [0u8; 8];
+    src_file
+        .read_exact(&mut magic)
+        .map_err(|e| AppCenterError::UnsafePath(format!("failed reading .deb header: {e}")))?;
+    if &magic != b"!<arch>\n" {
+        return Err(AppCenterError::UnsafePath(
+            "file does not have a valid Debian archive signature".to_string(),
+        ));
+    }
+
+    let resolved_str = resolved.to_string_lossy().into_owned();
+    let must_stage = force_stage
+        || is_user_fuse_deb_path(input)
+        || is_user_fuse_deb_path(&resolved)
+        || validate_local_deb_path(&resolved_str).is_err();
+
+    if !must_stage {
+        return validate_local_deb_path(&resolved_str);
+    }
+
+    if let Ok(st_meta) = fs::symlink_metadata(staging_root) {
+        if st_meta.file_type().is_symlink() {
+            return Err(AppCenterError::UnsafePath(
+                "refusing symlinked .deb staging directory".to_string(),
+            ));
+        }
+    }
+    fs::create_dir_all(staging_root).map_err(|e| {
+        AppCenterError::Io(format!(
+            "failed creating .deb staging directory {}: {e}",
+            staging_root.display()
+        ))
+    })?;
+    let _ = fs::set_permissions(staging_root, fs::Permissions::from_mode(0o755));
+
+    let raw_fname = input
+        .file_name()
+        .or_else(|| resolved.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("package.deb");
+    let clean_fname = sanitize_deb_filename(raw_fname);
+    let dst_path = staging_root.join(&clean_fname);
+    if let Ok(dm) = fs::symlink_metadata(&dst_path) {
+        if dm.file_type().is_symlink() {
+            let _ = fs::remove_file(&dst_path);
+        }
+    }
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tmp_path = staging_root.join(format!(".stage-{}-{nanos}.tmp", std::process::id()));
+    let mut dst_file = File::create(&tmp_path)
+        .map_err(|e| AppCenterError::Io(format!("failed creating staged .deb file: {e}")))?;
+    dst_file
+        .write_all(&magic)
+        .and_then(|()| io::copy(&mut src_file, &mut dst_file).map(|_| ()))
+        .and_then(|()| dst_file.sync_all())
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
+            AppCenterError::Io(format!("failed copying .deb into staging area: {e}"))
+        })?;
+    drop(dst_file);
+    let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o644));
+    fs::rename(&tmp_path, &dst_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        AppCenterError::Io(format!("failed finalizing staged .deb file: {e}"))
+    })?;
+
+    validate_local_deb_path(&dst_path.to_string_lossy())
+}

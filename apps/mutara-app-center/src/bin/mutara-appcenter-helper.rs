@@ -164,7 +164,7 @@ fn main() -> ExitCode {
             )
         }),
         HelperSubcommand::AptConfigureMutaraRepo => ensure_debian_host().and_then(|()| {
-            let repo_url = "https://muktiaji13.github.io/mutara-apt-repo";
+            let repo_url = mutara_app_center::package::mutara::MUTARA_APT_REPO_URL;
             let keyring_path = "/usr/share/keyrings/mutara-archive-keyring.gpg";
             let list_path = "/etc/apt/sources.list.d/mutara.list";
             let _ = std::fs::create_dir_all("/usr/share/keyrings");

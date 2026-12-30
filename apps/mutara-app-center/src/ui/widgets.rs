@@ -9,6 +9,38 @@ use gtk4::prelude::*;
 use std::path::Path;
 use std::rc::Rc;
 
+fn icon_lookup_candidates(name: &str) -> [&str; 3] {
+    match name {
+        "org.mutara.AppCenter" | "mutara-app-center" => [
+            "org.mutara.AppCenter",
+            "mutara-app-center",
+            "system-software-install",
+        ],
+        "org.mutara.ControlCenter" | "mutara-control-center" => [
+            "org.mutara.ControlCenter",
+            "mutara-control-center",
+            "preferences-system",
+        ],
+        "org.mutara.Remote" | "mutara-remote" => [
+            "org.mutara.Remote",
+            "mutara-remote",
+            "preferences-desktop-remote-desktop",
+        ],
+        "org.mutara.FileManager" | "mutara-files" => [
+            "org.mutara.FileManager",
+            "mutara-files",
+            "system-file-manager",
+        ],
+        "org.mutara.Pterodactyl" | "mutara-pterodactyl" => [
+            "org.mutara.Pterodactyl",
+            "mutara-pterodactyl",
+            "utilities-terminal",
+        ],
+        "org.kde.dolphin" => ["org.kde.dolphin", "system-file-manager", "folder"],
+        other => [other, "", ""],
+    }
+}
+
 pub fn build_app_icon(
     icon_path: Option<&str>,
     icon_name: Option<&str>,
@@ -28,14 +60,25 @@ pub fn build_app_icon(
     }
     if let (Some(disp), Some(name)) = (gtk4::gdk::Display::default(), icon_name) {
         let theme = gtk4::IconTheme::for_display(&disp);
-        if theme.has_icon(name) {
-            let img = gtk4::Image::from_icon_name(name);
-            img.set_pixel_size(pixel_size);
-            img.set_hexpand(false);
-            img.set_halign(gtk4::Align::Start);
-            img.set_valign(gtk4::Align::Center);
-            return img.upcast();
+        for cand in icon_lookup_candidates(name) {
+            if !cand.is_empty() && theme.has_icon(cand) {
+                let img = gtk4::Image::from_icon_name(cand);
+                img.set_pixel_size(pixel_size);
+                img.set_hexpand(false);
+                img.set_halign(gtk4::Align::Start);
+                img.set_valign(gtk4::Align::Center);
+                return img.upcast();
+            }
         }
+    }
+    if matches!(
+        icon_name,
+        Some("org.mutara.AppCenter" | "mutara-app-center")
+    ) {
+        let logo = VectorIcon::BrandLogo.widget(pixel_size, (0.945, 0.961, 0.976, 1.0));
+        logo.set_halign(gtk4::Align::Start);
+        logo.set_valign(gtk4::Align::Center);
+        return logo.upcast();
     }
 
     let tile = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -268,8 +311,17 @@ pub fn show_confirm_modal(
     body_lbl.set_xalign(0.0);
     body_lbl.set_wrap(true);
     body_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    body_lbl.set_selectable(true);
     body_lbl.add_css_class("mc-muted");
-    root.append(&body_lbl);
+
+    let body_scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .propagate_natural_height(true)
+        .max_content_height(340)
+        .child(&body_lbl)
+        .build();
+    root.append(&body_scroll);
 
     let btn_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     btn_row.set_halign(gtk4::Align::End);
