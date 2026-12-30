@@ -176,7 +176,7 @@ Depends: libc6 (>= 2.34), libgtk-3-0, libx11-6, libxi6, libxcomposite1, libxrend
 Recommends: ffmpegthumbs, zsh-autosuggestions, zsh-syntax-highlighting
 Replaces: mutara-control-center (<< 0.5.0)
 Conflicts: xdg-desktop-portal-gnome
-Maintainer: Mukti <theyogapratama87@gmail.com>
+Maintainer: Mukti <mutara-os@users.noreply.github.com>
 Homepage: https://github.com/muktiaji13/mutara-os
 Description: MutaraOS Slate and Frosted Glass desktop environment, OSD, and TinyDroid X11 bridge
  Provides the centralized MutaraOS v${VERSION} Slate and Frosted Glass themes,
@@ -229,10 +229,10 @@ dpkg-deb --build --root-owner-group "${STAGE}" "${DESKTOP_DEB}"
 chmod 0644 "${DESKTOP_DEB}"
 
 if (( BUILD_ALL_APPS == 1 )); then
-  log_info "[5/5] Building v${VERSION} ecosystem .deb packages (thermal-safe CARGO_BUILD_JOBS=1)..."
+  log_info "[5/5] Building v${VERSION} ecosystem .deb packages (thermal-safe nice -n 10)..."
   CARGO_HOME_DIR="${CARGO_HOME:-${HOME}/.cargo}"
   RUSTUP_HOME_DIR="${RUSTUP_HOME:-${HOME}/.rustup}"
-  export CARGO_BUILD_JOBS=1
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
   build_rust_remap_flags() {
     local app_root="$1"
@@ -360,7 +360,7 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${MP_KB}
 Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.6), policykit-1, curl, systemd
-Maintainer: Mukti <theyogapratama87@gmail.com>
+Maintainer: Mukti <mutara-os@users.noreply.github.com>
 Homepage: https://github.com/muktiaji13/mutara-os
 Description: Mutara Pterodactyl native GTK4 Panel and Wings controller
  On-demand local Pterodactyl Web Panel and Wings/Docker lifecycle controller
