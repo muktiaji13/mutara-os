@@ -84,17 +84,37 @@ def build_dolphin_app_svg(accent_primary: str, accent_hover: str, accent_cyan: s
 """
 
 
+def build_terminal_app_svg(accent_primary: str, accent_hover: str, accent_cyan: str, bg_elevated: str) -> str:
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="{bg_elevated}" stroke="{accent_hover}" stroke-width="1.5" stroke-opacity="0.48"/>
+  <rect x="10" y="12" width="44" height="40" rx="9" fill="#0B0F19" stroke="#334155" stroke-width="1.2"/>
+  <circle cx="17" cy="18" r="2" fill="{accent_hover}"/>
+  <circle cx="23.5" cy="18" r="2" fill="{accent_cyan}"/>
+  <path d="M18 28L26 34L18 40" fill="none" stroke="{accent_cyan}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 40H42" stroke="#F8FAFC" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
+"""
+
+
 def build_folder_svg(bg_elevated: str, bg_hover: str, border_ctrl: str, accent: str, glyph_d: str = "") -> str:
+    _ = (bg_elevated, bg_hover, border_ctrl)
+    is_cyan = accent.upper() == "#06B6D4"
+    back_fill = "#0369A1" if is_cyan else "#1D4ED8"
+    back_stroke = "#0284C7" if is_cyan else "#2563EB"
+    front_fill = "#0284C7" if is_cyan else "#2563EB"
+    front_lip = "#38BDF8" if is_cyan else "#60A5FA"
+    front_stroke = "#38BDF8" if is_cyan else "#3B82F6"
     glyph = ""
     if glyph_d:
         glyph = (
-            f'<path d="{glyph_d}" fill="none" stroke="#E2E8F0" stroke-width="2" '
-            'stroke-linecap="round" stroke-linejoin="round"/>'
+            f'<path d="{glyph_d}" fill="none" stroke="#F8FAFC" stroke-width="2.1" '
+            'stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.95"/>'
         )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <path d="M8 15C8 12.79 9.79 11 12 11H25.5L30.5 16H52C54.21 16 56 17.79 56 20V49C56 51.21 54.21 53 52 53H12C9.79 53 8 51.21 8 49V15Z" fill="{bg_hover}" stroke="#475569" stroke-width="1.5"/>
-  <path d="M10 19.5H54" stroke="{accent}" stroke-width="3" stroke-linecap="round"/>
-  <rect x="8" y="21" width="48" height="32" rx="5" fill="#243247" stroke="#475569" stroke-width="1.5"/>
+  <path d="M8 15C8 12.79 9.79 11 12 11H25.5L30.5 16H52C54.21 16 56 17.79 56 20V49C56 51.21 54.21 53 52 53H12C9.79 53 8 51.21 8 49V15Z" fill="{back_fill}" stroke="{back_stroke}" stroke-width="1.2"/>
+  <rect x="12" y="18" width="40" height="8" rx="2.5" fill="#E2E8F0" fill-opacity="0.90"/>
+  <rect x="8" y="22" width="48" height="31" rx="5.5" fill="{front_fill}" stroke="{front_stroke}" stroke-width="1.2"/>
+  <path d="M11 23.5H53" stroke="{front_lip}" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.82"/>
   {glyph}
 </svg>
 """
@@ -302,6 +322,10 @@ def materialize_source_svgs() -> None:
     )
     (ICONS_SRC / "org.kde.dolphin.svg").write_text(
         build_dolphin_app_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
+        encoding="utf-8",
+    )
+    (ICONS_SRC / "kitty.svg").write_text(
+        build_terminal_app_svg(blue_deep, blue, cyan, c["bg"]["elevated"]),
         encoding="utf-8",
     )
 

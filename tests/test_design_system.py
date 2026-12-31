@@ -108,6 +108,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-logo.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/mutara-launchpad.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.kde.dolphin.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/kitty.svg",
+                "usr/share/icons/Mutara-Icons/scalable/apps/utilities-terminal.svg",
+                "usr/share/icons/Mutara-Icons/16x16/places/user-home.svg",
+                "usr/share/icons/Mutara-Icons/22x22/places/folder-documents.svg",
+                "usr/share/icons/Mutara-Icons/16x16/devices/drive-harddisk.svg",
+                "usr/share/icons/Mutara-Icons/22x22/devices/drive-harddisk.svg",
+                "etc/skel/.config/fastfetch/config.jsonc",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.AppCenter.svg",
                 "usr/share/icons/Mutara-Icons/scalable/apps/org.mutara.FileManager.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/user-home-symbolic.svg",
@@ -124,6 +131,9 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/icons/Mutara-Icons/scalable/devices/drive-harddisk-root-symbolic.svg",
                 "usr/share/icons/Mutara-Icons/scalable/devices/drive-removable-media-symbolic.svg",
                 "usr/share/mutara/branding/mutara-fastfetch.png",
+                "usr/share/mutara/branding/mutara-fastfetch-kitty021.png",
+                "usr/share/icons/Mutara-Icons/16x16/places/inode-directory.svg",
+                "usr/share/icons/Mutara-Icons/16x16/places/folder-network.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/inode-directory.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/user-home.svg",
@@ -284,11 +294,13 @@ class MutaraDesignSystemTests(unittest.TestCase):
             ):
                 self.assertIn(fc4_rule, gtk4_css_txt)
 
-            # v0.5.0: Dolphin app icon is a dedicated squircle badge (distinct from dark folder.svg)
+            # v0.5.0: Dolphin app icon is a dedicated squircle badge, and folder.svg uses vibrant Slate-Blue (#2563EB / #1D4ED8)
             dolphin_app_svg = (out_dir / "usr/share/icons/Mutara-Icons/scalable/apps/org.kde.dolphin.svg").read_text(encoding="utf-8")
             folder_place_svg = (out_dir / "usr/share/icons/Mutara-Icons/scalable/places/folder.svg").read_text(encoding="utf-8")
             self.assertNotEqual(dolphin_app_svg, folder_place_svg)
             self.assertIn('rx="14"', dolphin_app_svg)
+            self.assertIn("#2563EB", folder_place_svg)
+            self.assertNotIn('fill="#243247"', folder_place_svg)
 
             # v0.4.0+: GTK3 menu checkmarks/radios/disabled headers & Dolphin Qt5 Slate QSS
             for gtk3_menu_rule in (
@@ -455,12 +467,15 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "cursor_beam_thickness 1.8",
                 "url_style curly",
                 "tab_bar_edge top",
+                "tab_bar_min_tabs 1",
                 "tab_bar_style powerline",
                 "tab_powerline_style slanted",
                 "dynamic_background_opacity yes",
                 "include mutara-glass-active.conf",
             ):
                 self.assertIn(k_needle, kitty_conf)
+            ff_cfg = (out_dir / "etc/skel/.config/fastfetch/config.jsonc").read_text(encoding="utf-8")
+            self.assertIn('"keyColor": "cyan"', ff_cfg)
             kitty_glass = (out_dir / "etc/skel/.config/kitty/mutara-glass-active.conf").read_text(encoding="utf-8")
             self.assertEqual(kitty_glass.strip().splitlines()[-1], "background_opacity 1.0")
 

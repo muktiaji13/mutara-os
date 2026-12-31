@@ -942,4 +942,14 @@ assert_contains "${DCONF_DARK}" "gtk-theme='Mutara-Dark'"
 assert_file "${XSETTINGS_XML}"
 assert_contains "${XSETTINGS_XML}" '<property name="ApplicationPreferDarkTheme" type="bool" value="true"/>'
 
+SKEL_ZSHRC="${OVERLAY}/etc/skel/.zshrc"
+APPLY_LIVE="${REPO_ROOT}/scripts/apply-live-v050.sh"
+assert_file "${SKEL_ZSHRC}"
+assert_contains "${SKEL_ZSHRC}" "--logo-type kitty-direct"
+assert_contains "${SKEL_ZSHRC}" "╰─"
+assert_contains "${APPLY_LIVE}" ".local/bin/dolphin"
+assert_contains "${APPLY_LIVE}" "org.kde.dolphin.desktop"
+assert_contains "${APPLY_LIVE}" "icon-cache.kcache"
+assert_contains "${APPLY_LIVE}" ".config/fastfetch/config.jsonc"
+
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."

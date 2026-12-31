@@ -83,10 +83,10 @@ resolve_qt5ct_qss_file() {
   [[ "${want_glass}" == "true" ]] && fname="mutara-glass-dark.qss"
   if [[ -n "${MUTARA_QT5CT_QSS_DIR:-}" && -f "${MUTARA_QT5CT_QSS_DIR}/${fname}" ]]; then
     printf '%s/%s' "${MUTARA_QT5CT_QSS_DIR}" "${fname}"
-  elif [[ -f "/usr/share/qt5ct/qss/${fname}" ]]; then
-    printf '/usr/share/qt5ct/qss/%s' "${fname}"
   elif [[ -f "${HOME}/.config/qt5ct/qss/${fname}" ]]; then
     printf '%s/.config/qt5ct/qss/%s' "${HOME}" "${fname}"
+  elif [[ -f "/usr/share/qt5ct/qss/${fname}" ]]; then
+    printf '/usr/share/qt5ct/qss/%s' "${fname}"
   fi
 }
 

@@ -38,12 +38,14 @@ apt-get install "${APT_OPTS[@]}" --no-install-recommends \
   zsh-autosuggestions zsh-syntax-highlighting ffmpegthumbs kitty picom x11-utils mesa-utils
 
 echo "=== [2/5] Installing MutaraOS v0.5.0 .deb packages ==="
-if [[ ! -f "${DEBS_DIR}/mutara-desktop_0.5.0_amd64.deb" ]]; then
-  su - "${SUDO_USER:-mukti}" -c "bash '${SCRIPT_DIR}/build-mutara-desktop-deb.sh' --all-apps"
+DESKTOP_DEB_PATH="$(ls -1 "${DEBS_DIR}"/mutara-desktop_0.5.0*_amd64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
+if [[ -z "${DESKTOP_DEB_PATH}" ]]; then
+  su - "${SUDO_USER:-mukti}" -c "bash '${SCRIPT_DIR}/build-mutara-desktop-deb.sh' --version 0.5.0-2"
+  DESKTOP_DEB_PATH="${DEBS_DIR}/mutara-desktop_0.5.0-2_amd64.deb"
 fi
 
 INSTALL_DEBS=(
-  "${DEBS_DIR}/mutara-desktop_0.5.0_amd64.deb"
+  "${DESKTOP_DEB_PATH}"
   "${DEBS_DIR}/mutara-control-center_0.5.0_amd64.deb"
   "${DEBS_DIR}/mutara-app-center_0.5.0_amd64.deb"
 )
@@ -87,8 +89,22 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
   USER_UID="$(id -u "${TARGET_USER}")"
   USER_GID="$(id -g "${TARGET_USER}")"
 
-  rm -f "${USER_HOME}/.local/bin/mutara-osd" "${USER_HOME}/.local/bin/mutara-profile"
-  rm -rf "${USER_HOME}/.local/share/mutara/design-system"
+  rm -f \
+    "${USER_HOME}/.local/bin/dolphin" \
+    "${USER_HOME}/.local/bin/mutara-osd" \
+    "${USER_HOME}/.local/bin/mutara-profile" \
+    "${USER_HOME}/.local/bin/mutara-control-center" \
+    "${USER_HOME}/.local/bin/mutara-app-center" \
+    "${USER_HOME}/.local/bin/mutara-tuner" \
+    "${USER_HOME}/.local/share/applications/org.kde.dolphin.desktop"
+  rm -rf \
+    "${USER_HOME}/.local/share/mutara/design-system" \
+    "${USER_HOME}/.local/share/mutara/branding" \
+    "${USER_HOME}/.local/share/icons/Mutara-Icons" \
+    "${USER_HOME}/.config/qt5ct/colors" \
+    "${USER_HOME}/.config/qt5ct/qss" \
+    "${USER_HOME}/.cache/icon-cache.kcache" \
+    "${USER_HOME}/.cache/ksycoca5"*
 
   for cfg_rel in \
     .config/dolphinrc \
@@ -96,6 +112,7 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
     .config/mimeapps.list \
     .config/qt5ct/qt5ct.conf \
     .config/kitty/kitty.conf \
+    .config/fastfetch/config.jsonc \
     .config/gtk-3.0/gtk.css \
     .config/gtk-4.0/gtk.css \
     .config/xfce4/helpers.rc \
@@ -111,7 +128,8 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
   fi
   install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 /etc/skel/.zshrc "${USER_HOME}/.zshrc"
 
-  echo "=== [5/5] Reloading xdg-desktop-portal, mutara-osd, and live UI session on :0 ==="
+  echo "=== [5/5] Reloading xdg-desktop-portal, mutara-osd, kitty, and live UI session on :0 ==="
+  pkill -USR1 -u "${USER_UID}" -x kitty 2>/dev/null || true
   BUS_SOCK="/run/user/${USER_UID}/bus"
   if [[ -S "${BUS_SOCK}" ]]; then
     su - "${TARGET_USER}" -c "XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} systemctl --user stop xdg-desktop-portal-gnome.service 2>/dev/null || true"

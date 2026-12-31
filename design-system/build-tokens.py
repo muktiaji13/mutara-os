@@ -1370,13 +1370,36 @@ show_app_icon=true
 def compile_icons(icons_dir: Path) -> None:
     for sub in ("apps", "places", "mimetypes", "devices", "actions", "status"):
         (icons_dir / "scalable" / sub).mkdir(parents=True, exist_ok=True)
+    for sz in ("16x16", "22x22"):
+        for sub in ("places", "devices"):
+            (icons_dir / sz / sub).mkdir(parents=True, exist_ok=True)
 
     (icons_dir / "index.theme").write_text(
         """[Icon Theme]
 Name=Mutara-Icons
 Comment=MutaraOS Unified Pure-Vector SVG Icon Theme
 Inherits=Papirus-Dark,Adwaita,hicolor
-Directories=scalable/apps,scalable/places,scalable/mimetypes,scalable/devices,scalable/actions,scalable/status
+Directories=16x16/places,22x22/places,16x16/devices,22x22/devices,scalable/apps,scalable/places,scalable/mimetypes,scalable/devices,scalable/actions,scalable/status
+
+[16x16/places]
+Size=16
+Context=Places
+Type=Fixed
+
+[22x22/places]
+Size=22
+Context=Places
+Type=Fixed
+
+[16x16/devices]
+Size=16
+Context=Devices
+Type=Fixed
+
+[22x22/devices]
+Size=22
+Context=Devices
+Type=Fixed
 
 [scalable/apps]
 Size=48
@@ -1387,7 +1410,7 @@ MaxSize=256
 [scalable/places]
 Size=64
 Type=Scalable
-MinSize=16
+MinSize=25
 MaxSize=256
 
 [scalable/mimetypes]
@@ -1399,7 +1422,7 @@ MaxSize=256
 [scalable/devices]
 Size=64
 Type=Scalable
-MinSize=16
+MinSize=25
 MaxSize=256
 
 [scalable/actions]
@@ -1429,6 +1452,8 @@ MaxSize=64
     shutil.copyfile(ICONS_SRC / "org.kde.dolphin.svg", icons_dir / "scalable/apps/system-file-manager.svg")
     shutil.copyfile(ICONS_SRC / "org.kde.dolphin.svg", icons_dir / "scalable/apps/org.kde.dolphin.svg")
     shutil.copyfile(ICONS_SRC / "places/folder.svg", icons_dir / "scalable/apps/org.mutara.FileManager.svg")
+    for term_alias in ("kitty.svg", "utilities-terminal.svg", "org.xfce.terminal.svg", "terminal.svg"):
+        shutil.copyfile(ICONS_SRC / "kitty.svg", icons_dir / "scalable/apps" / term_alias)
 
     for place_file in (ICONS_SRC / "places").glob("*.svg"):
         shutil.copyfile(place_file, icons_dir / "scalable/places" / place_file.name)
@@ -1470,8 +1495,25 @@ MaxSize=64
         shutil.copyfile(sym_file, icons_dir / "scalable/status" / sym_file.name)
         if sym_file.name in places_symbolics:
             shutil.copyfile(sym_file, icons_dir / "scalable/places" / sym_file.name)
+            non_sym = sym_file.name[: -len("-symbolic.svg")] + ".svg"
+            for sz in ("16x16", "22x22"):
+                shutil.copyfile(sym_file, icons_dir / sz / "places" / sym_file.name)
+                shutil.copyfile(sym_file, icons_dir / sz / "places" / non_sym)
+                if non_sym == "folder-code.svg":
+                    for extra in ("folder-projects.svg", "folder-development.svg", "folder-git.svg"):
+                        shutil.copyfile(sym_file, icons_dir / sz / "places" / extra)
+                elif non_sym == "folder.svg":
+                    shutil.copyfile(sym_file, icons_dir / sz / "places/inode-directory.svg")
+                elif non_sym == "folder-remote.svg":
+                    shutil.copyfile(sym_file, icons_dir / sz / "places/folder-network.svg")
+                elif non_sym == "user-trash.svg":
+                    shutil.copyfile(sym_file, icons_dir / sz / "places/user-trash-full.svg")
         if sym_file.name in devices_symbolics:
             shutil.copyfile(sym_file, icons_dir / "scalable/devices" / sym_file.name)
+            non_sym_dev = sym_file.name[: -len("-symbolic.svg")] + ".svg"
+            for sz in ("16x16", "22x22"):
+                shutil.copyfile(sym_file, icons_dir / sz / "devices" / sym_file.name)
+                shutil.copyfile(sym_file, icons_dir / sz / "devices" / non_sym_dev)
         # Also expose non-symbolic action/status aliases for KDE KIconLoader toolbar lookups
         if sym_file.name.endswith("-symbolic.svg"):
             base_name = sym_file.name[: -len("-symbolic.svg")] + ".svg"
@@ -1484,10 +1526,11 @@ def build_qt5_qss(t: dict, glass: bool = False) -> str:
     c = t["color"]
     r = t["radius"]
     ver = t["meta"]["version"]
-    win_bg = "rgba(17, 24, 39, 0.78)" if glass else c["bg"]["surface"]
-    surface_bg = "rgba(17, 24, 39, 0.72)" if glass else c["bg"]["surface"]
-    view_bg = "rgba(11, 15, 25, 0.82)" if glass else c["bg"]["primary"]
-    menu_bg = "rgba(17, 24, 39, 0.76)" if glass else c["bg"]["surface"]
+    win_bg = "rgba(17, 24, 39, 0.78)" if glass else "#0F1624"
+    sidebar_bg = "rgba(11, 15, 25, 0.72)" if glass else c["bg"]["primary"]
+    surface_bg = "rgba(17, 24, 39, 0.72)" if glass else "#0F1624"
+    view_bg = "rgba(19, 28, 46, 0.84)" if glass else "#131C2E"
+    menu_bg = "rgba(17, 24, 39, 0.82)" if glass else c["bg"]["surface"]
     surface_border = "rgba(148, 163, 184, 0.24)" if glass else c["border"]["subtle"]
     mode_name = "Frosted Glass" if glass else "Solid Slate"
     return f"""/* MutaraOS Qt5 / KDE Dolphin Stylesheet ({mode_name}) - tokens.json v{ver} */
@@ -1507,8 +1550,8 @@ QToolBar {{
     background-color: {surface_bg};
     border: none;
     border-bottom: 1px solid {surface_border};
-    spacing: 6px;
-    padding: 5px 8px;
+    spacing: 4px;
+    padding: 6px 10px;
 }}
 
 QToolBar::handle,
@@ -1516,59 +1559,59 @@ QToolBar::separator {{
     background-color: {c['border']['subtle']};
     width: 1px;
     height: 18px;
-    margin: 4px 4px;
+    margin: 4px 6px;
 }}
 
 QToolBar QToolButton {{
-    background-color: {c['bg']['elevated']};
+    background-color: transparent;
     color: {c['text']['primary']};
-    border: 1px solid {c['border']['control']};
-    border-radius: {r['md']}px;
+    border: 1px solid transparent;
+    border-radius: 8px;
     min-height: 28px;
     min-width: 28px;
-    padding: 2px 10px;
+    padding: 3px 9px;
 }}
 
 QToolBar QToolButton:hover {{
     background-color: {c['bg']['hover']};
-    border-color: {c['text']['secondary']};
+    border-color: {c['border']['control']};
 }}
 
 QToolBar QToolButton:pressed,
 QToolBar QToolButton:checked {{
-    background-color: {c['bg']['active']};
+    background-color: rgba(59, 130, 246, 0.22);
     border-color: {c['accent']['primary_hover']};
     color: {c['text']['on_accent']};
 }}
 
 QToolBar QToolButton:disabled {{
-    background-color: {c['bg']['surface']};
-    border-color: {c['border']['subtle']};
+    background-color: transparent;
+    border-color: transparent;
     color: {c['text']['disabled']};
 }}
 
 KUrlNavigator {{
-    background-color: {c['bg']['primary']};
+    background-color: {c['bg']['elevated']};
     border: 1px solid {c['border']['control']};
-    border-radius: {r['md']}px;
+    border-radius: 8px;
     min-height: 30px;
-    padding: 1px 4px;
+    padding: 1px 6px;
 }}
 
 KUrlNavigator QToolButton,
 KUrlNavigator QPushButton {{
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: {r['sm']}px;
+    border-radius: {r['md']}px;
     color: {c['text']['primary']};
     min-height: 24px;
     min-width: 18px;
-    padding: 1px 6px;
+    padding: 1px 7px;
 }}
 
 KUrlNavigator QToolButton:hover,
 KUrlNavigator QPushButton:hover {{
-    background-color: {c['bg']['hover']};
+    background-color: rgba(59, 130, 246, 0.20);
     border-color: transparent;
     color: {c['text']['on_accent']};
 }}
@@ -1602,7 +1645,7 @@ QPushButton:disabled {{
 QLineEdit,
 QComboBox,
 QAbstractSpinBox {{
-    background-color: {c['bg']['primary']};
+    background-color: {c['bg']['elevated']};
     color: {c['text']['primary']};
     border: 1px solid {c['border']['control']};
     border-radius: {r['md']}px;
@@ -1620,7 +1663,7 @@ QAbstractSpinBox:focus {{
 
 QTabWidget::pane {{
     border: none;
-    background-color: {c['bg']['primary']};
+    background-color: {view_bg};
 }}
 
 QTabBar {{
@@ -1631,34 +1674,31 @@ QTabBar {{
 QTabBar::tab {{
     background-color: transparent;
     color: {c['text']['secondary']};
-    border: none;
-    border-bottom: 2px solid transparent;
-    padding: 6px 14px;
-    margin-right: 2px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 5px 14px;
+    margin: 3px 2px;
 }}
 
 QTabBar::tab:hover {{
     background-color: {c['bg']['elevated']};
     color: {c['text']['primary']};
-    border-top-left-radius: {r['md']}px;
-    border-top-right-radius: {r['md']}px;
 }}
 
 QTabBar::tab:selected {{
-    background-color: {c['bg']['primary']};
-    color: {c['text']['primary']};
+    background-color: {c['bg']['elevated']};
+    color: {c['text']['on_accent']};
+    border: 1px solid {c['border']['control']};
     border-bottom: 2px solid {c['accent']['primary_hover']};
-    border-top-left-radius: {r['md']}px;
-    border-top-right-radius: {r['md']}px;
 }}
 
 QDockWidget {{
-    background-color: {surface_bg};
+    background-color: {sidebar_bg};
     color: {c['text']['secondary']};
 }}
 
 QDockWidget::title {{
-    background-color: {surface_bg};
+    background-color: {sidebar_bg};
     color: {c['text']['secondary']};
     padding: 6px 10px;
     border-bottom: 1px solid {surface_border};
@@ -1670,7 +1710,7 @@ QDockWidget KItemListContainer,
 QDockWidget QAbstractScrollArea,
 QDockWidget QListView,
 QDockWidget QTreeView {{
-    background-color: {surface_bg};
+    background-color: {sidebar_bg};
     color: {c['text']['primary']};
     border: none;
 }}
@@ -1684,7 +1724,7 @@ QListView,
 QTreeView,
 QTableView {{
     background-color: {view_bg};
-    alternate-background-color: #0F1522;
+    alternate-background-color: #162033;
     color: {c['text']['primary']};
     border: none;
     outline: none;
@@ -1886,9 +1926,9 @@ def compile_qt5ct_assets(qt5ct_dir: Path, t: dict) -> None:
 
     (colors_dir / "Mutara-Slate-Dark.conf").write_text(
         """[ColorScheme]
-active_colors=#fff1f5f9, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #fff1f5f9, #fff8fafc, #fff1f5f9, #ff0b0f19, #ff151e30, #ff080c14, #ff3b82f6, #fff8fafc, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
-disabled_colors=#ff64748b, #ff141c2c, #ff1e293b, #ff111827, #ff0b0f19, #ff151e30, #ff64748b, #ff94a3b8, #ff64748b, #ff0b0f19, #ff151e30, #ff080c14, #ff1e3a8a, #ff94a3b8, #ff3b82f6, #ff64748b, #ff0f1522, #ff0b0f19, #ff141c2c, #ff64748b, #8064748b
-inactive_colors=#ffcbd5e1, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #ffcbd5e1, #fff8fafc, #ffcbd5e1, #ff0b0f19, #ff151e30, #ff080c14, #ff2563eb, #fff1f5f9, #ff3b82f6, #ff94a3b8, #ff0f1522, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+active_colors=#fff1f5f9, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #fff1f5f9, #fff8fafc, #fff1f5f9, #ff131c2e, #ff0f1624, #ff080c14, #ff2563eb, #fff8fafc, #ff3b82f6, #ff94a3b8, #ff162033, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
+disabled_colors=#ff64748b, #ff141c2c, #ff1e293b, #ff111827, #ff0b0f19, #ff151e30, #ff64748b, #ff94a3b8, #ff64748b, #ff131c2e, #ff0f1624, #ff080c14, #ff1e3a8a, #ff94a3b8, #ff3b82f6, #ff64748b, #ff162033, #ff0b0f19, #ff141c2c, #ff64748b, #8064748b
+inactive_colors=#ffcbd5e1, #ff182235, #ff1e293b, #ff182235, #ff0b0f19, #ff1e293b, #ffcbd5e1, #fff8fafc, #ffcbd5e1, #ff131c2e, #ff0f1624, #ff080c14, #ff2563eb, #fff1f5f9, #ff3b82f6, #ff94a3b8, #ff162033, #ff0b0f19, #ff182235, #fff1f5f9, #8094a3b8
 """,
         encoding="utf-8",
     )
@@ -2429,9 +2469,9 @@ enable_audio_bell no
 visual_bell_duration 0.0
 confirm_os_window_close 0
 remember_window_size no
-initial_window_width 106c
-initial_window_height 28c
-window_padding_width 10 14
+initial_window_width 108c
+initial_window_height 30c
+window_padding_width 10 16
 placement_strategy center
 
 detect_urls yes
@@ -2440,15 +2480,17 @@ url_style curly
 open_url_with default
 
 tab_bar_edge top
-tab_bar_min_tabs 2
+tab_bar_min_tabs 1
 tab_bar_style powerline
 tab_powerline_style slanted
+tab_title_template " {{index}}: {{title}} "
+active_tab_title_template " {{index}}: {{title}} "
 tab_bar_background {c['bg']['primary']}
 active_tab_foreground {c['text']['on_accent']}
 active_tab_background {c['accent']['primary']}
 active_tab_font_style bold
 inactive_tab_foreground {c['text']['secondary']}
-inactive_tab_background {c['bg']['surface']}
+inactive_tab_background {c['bg']['elevated']}
 inactive_tab_font_style normal
 
 foreground {c['text']['primary']}
@@ -2467,6 +2509,54 @@ include mutara-glass-active.conf
     (kitty_dir / "mutara-glass-active.conf").write_text(
         "# Managed live by mutara-profile sync-ui (0.74 in Frosted Glass, 1.0 in Solid Slate / RAM Saver)\n"
         "background_opacity 1.0\n",
+        encoding="utf-8",
+    )
+
+
+def compile_fastfetch_config(ff_dir: Path) -> None:
+    ff_dir.mkdir(parents=True, exist_ok=True)
+    ff_cfg = {
+        "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+        "logo": {
+            "source": "/etc/fastfetch/mutara-logo.txt",
+            "color": {
+                "1": "blue",
+                "2": "cyan",
+            },
+            "padding": {
+                "top": 1,
+                "left": 1,
+                "right": 3,
+            },
+        },
+        "display": {
+            "separator": "  ",
+            "color": {
+                "keys": "cyan",
+                "title": "blue",
+            },
+        },
+        "modules": [
+            {"type": "title", "color": {"user": "cyan", "at": "white", "host": "blue"}},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m╭─ System ─────────────────────────────╮\u001b[0m"},
+            {"type": "os", "key": "│ OS      ", "keyColor": "cyan"},
+            {"type": "kernel", "key": "│ Kernel  ", "keyColor": "cyan"},
+            {"type": "uptime", "key": "│ Uptime  ", "keyColor": "cyan"},
+            {"type": "packages", "key": "│ Pkgs    ", "keyColor": "cyan"},
+            {"type": "shell", "key": "│ Shell   ", "keyColor": "cyan"},
+            {"type": "wm", "key": "│ Desktop ", "keyColor": "cyan"},
+            {"type": "theme", "key": "│ Theme   ", "keyColor": "cyan"},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m├─ Hardware ───────────────────────────┤\u001b[0m"},
+            {"type": "cpu", "key": "│ CPU     ", "keyColor": "blue"},
+            {"type": "gpu", "key": "│ GPU     ", "keyColor": "blue"},
+            {"type": "memory", "key": "│ Memory  ", "keyColor": "blue"},
+            {"type": "disk", "key": "│ Storage ", "folders": "/", "keyColor": "blue"},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m╰──────────────────────────────────────╯\u001b[0m"},
+            {"type": "colors", "paddingLeft": 2, "symbol": "circle"},
+        ],
+    }
+    (ff_dir / "config.jsonc").write_text(
+        json.dumps(ff_cfg, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
@@ -2603,6 +2693,7 @@ ButtonLayout=:minimize,maximize,close
     compile_qt5ct_assets(out_dir / "usr/share/qt5ct", tokens)
     compile_picom_configs(out_dir / "etc/xdg/mutara")
     compile_kitty_config(out_dir / "etc/skel/.config/kitty", tokens)
+    compile_fastfetch_config(out_dir / "etc/skel/.config/fastfetch")
     compile_plank_themes(out_dir / "usr/share/plank/themes")
 
     bg_dir = out_dir / "usr/share/backgrounds/mutara"
@@ -2611,6 +2702,10 @@ ButtonLayout=:minimize,maximize,close
 
     branding_dir = out_dir / "usr/share/mutara/branding"
     render_svg_png(ICONS_SRC / "mutara-logo.svg", branding_dir / "mutara-fastfetch.png", 256, 256)
+    from PIL import Image
+    _ff_im = Image.open(branding_dir / "mutara-fastfetch.png").convert("RGBA")
+    _r, _g, _b, _a = _ff_im.split()
+    Image.merge("RGBA", (_b, _g, _r, _a)).save(branding_dir / "mutara-fastfetch-kitty021.png")
 
     compile_terminalrc(out_dir / "etc/skel/.config/xfce4/terminal/terminalrc", tokens)
     compile_calamares(out_dir / "etc/calamares/branding/mutara", tokens)
