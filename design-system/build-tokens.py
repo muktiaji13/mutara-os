@@ -2538,7 +2538,7 @@ def compile_fastfetch_config(ff_dir: Path) -> None:
         },
         "modules": [
             {"type": "title", "color": {"user": "cyan", "at": "white", "host": "blue"}},
-            {"type": "custom", "format": "\u001b[38;2;59;130;246m╭─ System ─────────────────────────────╮\u001b[0m"},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m╭─ System ──────────────────────────\u001b[0m"},
             {"type": "os", "key": "│ OS      ", "keyColor": "cyan"},
             {"type": "kernel", "key": "│ Kernel  ", "keyColor": "cyan"},
             {"type": "uptime", "key": "│ Uptime  ", "keyColor": "cyan"},
@@ -2546,12 +2546,12 @@ def compile_fastfetch_config(ff_dir: Path) -> None:
             {"type": "shell", "key": "│ Shell   ", "keyColor": "cyan"},
             {"type": "wm", "key": "│ Desktop ", "keyColor": "cyan"},
             {"type": "theme", "key": "│ Theme   ", "keyColor": "cyan"},
-            {"type": "custom", "format": "\u001b[38;2;59;130;246m├─ Hardware ───────────────────────────┤\u001b[0m"},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m├─ Hardware ────────────────────────\u001b[0m"},
             {"type": "cpu", "key": "│ CPU     ", "keyColor": "blue"},
             {"type": "gpu", "key": "│ GPU     ", "keyColor": "blue"},
             {"type": "memory", "key": "│ Memory  ", "keyColor": "blue"},
             {"type": "disk", "key": "│ Storage ", "folders": "/", "keyColor": "blue"},
-            {"type": "custom", "format": "\u001b[38;2;59;130;246m╰──────────────────────────────────────╯\u001b[0m"},
+            {"type": "custom", "format": "\u001b[38;2;59;130;246m╰───────────────────────────────────\u001b[0m"},
             {"type": "colors", "paddingLeft": 2, "symbol": "circle"},
         ],
     }
@@ -2702,10 +2702,6 @@ ButtonLayout=:minimize,maximize,close
 
     branding_dir = out_dir / "usr/share/mutara/branding"
     render_svg_png(ICONS_SRC / "mutara-logo.svg", branding_dir / "mutara-fastfetch.png", 256, 256)
-    from PIL import Image
-    _ff_im = Image.open(branding_dir / "mutara-fastfetch.png").convert("RGBA")
-    _r, _g, _b, _a = _ff_im.split()
-    Image.merge("RGBA", (_b, _g, _r, _a)).save(branding_dir / "mutara-fastfetch-kitty021.png")
 
     compile_terminalrc(out_dir / "etc/skel/.config/xfce4/terminal/terminalrc", tokens)
     compile_calamares(out_dir / "etc/calamares/branding/mutara", tokens)

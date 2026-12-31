@@ -131,7 +131,6 @@ class MutaraDesignSystemTests(unittest.TestCase):
                 "usr/share/icons/Mutara-Icons/scalable/devices/drive-harddisk-root-symbolic.svg",
                 "usr/share/icons/Mutara-Icons/scalable/devices/drive-removable-media-symbolic.svg",
                 "usr/share/mutara/branding/mutara-fastfetch.png",
-                "usr/share/mutara/branding/mutara-fastfetch-kitty021.png",
                 "usr/share/icons/Mutara-Icons/16x16/places/inode-directory.svg",
                 "usr/share/icons/Mutara-Icons/16x16/places/folder-network.svg",
                 "usr/share/icons/Mutara-Icons/scalable/places/folder.svg",

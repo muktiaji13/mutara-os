@@ -77,25 +77,14 @@ alias grep='grep --color=auto'
 mutara_fastfetch() {
   local _ff_png=""
   if [[ "${TERM:-}" == "xterm-kitty" ]]; then
-    local _kver=""
-    _kver="$(kitty --version 2>/dev/null || true)"
-    if [[ "${_kver}" == "kitty 0.21."* ]]; then
-      for _cand in \
-        "${HOME}/.local/share/mutara/branding/mutara-fastfetch-kitty021.png" \
-        "/usr/share/mutara/branding/mutara-fastfetch-kitty021.png"; do
-        [[ -f "${_cand}" ]] && { _ff_png="${_cand}"; break; }
-      done
-    fi
-    if [[ -z "${_ff_png}" ]]; then
-      for _cand in \
-        "${HOME}/.local/share/mutara/branding/mutara-fastfetch.png" \
-        "/usr/share/mutara/branding/mutara-fastfetch.png"; do
-        [[ -f "${_cand}" ]] && { _ff_png="${_cand}"; break; }
-      done
-    fi
+    for _cand in \
+      "/usr/share/mutara/branding/mutara-fastfetch.png" \
+      "${HOME}/.local/share/mutara/branding/mutara-fastfetch.png"; do
+      [[ -f "${_cand}" ]] && { _ff_png="${_cand}"; break; }
+    done
   fi
   if [[ -n "${_ff_png}" ]]; then
-    command fastfetch --logo-type kitty-direct --logo "${_ff_png}" --logo-width 20 --logo-padding-top 1 --logo-padding-left 1 --logo-padding-right 3 "$@"
+    command fastfetch --logo-type kitty-direct --logo "${_ff_png}" --logo-width 20 --logo-height 10 --logo-padding-top 1 --logo-padding-left 2 --logo-padding-right 3 "$@"
   else
     command fastfetch --logo /etc/fastfetch/mutara-logo.txt --logo-color-1 blue --logo-color-2 cyan "$@"
   fi
