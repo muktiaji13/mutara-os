@@ -102,6 +102,8 @@ for bin_name in dolphin mutara-profile mutara-tinydroid mutara-android mutara-bl
   install -D -m 0755 "${OVERLAY}/usr/local/bin/${bin_name}" "${STAGE}/usr/local/bin/${bin_name}"
 done
 
+install -D -m 0644 "${OVERLAY}/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf" "${STAGE}/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf"
+install -D -m 0755 "${OVERLAY}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off" "${STAGE}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off"
 install -D -m 0644 "${OVERLAY}/etc/xdg/autostart/mutara-osd.desktop" "${STAGE}/etc/xdg/autostart/mutara-osd.desktop"
 install -D -m 0644 "${OVERLAY}/etc/xdg/autostart/mutara-ui-sync.desktop" "${STAGE}/etc/xdg/autostart/mutara-ui-sync.desktop"
 install -D -m 0644 "${OVERLAY}/etc/xdg/kdeglobals" "${STAGE}/etc/xdg/kdeglobals"
@@ -172,7 +174,7 @@ Section: x11
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
-Depends: libc6 (>= 2.34), libgtk-3-0, libx11-6, libxi6, libxcomposite1, libxrender1, python3, xdg-desktop-portal, xdg-desktop-portal-gtk, libnotify-bin, kitty, picom, kde-style-breeze
+Depends: libc6 (>= 2.34), libgtk-3-0, libx11-6, libxi6, libxcomposite1, libxrender1, python3, xdg-desktop-portal, xdg-desktop-portal-gtk, libnotify-bin, kitty, picom, kde-style-breeze, iw
 Recommends: ffmpegthumbs, zsh-autosuggestions, zsh-syntax-highlighting
 Replaces: mutara-control-center (<< 0.5.0)
 Conflicts: xdg-desktop-portal-gnome
@@ -214,6 +216,17 @@ if [ "${1:-}" = "configure" ]; then
   if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules 2>/dev/null || true
   fi
+  for auto_file in /home/*/.config/autostart/mutara-osd.desktop /root/.config/autostart/mutara-osd.desktop; do
+    if [ -f "${auto_file}" ] && [ ! -L "${auto_file}" ] && grep -Fq '/.local/bin/mutara-osd' "${auto_file}" 2>/dev/null; then
+      rm -f "${auto_file}" || true
+    fi
+  done
+  for wdir in /sys/class/net/*/wireless; do
+    if [ -d "${wdir}" ]; then
+      iface="$(basename "$(dirname "${wdir}")")"
+      iw dev "${iface}" set power_save off >/dev/null 2>&1 || true
+    fi
+  done
 fi
 exit 0
 EOF

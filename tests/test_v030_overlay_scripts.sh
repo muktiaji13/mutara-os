@@ -197,6 +197,7 @@ run_prof() {
     MUTARA_PICOM_FORCE_XRENDER="1" \
     MUTARA_PLANK_CONFIG_DIR="${MOCK_PLANK_CFG}" \
     MUTARA_USER_THEMES_DIR="${MOCK_USER_THEMES}" \
+    MUTARA_USER_AUTOSTART_DIR="${MUTARA_USER_AUTOSTART_DIR:-${SANDBOX}/unused-autostart}" \
     MUTARA_PLANK_BIN="${MOCK_PLANK_OVERRIDE:-/nonexistent/plank}" \
     "${PROF_SCRIPT}" "$@"
 }
@@ -952,5 +953,100 @@ assert_contains "${APPLY_LIVE}" ".local/bin/dolphin"
 assert_contains "${APPLY_LIVE}" "org.kde.dolphin.desktop"
 assert_contains "${APPLY_LIVE}" "icon-cache.kcache"
 assert_contains "${APPLY_LIVE}" ".config/fastfetch/config.jsonc"
+assert_contains "${APPLY_LIVE}" ".config/autostart/mutara-osd.desktop"
+assert_contains "${APPLY_LIVE}" "70-mutara-wifi-powersave-off"
+assert_contains "${APPLY_LIVE}" "zz-mutara-wifi-powersave.conf"
+assert_contains "${APPLY_LIVE}" "set power_save off"
+assert_contains "${APPLY_LIVE}" "xfce4-keyboard-shortcuts"
+assert_contains "${APPLY_LIVE}" "daemon-reload"
+
+WIFI_DISPATCHER="${OVERLAY}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off"
+WIFI_ZZ_CONF="${OVERLAY}/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf"
+assert_exec "${WIFI_DISPATCHER}"
+sh -n "${WIFI_DISPATCHER}"
+assert_contains "${WIFI_DISPATCHER}" 'set power_save off'
+assert_contains "${WIFI_DISPATCHER}" 'wireless'
+assert_file "${WIFI_ZZ_CONF}"
+assert_contains "${WIFI_ZZ_CONF}" 'wifi.powersave = 2'
+
+# Behavioral test for NetworkManager wifi powersave dispatcher
+DISP_MOCK_NET="${SANDBOX}/sys-net"
+DISP_LOG="${SANDBOX}/dispatcher.log"
+mkdir -p "${DISP_MOCK_NET}/wlan9/wireless" "${DISP_MOCK_NET}/eth0"
+cat > "${MOCK_BIN}/mock-iw" <<EOF
+#!/usr/bin/env bash
+echo "iw \$*" >> "${DISP_LOG}"
+EOF
+chmod +x "${MOCK_BIN}/mock-iw"
+: > "${DISP_LOG}"
+MUTARA_SYS_NET_DIR="${DISP_MOCK_NET}" MUTARA_IW_BIN="${MOCK_BIN}/mock-iw" "${WIFI_DISPATCHER}" wlan9 up
+MUTARA_SYS_NET_DIR="${DISP_MOCK_NET}" MUTARA_IW_BIN="${MOCK_BIN}/mock-iw" "${WIFI_DISPATCHER}" wlan9 dhcp4-change
+MUTARA_SYS_NET_DIR="${DISP_MOCK_NET}" MUTARA_IW_BIN="${MOCK_BIN}/mock-iw" "${WIFI_DISPATCHER}" wlan9 down
+MUTARA_SYS_NET_DIR="${DISP_MOCK_NET}" MUTARA_IW_BIN="${MOCK_BIN}/mock-iw" "${WIFI_DISPATCHER}" eth0 up
+[[ "$(wc -l < "${DISP_LOG}")" -eq 2 ]] || fail "Dispatcher must trigger only on wireless up/dhcp4-change (got $(wc -l < "${DISP_LOG}") calls)"
+assert_contains "${DISP_LOG}" "iw dev wlan9 set power_save off"
+
+assert_contains "${REPO_ROOT}/scripts/02-debloat-and-base.sh" ' iw '
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" '70-mutara-wifi-powersave-off'
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" 'zz-mutara-wifi-powersave.conf'
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" ', iw'
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" 'mutara-osd.desktop'
+assert_contains "${REPO_ROOT}/scripts/build-mutara-desktop-deb.sh" 'set power_save off'
+
+cmp -s "${PROF_SCRIPT}" "${REPO_ROOT}/apps/mutara-control-center/packaging/ota-desktop/mutara-profile" \
+  || fail "OTA mutara-profile copy drifted from rootfs-overlay/usr/local/bin/mutara-profile"
+
+# Behavioral test: mutara-profile sync-ui purges stale ~/.config/autostart/mutara-osd.desktop & auto-heals missing daemon
+MOCK_AUTOSTART="${SANDBOX}/user-autostart"
+mkdir -p "${MOCK_AUTOSTART}"
+cat > "${MOCK_AUTOSTART}/mutara-osd.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Exec=/home/mukti/.local/bin/mutara-osd --daemon
+EOF
+cat > "${MOCK_BIN}/mock-mutara-osd" <<EOF
+#!/usr/bin/env bash
+echo "mutara-osd \$*" >> "${MOCK_LOG}"
+EOF
+cat > "${MOCK_BIN}/pgrep" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${MOCK_PGREP_ALIVE:-0}" == "1" ]]; then
+  echo "9999"
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "${MOCK_BIN}/mock-mutara-osd" "${MOCK_BIN}/pgrep"
+
+: > "${MOCK_LOG}"
+MUTARA_USER_AUTOSTART_DIR="${MOCK_AUTOSTART}" \
+  MUTARA_TEST_OSD_AUTOSTART="1" \
+  MUTARA_OSD_BIN="${MOCK_BIN}/mock-mutara-osd" \
+  MOCK_PGREP_ALIVE="0" \
+  run_prof sync-ui
+sleep 0.05
+[[ ! -e "${MOCK_AUTOSTART}/mutara-osd.desktop" ]] || fail "sync-ui must purge stale autostart pointing to ~/.local/bin/mutara-osd"
+assert_contains "${MOCK_LOG}" "mutara-osd --daemon"
+
+: > "${MOCK_LOG}"
+cat > "${MOCK_AUTOSTART}/mutara-osd.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/custom-osd --daemon
+EOF
+MUTARA_USER_AUTOSTART_DIR="${MOCK_AUTOSTART}" \
+  MUTARA_TEST_OSD_AUTOSTART="1" \
+  MUTARA_OSD_BIN="${MOCK_BIN}/mock-mutara-osd" \
+  MOCK_PGREP_ALIVE="1" \
+  run_prof sync-ui
+sleep 0.05
+assert_file "${MOCK_AUTOSTART}/mutara-osd.desktop"
+assert_contains "${MOCK_LOG}" "mutara-osd --reload-config"
+
+SYM_AUTO="${SANDBOX}/sym-autostart-target.desktop"
+printf 'Exec=/home/mukti/.local/bin/mutara-osd --daemon\n' > "${SYM_AUTO}"
+ln -sf "${SYM_AUTO}" "${MOCK_AUTOSTART}/mutara-osd.desktop"
+MUTARA_USER_AUTOSTART_DIR="${MOCK_AUTOSTART}" run_prof sync-ui
+assert_contains "${SYM_AUTO}" "mutara-osd --daemon"
 
 echo "ALL v0.3.0 OVERLAY & SCRIPT TESTS PASSED."

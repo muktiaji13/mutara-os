@@ -64,6 +64,15 @@ if [[ -f /usr/share/xdg-desktop-portal/portals/gtk.portal ]]; then
 fi
 install -D -m 0644 "${REPO_ROOT}/rootfs-overlay/usr/share/xdg-desktop-portal/xfce-portals.conf" \
   /usr/share/xdg-desktop-portal/xfce-portals.conf
+install -D -m 0644 "${REPO_ROOT}/rootfs-overlay/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf" \
+  /etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf
+install -D -m 0755 "${REPO_ROOT}/rootfs-overlay/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off" \
+  /etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off
+for wdir in /sys/class/net/*/wireless; do
+  if [[ -d "${wdir}" ]]; then
+    iw dev "$(basename "$(dirname "${wdir}")")" set power_save off >/dev/null 2>&1 || true
+  fi
+done
 
 echo "=== [3/5] Provisioning TinyDroid runtime (if local archive exists) ==="
 TARGET_USER="${SUDO_USER:-mukti}"
@@ -97,6 +106,10 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
     "${USER_HOME}/.local/bin/mutara-app-center" \
     "${USER_HOME}/.local/bin/mutara-tuner" \
     "${USER_HOME}/.local/share/applications/org.kde.dolphin.desktop"
+  if [[ -f "${USER_HOME}/.config/autostart/mutara-osd.desktop" && ! -L "${USER_HOME}/.config/autostart/mutara-osd.desktop" ]] && \
+     grep -Fq '/.local/bin/mutara-osd' "${USER_HOME}/.config/autostart/mutara-osd.desktop" 2>/dev/null; then
+    rm -f "${USER_HOME}/.config/autostart/mutara-osd.desktop"
+  fi
   rm -rf \
     "${USER_HOME}/.local/share/mutara/design-system" \
     "${USER_HOME}/.local/share/mutara/branding" \
@@ -116,6 +129,7 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
     .config/gtk-3.0/gtk.css \
     .config/gtk-4.0/gtk.css \
     .config/xfce4/helpers.rc \
+    .config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml \
     .local/share/xfce4/helpers/kitty.desktop; do
     if [[ -f "/etc/skel/${cfg_rel}" ]]; then
       install -D -o "${USER_UID}" -g "${USER_GID}" -m 0644 \
@@ -134,10 +148,17 @@ if [[ -n "${TARGET_USER}" && "${TARGET_USER}" != "root" && -d "${USER_HOME}" ]];
   if [[ -S "${BUS_SOCK}" ]]; then
     su - "${TARGET_USER}" -c "XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} systemctl --user stop xdg-desktop-portal-gnome.service 2>/dev/null || true"
     pkill -u "${USER_UID}" -f xdg-desktop-portal-gnome 2>/dev/null || true
+    su - "${TARGET_USER}" -c "XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} systemctl --user daemon-reload 2>/dev/null || true"
     su - "${TARGET_USER}" -c "XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} systemctl --user restart xdg-desktop-portal-gtk.service xdg-desktop-portal.service 2>/dev/null || true"
+    su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>e' -s 'env QT_QPA_PLATFORMTHEME=qt5ct dolphin' 2>/dev/null || true"
+    su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>d' -s 'mutara-osd --toggle-desktop' 2>/dev/null || true"
+    su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/XF86MonBrightnessUp' -s 'mutara-osd --brightness-up' 2>/dev/null || true"
+    su - "${TARGET_USER}" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/XF86MonBrightnessDown' -s 'mutara-osd --brightness-down' 2>/dev/null || true"
     pkill -u "${USER_UID}" -x mutara-osd 2>/dev/null || true
     su - "${TARGET_USER}" -c "DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} /usr/local/bin/mutara-profile sync-ui" || true
-    su - "${TARGET_USER}" -c "DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} nohup /usr/bin/mutara-osd --daemon >/dev/null 2>&1 &" || true
+    if ! pgrep -u "${USER_UID}" -x mutara-osd >/dev/null 2>&1; then
+      su - "${TARGET_USER}" -c "DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/${USER_UID} DBUS_SESSION_BUS_ADDRESS=unix:path=${BUS_SOCK} setsid nohup /usr/bin/mutara-osd --daemon >/dev/null 2>&1 < /dev/null &" || true
+    fi
   fi
 fi
 

@@ -159,6 +159,10 @@ grep -q '^AddressRandomization=disabled' "${ROOT}/etc/iwd/main.conf" || { log_er
 grep -q '^wifi.backend=iwd' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.backend=iwd missing"; exit 1; }
 grep -q '^wifi.scan-rand-mac-address=no' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.scan-rand-mac-address=no missing"; exit 1; }
 grep -q 'wifi.powersave = 2' "${ROOT}/etc/NetworkManager/conf.d/70-mutara-wifi-powersave.conf" || { log_err "FAIL: wifi.powersave = 2 missing"; exit 1; }
+[[ -f "${ROOT}/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf" ]] || { log_err "FAIL: zz-mutara-wifi-powersave.conf missing"; exit 1; }
+grep -q 'wifi.powersave = 2' "${ROOT}/etc/NetworkManager/conf.d/zz-mutara-wifi-powersave.conf" || { log_err "FAIL: zz-mutara-wifi-powersave.conf missing wifi.powersave = 2"; exit 1; }
+[[ -x "${ROOT}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off" ]] || { log_err "FAIL: 70-mutara-wifi-powersave-off missing or not executable"; exit 1; }
+grep -q 'set power_save off' "${ROOT}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off" || { log_err "FAIL: 70-mutara-wifi-powersave-off missing set power_save off"; exit 1; }
 [[ -L "${ROOT}/etc/systemd/system/multi-user.target.wants/iwd.service" ]] || { log_err "FAIL: iwd.service not enabled in multi-user.target.wants"; exit 1; }
 [[ "$(readlink "${ROOT}/etc/systemd/system/wpa_supplicant.service" 2>/dev/null || true)" == "/dev/null" ]] || { log_err "FAIL: wpa_supplicant.service must be masked to /dev/null"; exit 1; }
 if [[ -e "${ROOT}/etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service" || -L "${ROOT}/etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service" ]]; then

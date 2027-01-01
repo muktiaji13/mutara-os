@@ -35,7 +35,8 @@ chmod 0755 \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-tinydroid" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-efi-postinstall" \
   "${SQUASHFS_ROOT}/usr/local/bin/mutara-installer" \
-  "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup"
+  "${SQUASHFS_ROOT}/usr/local/bin/mutara-calamares-cleanup" \
+  "${SQUASHFS_ROOT}/etc/NetworkManager/dispatcher.d/70-mutara-wifi-powersave-off"
 chmod 0755 "${SQUASHFS_ROOT}/etc/skel/Desktop/install-mutara-os.desktop"
 if [[ -f "${SQUASHFS_ROOT}/usr/share/applications/rustgravity.desktop" ]]; then
   sed -i 's|^Exec=.*|Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 /usr/bin/rustgravity|' \

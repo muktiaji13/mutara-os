@@ -547,13 +547,40 @@ sync_desktop_ui() {
     fi
 
     sync_panel_and_dock_layout "${eff_layout}" "${eff_style}" "${mode}" "${plank_bin}" "${gtk3_changed}"
-    if ! is_test_sandbox; then
-      if [[ -x "${HOME}/.local/bin/mutara-osd" ]]; then
-        "${HOME}/.local/bin/mutara-osd" --reload-config >/dev/null 2>&1 || true
-      elif command -v mutara-osd >/dev/null 2>&1; then
-        mutara-osd --reload-config >/dev/null 2>&1 || true
-      fi
+    cleanup_stale_mutara_osd_autostart
+    sync_mutara_osd_runtime
+  fi
+}
+
+cleanup_stale_mutara_osd_autostart() {
+  local auto_dir="${MUTARA_USER_AUTOSTART_DIR:-${HOME}/.config/autostart}"
+  local auto_file="${auto_dir}/mutara-osd.desktop"
+  if [[ -d "${auto_dir}" && ! -L "${auto_dir}" && -f "${auto_file}" && ! -L "${auto_file}" ]]; then
+    if grep -Fq '/.local/bin/mutara-osd' "${auto_file}" 2>/dev/null; then
+      rm -f "${auto_file}"
     fi
+  fi
+}
+
+sync_mutara_osd_runtime() {
+  local osd_bin="${MUTARA_OSD_BIN:-}"
+  if [[ -z "${osd_bin}" ]]; then
+    if [[ -x /usr/bin/mutara-osd ]]; then
+      osd_bin="/usr/bin/mutara-osd"
+    elif [[ -x "${HOME}/.local/bin/mutara-osd" ]]; then
+      osd_bin="${HOME}/.local/bin/mutara-osd"
+    else
+      osd_bin="$(command -v mutara-osd 2>/dev/null || true)"
+    fi
+  fi
+  [[ -n "${osd_bin}" ]] || return 0
+  if is_test_sandbox && [[ "${MUTARA_TEST_OSD_AUTOSTART:-0}" != "1" ]]; then
+    return 0
+  fi
+  if pgrep -u "$(id -u)" -x mutara-osd >/dev/null 2>&1; then
+    "${osd_bin}" --reload-config >/dev/null 2>&1 || true
+  else
+    setsid nohup "${osd_bin}" --daemon >/dev/null 2>&1 < /dev/null &
   fi
 }
 

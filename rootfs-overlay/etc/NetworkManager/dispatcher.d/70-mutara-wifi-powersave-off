@@ -1,0 +1,25 @@
+#!/bin/sh
+# MutaraOS: Disable 802.11 power saving via iw on wireless up/dhcp4-change.
+# Required because iwd 1.26 (Jammy) lacks [DriverQuirks] PowerSaveDisable and
+# NetworkManager 1.36 iwd backend does not apply wifi.powersave = 2 to nl80211,
+# leaving Realtek RTL8821CE (rtw_8821ce) vulnerable to silent ARP/TX hangs.
+IFACE="${1:-}"
+ACTION="${2:-}"
+SYS_NET_DIR="${MUTARA_SYS_NET_DIR:-/sys/class/net}"
+
+if [ -n "${IFACE}" ] && { [ "${ACTION}" = "up" ] || [ "${ACTION}" = "dhcp4-change" ]; } && [ -d "${SYS_NET_DIR}/${IFACE}/wireless" ]; then
+  IW_BIN="${MUTARA_IW_BIN:-}"
+  if [ -z "${IW_BIN}" ]; then
+    if [ -x /sbin/iw ]; then
+      IW_BIN="/sbin/iw"
+    elif [ -x /usr/sbin/iw ]; then
+      IW_BIN="/usr/sbin/iw"
+    else
+      IW_BIN="$(command -v iw 2>/dev/null || true)"
+    fi
+  fi
+  if [ -n "${IW_BIN}" ]; then
+    "${IW_BIN}" dev "${IFACE}" set power_save off >/dev/null 2>&1 || true
+  fi
+fi
+exit 0
