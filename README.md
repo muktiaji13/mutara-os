@@ -8,6 +8,11 @@
 [![CI](https://github.com/muktiaji13/mutara-os/actions/workflows/ci.yml/badge.svg)](https://github.com/muktiaji13/mutara-os/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-334155)](LICENSE)
 
+> [!IMPORTANT]
+> ## Personal & Purpose-Built Development OS
+> **MutaraOS is a specialized operating system built primarily for my personal development environment.**
+> Most of its system defaults, hardware tuning, desktop workflows, and native ecosystem applications are specifically designed around my own day-to-day development needs rather than as a general-purpose distribution for everyone. That said, the repository and ISO releases are public, so **anyone who wants to try it out, explore it, or adapt it is completely welcome**.
+
 **MutaraOS** is a lightweight, cohesive, developer- and security-focused Linux desktop operating system remastered from **Ubuntu 22.04.5 LTS (`amd64`, HWE Kernel `6.8`)** for responsive everyday workflows on low-power laptops and workstations (tested directly on `Intel Celeron N4020`, `4-8 GB RAM`, `Intel UHD 600`, `Realtek RTL8821CE`).
 
 > **Design Principle:** *"Premium appearance without unnecessary resource consumption. Every pixel has a purpose, every component follows a single token system, and every background service must justify its memory footprint."*

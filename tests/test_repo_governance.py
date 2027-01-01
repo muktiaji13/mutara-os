@@ -33,6 +33,13 @@ class MutaraRepoGovernanceTests(unittest.TestCase):
         self.assertIn("Version 3, 29 June 2007", lic_txt)
 
         readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("> [!IMPORTANT]", readme_txt)
+        self.assertIn("Personal & Purpose-Built Development OS", readme_txt)
+        self.assertLess(
+            readme_txt.index("Personal & Purpose-Built Development OS"),
+            readme_txt.index("## What's New in"),
+            "Personal OS notice must appear prominently at the top of README.md",
+        )
         for needle in (
             "MutaraOS 0.5.0",
             "img.shields.io",
